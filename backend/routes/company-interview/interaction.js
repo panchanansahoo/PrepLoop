@@ -507,7 +507,7 @@ router.post('/follow-up', customInterviewLimiter, optionalAuth, async (req, res)
     }));
   }
 
-  if ((questionSource === 'scripted' || !groq) && staticQuestions.length > 0) {
+  if (questionSource === 'scripted' && staticQuestions.length > 0) {
     const nextQuestion = getStaticInterviewQuestion(stage, safeQuestionNumber);
     const isLastQuestion = safeQuestionNumber > staticQuestions.length;
     const safeQuestionIdx = Math.min(Math.max(safeQuestionNumber - 1, 0), staticQuestions.length - 1);
@@ -522,6 +522,8 @@ router.post('/follow-up', customInterviewLimiter, optionalAuth, async (req, res)
       followUpQuestion: resolvedNextQuestion,
       closingRemark: isLastQuestion ? getStaticInterviewClosing(stage) : undefined,
       complete: isLastQuestion,
+      nextAction: isLastQuestion ? 'complete' : 'next_question',
+      topicFollowUpCount: 0,
       score: stage === 'HR' ? 78 : 80,
       strengths: stage === 'HR'
         ? ['Clear communication', 'Relevant examples']
