@@ -243,23 +243,26 @@ Deployment ID: ${COLORS.bright}${this.deploymentId}${COLORS.reset}
   async runMigrations() {
     log.step('Running database migrations...');
 
-    try {
-      // Check if migrations exist
-      const migrationsPath = 'backend/db';
-      if (fs.existsSync(migrationsPath)) {
-        const migrations = fs.readdirSync(migrationsPath)
-          .filter(f => f.startsWith('migration_') && f.endsWith('.sql'));
-        
-        if (migrations.length > 0) {
-          log.info(`Found ${migrations.length} migration files`);
-          // Run migrations here
-          log.success('Migrations completed');
-        } else {
-          log.info('No migrations to run');
-        }
-      }
-    } catch (error) {
-      log.warn('Migration check failed, continuing...');
+    const migrationsPath = 'backend/db';
+    if (!fs.existsSync(migrationsPath)) {
+      log.info('No backend/db directory found');
+      return;
+    }
+
+    const migrations = fs.readdirSync(migrationsPath)
+      .filter(f => f.startsWith('migration_') && f.endsWith('.sql'));
+
+    if (migrations.length === 0) {
+      log.info('No migrations to run');
+      return;
+    }
+
+    log.info(`Found ${migrations.length} migration files`);
+    if (fs.existsSync('backend/scripts/runMigrations.js')) {
+      execSync('npm run migrate:all --prefix backend', { stdio: 'inherit' });
+      log.success('Migrations executed');
+    } else {
+      throw new Error('Migration runner backend/scripts/runMigrations.js not found');
     }
   }
 
@@ -287,15 +290,21 @@ Deployment ID: ${COLORS.bright}${this.deploymentId}${COLORS.reset}
 
     // Copy build to deployment directory
     const distPath = 'frontend/dist';
-    const deployPath = process.env.FRONTEND_DEPLOY_PATH || '/var/www/preploop';
+    const deployPath = process.env.FRONTEND_DEPLOY_PATH;
 
-    if (fs.existsSync(distPath)) {
-      log.info(`Deploying to: ${deployPath}`);
-      // In production, copy files to web server directory
-      log.success('Frontend deployed');
-    } else {
+    if (!fs.existsSync(distPath)) {
       throw new Error('Frontend build not found');
     }
+
+    if (!deployPath) {
+      log.warn('FRONTEND_DEPLOY_PATH is not set; skipping static file copy (managed by Vercel/CDN).');
+      return;
+    }
+
+    log.info(`Deploying to: ${deployPath}`);
+    fs.mkdirSync(deployPath, { recursive: true });
+    fs.cpSync(distPath, deployPath, { recursive: true, force: true });
+    log.success('Frontend deployed');
   }
 
   async healthCheck() {
@@ -466,15 +475,34 @@ ${COLORS.green}${COLORS.bright}Deployment completed successfully!${COLORS.reset}
 
 // Parse command line arguments
 const args = process.argv.slice(2);
+const rollbackIdx = args.indexOf('--rollback');
+const rollbackId = rollbackIdx !== -1 ? args[rollbackIdx + 1] : null;
 const options = {
   environment: args.includes('--staging') ? 'staging' : 'production',
   skipTests: args.includes('--skip-tests'),
   skipBackup: args.includes('--skip-backup'),
 };
 
-// Run deployment
+// Run deployment or rollback
 const deployer = new ProductionDeployer(options);
-deployer.deploy().catch(error => {
-  log.error(`Fatal error: ${error.message}`);
-  process.exit(1);
-});
+if (rollbackIdx !== -1) {
+  if (!rollbackId) {
+    log.error('Missing deployment ID for --rollback <deploymentId>');
+    process.exit(1);
+  }
+  const targetBackup = path.join(process.cwd(), '.deployment-backups', rollbackId);
+  if (!fs.existsSync(targetBackup)) {
+    log.error(`Backup directory not found: ${targetBackup}`);
+    process.exit(1);
+  }
+  deployer.backupPath = targetBackup;
+  deployer.rollback().catch(error => {
+    log.error(`Fatal rollback error: ${error.message}`);
+    process.exit(1);
+  });
+} else {
+  deployer.deploy().catch(error => {
+    log.error(`Fatal error: ${error.message}`);
+    process.exit(1);
+  });
+}

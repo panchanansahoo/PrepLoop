@@ -9,6 +9,7 @@ import {
   clearLoginAttempts,
   setSessionCookies,
   isMissingEmailVerificationSchema,
+  findAuthUserByEmail,
 } from './helpers.js';
 import { generateCsrfToken } from '../../middleware/csrf.js';
 
@@ -45,8 +46,7 @@ router.post('/login', authLoginLimiter, async (req, res) => {
       if (error.message === 'Email not confirmed') {
         const shouldRequireVerification = process.env.REQUIRE_EMAIL_VERIFICATION === 'true';
         if (!shouldRequireVerification) {
-          const { data: usersData } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-          const user = usersData?.users?.find(u => u.email?.toLowerCase() === normalizedEmail);
+          const user = await findAuthUserByEmail(normalizedEmail);
           if (user) {
             try {
               await supabaseAdmin.auth.admin.updateUserById(user.id, { email_confirm: true });

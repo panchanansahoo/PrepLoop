@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Mail, Lock, User, AlertCircle, ArrowRight, ArrowLeft, Eye, EyeOff, Github, Linkedin, Chrome, CheckCircle, Star, Rocket, Trophy, Target } from 'lucide-react';
 import logo from '../assets/logo.svg';
@@ -269,6 +269,17 @@ export default function Signup() {
   const [capsLockField, setCapsLockField] = useState('password');
   const { signup, loginWithGoogle, loginWithGithub, loginWithLinkedin } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectParam = new URLSearchParams(location.search).get('redirect');
+  const safeRedirect = (() => {
+    if (!redirectParam) return null;
+    try {
+      const decoded = decodeURIComponent(redirectParam);
+      return decoded.startsWith('/') && !decoded.startsWith('//') ? decoded : null;
+    } catch {
+      return null;
+    }
+  })();
 
   const handlePasswordKeyEvent = (e, field = 'password') => {
     if (typeof e?.getModifierState === 'function') {
@@ -325,9 +336,12 @@ export default function Signup() {
       });
       const user = await Promise.race([signupPromise, timeoutPromise]);
       if (user && user.emailVerified === false) {
-        navigate(`/check-email?email=${encodeURIComponent(trimmedEmail)}`);
+        const redirectQuery = safeRedirect ? `&redirect=${encodeURIComponent(safeRedirect)}` : '';
+        navigate(`/check-email?email=${encodeURIComponent(trimmedEmail)}${redirectQuery}`);
+      } else if (safeRedirect && localStorage.getItem('token')) {
+        navigate(safeRedirect);
       } else {
-        navigate('/login');
+        navigate(safeRedirect ? `/login?redirect=${encodeURIComponent(safeRedirect)}` : '/login');
       }
     } catch (err) {
       console.error("Signup error:", err);
@@ -567,7 +581,7 @@ export default function Signup() {
                       {error.includes('already exists') || error.includes('Sign In instead') ? (
                         <span>
                           An account with this email already exists. Would you like to{' '}
-                          <Link to="/login" style={{ color: '#c084fc', textDecoration: 'underline', fontWeight: 600 }}>
+                          <Link to={safeRedirect ? `/login?redirect=${encodeURIComponent(safeRedirect)}` : '/login'} style={{ color: '#c084fc', textDecoration: 'underline', fontWeight: 600 }}>
                             Sign In
                           </Link>{' '}
                           instead?
@@ -977,7 +991,7 @@ export default function Signup() {
                 color: 'rgba(148,163,184,0.45)', fontSize: '13px',
               }}>
                 Already have an account?{' '}
-                <Link to="/login" className="signup-link-v2" style={{
+                <Link to={safeRedirect ? `/login?redirect=${encodeURIComponent(safeRedirect)}` : '/login'} className="signup-link-v2" style={{
                   color: '#c084fc', fontWeight: 700, textDecoration: 'none',
                 }}>Sign in</Link>
               </div>

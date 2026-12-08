@@ -22,15 +22,23 @@ export default function SkillRadar({ data }) {
 
     useEffect(() => {
         let start = null;
+        let rafId = null;
         const duration = 1200;
         const step = (ts) => {
             if (!start) start = ts;
             const progress = Math.min((ts - start) / duration, 1);
             const eased = 1 - Math.pow(1 - progress, 4); // Quartic ease out
             setAnimProgress(eased);
-            if (progress < 1) requestAnimationFrame(step);
+            if (progress < 1) {
+                rafId = requestAnimationFrame(step);
+            } else {
+                rafId = null;
+            }
         };
-        requestAnimationFrame(step);
+        rafId = requestAnimationFrame(step);
+        return () => {
+            if (rafId !== null) cancelAnimationFrame(rafId);
+        };
     }, []);
 
     useEffect(() => {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { 
   Key, 
   Webhook, 
@@ -94,9 +94,18 @@ export default function DeveloperPortalPage() {
     }
   };
 
+  const statusTimerRef = useRef(null);
+  const copiedTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    clearTimeout(statusTimerRef.current);
+    clearTimeout(copiedTimerRef.current);
+  }, []);
+
   const notify = (type, message) => {
     setStatusMessage({ type, message });
-    setTimeout(() => setStatusMessage(null), 4000);
+    clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = setTimeout(() => setStatusMessage(null), 4000);
   };
 
   const handleCreateApiKey = async (e) => {
@@ -270,7 +279,8 @@ export default function DeveloperPortalPage() {
   const copyToClipboard = (text) => {
     navigator.clipboard.writeText(text);
     setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 2000);
+    clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => setCopiedKey(false), 2000);
   };
 
   return (

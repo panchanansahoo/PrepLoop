@@ -23,6 +23,9 @@ router.post('/:sessionId/transcripts', authenticateToken, async (req, res) => {
       userId: req.user?.id,
       error: error.message,
     });
+    if (error?.statusCode === 403) {
+      return res.status(403).json({ error: 'Unauthorized access to interview session' });
+    }
     res.status(500).json({ error: 'Failed to save transcript turns' });
   }
 });

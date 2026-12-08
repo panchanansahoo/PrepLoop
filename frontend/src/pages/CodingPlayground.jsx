@@ -565,6 +565,8 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
   const [aiCopied, setAiCopied] = useState(null);
   const [lastAiRequest, setLastAiRequest] = useState(null);
   const aiEndRef = useRef(null);
+  const aiMessagesRef = useRef([]);
+  const aiRetryTimerRef = useRef(null);
 
   // Console resize ref
   const draggingRef = useRef(null);
@@ -586,12 +588,14 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
   const [solutionUnlocked, setSolutionUnlocked] = useState(() => readDraft(unlockKey, userId) === "true");
 
   const [problem, setProblem] = useState(null);
+  const [allProblems, setAllProblems] = useState([]);
   const [_loading, setLoading] = useState(false);
 
   // ─── Dynamic async problem loader (lazy chunking for bundle optimization) ───
   const resolveProblemData = useCallback(async (targetId) => {
     try {
       const { PROBLEMS } = await import("../data/problemsDatabase");
+      setAllProblems(PROBLEMS);
       const direct = PROBLEMS.find((p) => String(p.id) === String(targetId));
       if (direct) return direct;
 
@@ -901,9 +905,11 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
     try {
       const encoded = btoa(encodeURIComponent(code));
       const url = `${window.location.origin}/playground?lang=${language}&code=${encoded}`;
-      navigator.clipboard.writeText(url);
-      setShareCopied(true);
-      setTimeout(() => setShareCopied(false), 2500);
+      if (!navigator.clipboard?.writeText) return;
+      navigator.clipboard.writeText(url).then(() => {
+        setShareCopied(true);
+        setTimeout(() => setShareCopied(false), 2500);
+      }).catch(() => {});
     } catch {
       /* code too long */
     }
@@ -914,9 +920,11 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
 
   // ─── Copy code ───
   const handleCopy = () => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (!navigator.clipboard?.writeText) return;
+    navigator.clipboard.writeText(code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }).catch(() => {});
   };
 
   const handleDownload = () => {
@@ -944,8 +952,18 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
   };
 
   // ─── AI Assistant handler ───
+  useEffect(() => {
+    aiMessagesRef.current = aiMessages;
+  }, [aiMessages]);
+
+  useEffect(() => {
+    return () => {
+      if (aiRetryTimerRef.current) clearTimeout(aiRetryTimerRef.current);
+    };
+  }, []);
+
   const handleAiAssist = useCallback(
-    async (mode, customPrompt = "") => {
+    async (mode, customPrompt = "", historyOverride = null) => {
       if (aiLoading) return;
       const modeLabels = {
         explain: "✨ Explain this code",
@@ -960,14 +978,17 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
           ? customPrompt || "Help me with this code"
           : modeLabels[mode] || customPrompt;
 
-      setAiMessages((prev) => [
-        ...prev,
+      const baseMessages = historyOverride ?? aiMessagesRef.current;
+      const updatedUserMessages = [
+        ...baseMessages,
         {
           role: "user",
           content: userMsg,
           timestamp: new Date().toLocaleTimeString(),
         },
-      ]);
+      ];
+      aiMessagesRef.current = updatedUserMessages;
+      setAiMessages(updatedUserMessages);
       setAiLoading(true);
       setAiInput("");
       setLastAiRequest({ mode, customPrompt });
@@ -980,7 +1001,7 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
             language,
             mode,
             prompt: customPrompt,
-            history: aiMessages.slice(-6),
+            history: baseMessages.slice(-6),
           }),
         });
         const data = await res.json();
@@ -1006,14 +1027,21 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
         setAiLoading(false);
       }
     },
-    [code, language, aiLoading, aiMessages],
+    [code, language, aiLoading],
   );
+
+  const handleAiAssistRef = useRef(handleAiAssist);
+  useEffect(() => {
+    handleAiAssistRef.current = handleAiAssist;
+  }, [handleAiAssist]);
 
   // Copy AI message
   const handleAiCopy = (text, idx) => {
-    navigator.clipboard.writeText(text);
-    setAiCopied(idx);
-    setTimeout(() => setAiCopied(null), 2000);
+    if (!navigator.clipboard?.writeText) return;
+    navigator.clipboard.writeText(text).then(() => {
+      setAiCopied(idx);
+      setTimeout(() => setAiCopied(null), 2000);
+    }).catch(() => {});
   };
 
   // Apply code from AI response to editor
@@ -1027,10 +1055,12 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
   // Retry last AI request
   const handleAiRetry = () => {
     if (lastAiRequest) {
-      // Remove last 2 messages (user + assistant)
-      setAiMessages((prev) => prev.slice(0, -2));
-      setTimeout(
-        () => handleAiAssist(lastAiRequest.mode, lastAiRequest.customPrompt),
+      if (aiRetryTimerRef.current) clearTimeout(aiRetryTimerRef.current);
+      const trimmed = aiMessagesRef.current.slice(0, -2);
+      aiMessagesRef.current = trimmed;
+      setAiMessages(trimmed);
+      aiRetryTimerRef.current = setTimeout(
+        () => handleAiAssistRef.current(lastAiRequest.mode, lastAiRequest.customPrompt, trimmed),
         100,
       );
     }
@@ -1506,13 +1536,6 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
   };
 
   // ─── Console resize ───
-  const handleResizeMouseDown = (e) => {
-    e.preventDefault();
-    draggingRef.current = { startY: e.clientY, startHeight: consoleHeight };
-    document.addEventListener("mousemove", handleResizeMouseMove);
-    document.addEventListener("mouseup", handleResizeMouseUp);
-  };
-
   const handleResizeMouseMove = useCallback((e) => {
     const d = draggingRef.current;
     if (!d) return;
@@ -1526,9 +1549,30 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
     document.removeEventListener("mouseup", handleResizeMouseUp);
   }, [handleResizeMouseMove]);
 
+  const handleResizeMouseDown = (e) => {
+    e.preventDefault();
+    draggingRef.current = { startY: e.clientY, startHeight: consoleHeight };
+    document.addEventListener("mousemove", handleResizeMouseMove);
+    document.addEventListener("mouseup", handleResizeMouseUp);
+  };
+
+  useEffect(() => {
+    return () => {
+      document.removeEventListener("mousemove", handleResizeMouseMove);
+      document.removeEventListener("mouseup", handleResizeMouseUp);
+    };
+  }, [handleResizeMouseMove, handleResizeMouseUp]);
+
   // ─── Keyboard shortcuts ───
   useEffect(() => {
     const handler = (e) => {
+      const target = e.target;
+      const tag = target?.tagName;
+      const inNonEditorInput =
+        (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) &&
+        !target?.closest?.(".monaco-editor");
+      if (inNonEditorInput) return;
+
       if (e.ctrlKey && e.key === "Enter") {
         e.preventDefault();
         handleRun();
@@ -2209,13 +2253,12 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
               <div className="pg-sidebar-section pg-sidebar-problem-section">
                 <ProblemDescriptionPanel
                   problem={problem}
-                  dbProblem={problem}
+                  problemId={problemId}
                   language={language}
-                  solutionUnlocked={solutionUnlocked}
-                  setSolutionUnlocked={(val) => {
-                    setSolutionUnlocked(val);
-                    writeDraft(unlockKey, userId, String(val));
-                  }}
+                  hasSubmitted={solutionUnlocked}
+                  navigate={navigate}
+                  allProblems={allProblems}
+                  onShowHints={() => setSidebarTab("ai")}
                 />
               </div>
             )}

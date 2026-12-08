@@ -51,7 +51,7 @@ function InterviewHistoryContent({ userId, onSelectInterview }) {
   };
 
   const filteredInterviews = interviews
-    .filter(interview => selectedType === 'all' || interview.type === selectedType)
+    .filter(interview => selectedType === 'all' || String(interview.type || '').toLowerCase() === selectedType.toLowerCase())
     .sort((a, b) => {
       if (sortBy === 'recent') {
         return new Date(b.created_at) - new Date(a.created_at);
@@ -157,10 +157,10 @@ function InterviewHistoryContent({ userId, onSelectInterview }) {
             className="bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="all">All Types</option>
-            <option value="Technical">Technical</option>
-            <option value="Behavioral">Behavioral</option>
-            <option value="System Design">System Design</option>
-            <option value="Coding">Coding</option>
+            <option value="technical">Technical</option>
+            <option value="behavioral">Behavioral</option>
+            <option value="system-design">System Design</option>
+            <option value="coding">Coding</option>
           </select>
 
           <select
@@ -238,20 +238,14 @@ function InterviewHistoryContent({ userId, onSelectInterview }) {
       ) : (
         <div className="text-center py-12 bg-slate-800 border border-slate-700 rounded-lg">
           <TrendingUp className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-          <p className="text-slate-400">No interviews yet</p>
-          <p className="text-sm text-slate-500">Start your first interview to see it here</p>
-        </div>
-      )}
-
-      {/* Empty State */}
-      {!loading && interviews.length === 0 && (
-        <div className="text-center py-12 bg-gradient-to-br from-blue-900/20 to-purple-900/20 border border-blue-500/30 rounded-lg">
-          <Calendar className="w-16 h-16 text-blue-400/50 mx-auto mb-4" />
-          <h3 className="text-xl font-bold text-white mb-2">No Interviews Yet</h3>
-          <p className="text-slate-400 mb-6">Start practicing interviews to build your history and track progress</p>
-          <button className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-all">
-            Start First Interview
-          </button>
+          <p className="text-slate-400">
+            {interviews.length === 0 ? 'No interviews yet' : 'No matching interviews'}
+          </p>
+          <p className="text-sm text-slate-500">
+            {interviews.length === 0
+              ? 'Start your first interview to see it here'
+              : 'Try selecting a different interview type'}
+          </p>
         </div>
       )}
     </div>

@@ -49,7 +49,9 @@ router.post('/chat', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'message string is required' });
     }
     const safeHistory = Array.isArray(history)
-      ? history.filter(h => h && typeof h.role === 'string' && typeof h.content === 'string').slice(-10)
+      ? history
+          .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
+          .slice(-10)
       : [];
 
     // Context management

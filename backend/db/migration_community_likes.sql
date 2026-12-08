@@ -39,7 +39,11 @@ CREATE OR REPLACE FUNCTION increment_field(
   field_name TEXT,
   row_id INTEGER
 )
-RETURNS VOID AS $$
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
   -- Only allow whitelisted tables/fields to prevent SQL injection
   IF table_name = 'community_posts' AND field_name IN ('likes', 'replies') THEN
@@ -51,7 +55,10 @@ BEGIN
     RAISE EXCEPTION 'Disallowed table/field combination: %.%', table_name, field_name;
   END IF;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
+
+REVOKE ALL ON FUNCTION public.increment_field(TEXT, TEXT, INTEGER) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.increment_field(TEXT, TEXT, INTEGER) TO service_role;
 
 
 -- ═══════════════════════════════════════════════
@@ -59,8 +66,15 @@ $$ LANGUAGE plpgsql SECURITY DEFINER;
 --    Creates it if it doesn't exist yet
 -- ═══════════════════════════════════════════════
 CREATE OR REPLACE FUNCTION increment_blog_view(blog_id UUID)
-RETURNS VOID AS $$
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
   UPDATE blogs SET views = COALESCE(views, 0) + 1 WHERE id = blog_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
+
+REVOKE ALL ON FUNCTION public.increment_blog_view(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.increment_blog_view(UUID) TO service_role;

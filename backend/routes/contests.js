@@ -92,20 +92,25 @@ router.get('/contests/weekly', async (_req, res) => {
   }
 });
 
-router.post('/contests/weekly/:contestId/start', authenticateToken, (req, res) => {
+router.post('/contests/weekly/:contestId/start', authenticateToken, async (req, res) => {
   try {
-    const contestId = req.params.contestId;
-    const startedAt = recordContestStart(contestId, req.user.id);
+    const contestId = String(req.params.contestId || '').trim();
+    const startedAt = await recordContestStart(contestId, req.user.id);
     return res.json({ contestId, startedAt: new Date(startedAt).toISOString() });
-  } catch (_err) {
-    return res.status(500).json({ error: 'Failed to record contest start' });
+  } catch (err) {
+    const status = err?.statusCode || 500;
+    return res.status(status).json({ error: status < 500 ? err.message : 'Failed to record contest start' });
   }
 });
 
 router.get('/contests/weekly/:contestId/leaderboard', async (req, res) => {
   try {
-    const leaderboard = await getWeeklyContestLeaderboard(req.params.contestId);
-    return res.json({ contestId: req.params.contestId, leaderboard });
+    const contestId = String(req.params.contestId || '').trim();
+    if (!/^weekly-\d{4}-w\d{2}$/i.test(contestId)) {
+      return res.status(400).json({ error: 'Invalid weekly contest ID format' });
+    }
+    const leaderboard = await getWeeklyContestLeaderboard(contestId);
+    return res.json({ contestId, leaderboard });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to load contest leaderboard' });
   }
@@ -113,25 +118,28 @@ router.get('/contests/weekly/:contestId/leaderboard', async (req, res) => {
 
 router.post('/contests/weekly/:contestId/submit', authenticateToken, async (req, res) => {
   try {
-    const { answers, timeTakenSeconds, username } = req.body || {};
-    if (!answers || typeof answers !== 'object') {
+    const { answers, language = 'javascript', username } = req.body || {};
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
       return res.status(400).json({ error: 'answers object is required' });
     }
     const result = await submitWeeklyContest({
-      contestId: req.params.contestId,
+      contestId: String(req.params.contestId || '').trim(),
       userId: req.user.id,
       username: username || req.user.email?.split('@')[0] || 'Candidate',
       answers,
-      timeTakenSeconds,
+      language,
     });
     return res.status(201).json(result);
   } catch (error) {
-    logger.error('Weekly contest submission failed', {
-      requestId: req.requestId,
-      userId: req.user?.id,
-      err: error.message,
-    });
-    return res.status(500).json({ error: 'Failed to submit weekly contest' });
+    const status = error?.statusCode || 500;
+    if (status >= 500) {
+      logger.error('Weekly contest submission failed', {
+        requestId: req.requestId,
+        userId: req.user?.id,
+        err: error.message,
+      });
+    }
+    return res.status(status).json({ error: status < 500 ? error.message : 'Failed to submit weekly contest' });
   }
 });
 

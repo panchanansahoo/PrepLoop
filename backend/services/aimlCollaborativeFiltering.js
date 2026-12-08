@@ -6,6 +6,7 @@
  */
 
 import { supabase, supabaseAdmin as _supabaseAdmin } from '../db/supabaseClient.js';
+import { normalizeSkillList } from './aimlSkillEmbeddings.js';
 
 /**
  * Compute cosine similarity between two users based on profile signals
@@ -17,8 +18,8 @@ function computeUserSimilarity(profile1, profile2) {
   let factors = 0;
   
   // Skills overlap
-  const skills1 = (profile1.skills || []).map(s => s.toLowerCase());
-  const skills2 = (profile2.skills || []).map(s => s.toLowerCase());
+  const skills1 = normalizeSkillList(profile1.skills).map(s => s.toLowerCase());
+  const skills2 = normalizeSkillList(profile2.skills).map(s => s.toLowerCase());
   
   if (skills1.length > 0 && skills2.length > 0) {
     const intersection = skills1.filter(s => skills2.includes(s)).length;
@@ -72,8 +73,8 @@ function computePathwaySimilarity(pathway1, pathway2) {
   }
   
   // Required skills overlap
-  const skills1 = (pathway1.required_skills || []).map(s => s.toLowerCase());
-  const skills2 = (pathway2.required_skills || []).map(s => s.toLowerCase());
+  const skills1 = normalizeSkillList(pathway1.required_skills).map(s => s.toLowerCase());
+  const skills2 = normalizeSkillList(pathway2.required_skills).map(s => s.toLowerCase());
   
   if (skills1.length > 0 && skills2.length > 0) {
     const intersection = skills1.filter(s => skills2.includes(s)).length;
@@ -192,7 +193,7 @@ export async function getRecommendedPathwaysUserBased(userProfile, limit = 5) {
     // Rank pathways by adjusted score
     const recommendations = Object.entries(pathwayScores)
       .map(([pathwayId, score]) => ({
-        pathwayId: parseInt(pathwayId),
+        pathwayId: parseInt(pathwayId, 10) || pathwayId,
         score: score.totalScore / score.userCount,
         successRate: score.successCount / score.userCount,
         avgPlacementTime: score.successCount > 0 ? Math.round(score.avgPlacementTime / score.successCount) : null,
@@ -342,17 +343,18 @@ export async function getHybridPathwayRecommendations(userProfile, userInteracti
 /**
  * Record user-pathway interaction
  */
-export async function recordPathwayInteraction(userId, pathwayId, engagementSignal) {
+export async function recordPathwayInteraction(userId, pathwayId, engagementSignal = {}) {
   try {
+    const signal = engagementSignal && typeof engagementSignal === 'object' ? engagementSignal : {};
     const { data, error } = await supabase
       .from('career_user_pathway_interactions')
       .upsert({
         user_id: userId,
         pathway_id: pathwayId,
-        engagement_score: engagementSignal.score || 0,
-        completed: engagementSignal.completed || false,
-        job_landed: engagementSignal.jobLanded || false,
-        placement_time_days: engagementSignal.placementTimeDays || null,
+        engagement_score: signal.score || 0,
+        completed: signal.completed || false,
+        job_landed: signal.jobLanded || false,
+        placement_time_days: signal.placementTimeDays || null,
         interaction_timestamp: new Date().toISOString(),
       });
     

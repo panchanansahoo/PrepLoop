@@ -46,3 +46,6 @@ BEGIN
   );
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.is_invitee_email_allowed(TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.is_invitee_email_allowed(TEXT, TEXT) TO service_role;

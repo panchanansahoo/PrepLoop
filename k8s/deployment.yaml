@@ -12,30 +12,15 @@ metadata:
 data:
   NODE_ENV: "production"
   PORT: "5000"
-  FRONTEND_URL: "https://preploop.com"
+  FRONTEND_URL: "https://preploop.me"
   DB_POOL_MAX: "20"
   DB_POOL_MIN: "2"
 
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: preploop-secrets
-  namespace: preploop
-type: Opaque
-stringData:
-  SUPABASE_URL: "your-supabase-url"
-  SUPABASE_ANON_KEY: "your-supabase-anon-key"
-  SUPABASE_SERVICE_ROLE_KEY: "your-supabase-service-role-key"
-  GROQ_API_KEY: "your-groq-api-key"
-  RAZORPAY_KEY_ID: "your-razorpay-key-id"
-  RAZORPAY_KEY_SECRET: "your-razorpay-key-secret"
-  JWT_SECRET: "your-production-jwt-secret-at-least-32-characters"
-  ADMIN_EMAILS: "admin@preploop.com"
-  DATABASE_URL: "your-supabase-db-url"
-  DATABASE_POOLER_URL: "your-supabase-pooler-url"
-  UPSTASH_REDIS_REST_URL: "https://your-upstash-redis-url"
-  UPSTASH_REDIS_REST_TOKEN: "your-upstash-token"
+# Secrets must be provisioned externally (e.g., via External Secrets Operator,
+# SealedSecrets, or `kubectl create secret generic preploop-secrets --namespace=preploop ...`)
+# with keys: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, GROQ_API_KEY,
+# RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, JWT_SECRET, ADMIN_EMAILS, DATABASE_URL,
+# DATABASE_POOLER_URL, UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN.
 
 ---
 apiVersion: apps/v1
@@ -124,6 +109,9 @@ spec:
       containers:
       - name: frontend
         image: preploop/frontend:latest
+        env:
+        - name: BACKEND_UPSTREAM
+          value: "http://preploop-backend-service:5000"
         securityContext:
           runAsNonRoot: true
           allowPrivilegeEscalation: false
@@ -210,11 +198,11 @@ metadata:
 spec:
   tls:
   - hosts:
-    - preploop.com
-    - www.preploop.com
+    - preploop.me
+    - www.preploop.me
     secretName: preploop-tls
   rules:
-  - host: preploop.com
+  - host: preploop.me
     http:
       paths:
       - path: /api

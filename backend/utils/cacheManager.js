@@ -175,6 +175,12 @@ class CacheManager {
    * Helper methods
    */
   updateAccessCount(key) {
+    if (!this.accessCounts.has(key) && this.accessCounts.size >= 2000) {
+      const oldestKey = this.accessCounts.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.accessCounts.delete(oldestKey);
+      }
+    }
     const currentCount = this.accessCounts.get(key) || 0;
     this.accessCounts.set(key, currentCount + 1);
   }
@@ -247,24 +253,33 @@ class CacheManager {
   }
 
   startMaintenanceTasks() {
+    if (this._maintenanceStarted) return;
+    this._maintenanceStarted = true;
+
     // Clean up stale entries every 5 minutes
-    setInterval(() => {
+    const cleanupTimer = setInterval(() => {
       this.cleanupStaleEntries();
     }, 5 * 60 * 1000);
+    cleanupTimer.unref?.();
 
     // Log metrics every hour
-    setInterval(() => {
+    const metricsTimer = setInterval(() => {
       const metrics = this.getMetrics();
       logger.info('Cache performance metrics:', metrics);
     }, 60 * 60 * 1000);
+    metricsTimer.unref?.();
   }
 
   cleanupStaleEntries() {
     let cleanedCount = 0;
+    const now = Date.now();
 
     // Clean memory cache
-    for (const [key, { timestamp }] of this.memoryCache.entries()) {
-      if (this.isStale(timestamp, this.config.memoryCacheTTL)) {
+    for (const [key, entry] of this.memoryCache.entries()) {
+      const expired =
+        (typeof entry?.expiresAt === 'number' && entry.expiresAt <= now) ||
+        (typeof entry?.timestamp === 'number' && this.isStale(entry.timestamp, this.config.memoryCacheTTL));
+      if (expired) {
         this.memoryCache.delete(key);
         cleanedCount++;
       }
@@ -454,7 +469,10 @@ class CacheManager {
    * Simple pattern matching for cache keys
    */
   matchPattern(key, pattern) {
-    const regex = new RegExp('^' + pattern.replace(/\*/g, '.*') + '$');
+    const escaped = String(pattern)
+      .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*/g, '.*');
+    const regex = new RegExp('^' + escaped + '$');
     return regex.test(key);
   }
 

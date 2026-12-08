@@ -131,4 +131,65 @@ describe('InterviewResults Component', () => {
             expect.objectContaining({ method: 'POST' })
         );
     });
+
+    it('renders valid 0 score, labels skipped/estimated/not_scored, and triggers Practice this next with answer example', () => {
+        const onPracticeFocus = vi.fn();
+        const reliabilityResult = {
+            overallScore: 0,
+            performanceLabel: 'Review Ready',
+            performanceColor: '#ef4444',
+            stats: { duration: '5 min', questionsAnswered: 3 },
+            categories: [
+                { name: 'Problem Solving', score: 0, color: '#a78bfa' },
+            ],
+            perQuestionBreakdown: [
+                { questionNumber: 1, question: 'Compare SQL and NoSQL', score: 0, scoreEstimate: 0, status: 'scored' },
+                { questionNumber: 2, question: 'Explain sharding', score: null, isSkipped: true, status: 'skipped' },
+                { questionNumber: 3, question: 'Design rate limiter', score: null, isUnscored: true, status: 'not_scored' },
+                { questionNumber: 4, question: 'Explain Raft', score: 65, scoreEstimate: 6.5, isEstimated: true, status: 'estimated' },
+            ],
+            practiceFocus: {
+                skill: 'Explain trade-offs',
+                reason: 'In your answer, you picked NoSQL without weighing consistency vs scalability.',
+                answerExcerpt: 'I always use NoSQL because schemas are annoying.',
+            },
+            focusEvaluation: {
+                skill: 'Explain trade-offs',
+                explained: ['Latency vs. memory overhead'],
+                missed: ['Consistency vs. availability trade-offs'],
+                summary: 'Covered latency tradeoffs but missed consistency tradeoffs.',
+            },
+            improvements: ['Compare consistency guarantees explicitly'],
+        };
+
+        render(
+            <MemoryRouter>
+                <InterviewResults
+                    analysisResult={reliabilityResult}
+                    conversation={[
+                        { role: 'candidate', turnId: 1, content: 'I always use NoSQL because schemas are annoying.' },
+                        { role: 'feedback', turnId: 1, score: 0, content: 'Missing trade-offs.' },
+                        { role: 'candidate', turnId: 2, content: '[Question skipped by candidate]', isSkipped: true },
+                        { role: 'feedback', turnId: 2, score: null, isSkipped: true, status: 'skipped', content: 'Skipped.' },
+                    ]}
+                    interviewType="technical"
+                    onPracticeFocus={onPracticeFocus}
+                />
+            </MemoryRouter>
+        );
+
+        expect(screen.getByTestId('practice-focus-card')).toHaveTextContent('Explain trade-offs');
+        expect(screen.getByTestId('practice-focus-card')).toHaveTextContent('I always use NoSQL because schemas are annoying.');
+        expect(screen.getByTestId('focus-evaluation-card')).toHaveTextContent('Latency vs. memory overhead');
+        expect(screen.getByTestId('focus-evaluation-card')).toHaveTextContent('Consistency vs. availability trade-offs');
+
+        fireEvent.click(screen.getByRole('button', { name: /Practice this next/i }));
+        expect(onPracticeFocus).toHaveBeenCalledWith('Explain trade-offs');
+
+        fireEvent.click(screen.getByRole('button', { name: /Breakdown/i }));
+        expect(screen.getAllByText('0/10').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByText('Skipped')).toBeInTheDocument();
+        expect(screen.getByText('Not scored')).toBeInTheDocument();
+        expect(screen.getByText(/Estimated \(6\.5\)/)).toBeInTheDocument();
+    });
 });

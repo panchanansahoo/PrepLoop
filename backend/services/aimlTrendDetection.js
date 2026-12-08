@@ -21,30 +21,31 @@ const SKILL_KEYWORDS = {
   'other': ['git', 'agile', 'scrum', 'jira', 'slack', 'rest api', 'graphql', 'microservices', 'cloud native', 'serverless', 'lambda'],
 };
 
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * Extract skills from job description text
  */
 export function extractSkillsFromText(text) {
-  if (!text) return [];
+  if (typeof text !== 'string' || !text.trim()) return [];
   
   const lowerText = text.toLowerCase();
   const extractedSkills = new Set();
   
-  // Search for each skill keyword
+  // Search for each skill keyword with symbol-safe boundaries (e.g. C++, C#, Node.js)
   for (const [_category, skills] of Object.entries(SKILL_KEYWORDS)) {
     for (const skill of skills) {
-      // Match whole words or hyphenated terms
-      const patterns = [
-        new RegExp(`\\b${skill}\\b`, 'gi'),
-        new RegExp(`\\b${skill.replace(/\s+/g, '[-\\s]+')}\\b`, 'gi'),
-      ];
-      
-      for (const pattern of patterns) {
-        if (pattern.test(lowerText)) {
-          // Normalize skill name
-          const normalized = skill.charAt(0).toUpperCase() + skill.slice(1);
-          extractedSkills.add(normalized);
-        }
+      const escapedParts = skill.trim().split(/\s+/).map(escapeRegex);
+      const exactPattern = new RegExp(`(?:^|[^a-z0-9_])${escapedParts.join('\\s+')}(?=$|[^a-z0-9_])`, 'i');
+      const hyphenatedPattern = escapedParts.length > 1
+        ? new RegExp(`(?:^|[^a-z0-9_])${escapedParts.join('[-\\s]+')}(?=$|[^a-z0-9_])`, 'i')
+        : null;
+
+      if (exactPattern.test(lowerText) || (hyphenatedPattern && hyphenatedPattern.test(lowerText))) {
+        const normalized = skill.charAt(0).toUpperCase() + skill.slice(1);
+        extractedSkills.add(normalized);
       }
     }
   }

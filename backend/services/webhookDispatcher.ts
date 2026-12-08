@@ -89,15 +89,22 @@ export class WebhookDispatcher {
       });
 
       const responseStatus = response.status;
+      const delivered = response.ok;
       await supabaseAdmin.from('webhook_deliveries').insert({
         webhook_id: sub.id,
         event_type: eventType,
         payload,
         response_status: responseStatus,
+        ...(delivered ? {} : { error: `HTTP ${responseStatus}` }),
       });
 
-      logger.info('Webhook successfully delivered', { subId: sub.id, eventType, responseStatus });
-      return { success: true, status: responseStatus };
+      if (delivered) {
+        logger.info('Webhook successfully delivered', { subId: sub.id, eventType, responseStatus });
+        return { success: true, status: responseStatus };
+      }
+
+      logger.warn('Webhook endpoint returned non-2xx status', { subId: sub.id, eventType, responseStatus });
+      return { success: false, status: responseStatus, error: `HTTP ${responseStatus}` };
     } catch (err: any) {
       logger.warn('Webhook delivery failed', { subId: sub.id, eventType, error: err.message });
 

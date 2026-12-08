@@ -25,6 +25,7 @@ const logger = createLogger('AIService');
 
 // Initialize cache with 10 minute TTL for interview data
 const interviewCache = new NodeCache({ stdTTL: 600, checkperiod: 630 });
+let cachedPayloadIndex = _knownPayloadIndex;
 
 // ── Problem Bank (loaded once from JSON) ────────────────────────────────
 const __filename = fileURLToPath(import.meta.url);
@@ -701,14 +702,20 @@ export class InterviewSimulatorService {
     // Try to get from cache first
     const cacheKey = `interview_session_${sessionId}`;
     let virtualSession = interviewCache.get(cacheKey);
-    
-    if (virtualSession && virtualSession.user_id === userId) {
+
+    if (virtualSession && (virtualSession.user_id ?? virtualSession.userId) === userId) {
+      if (!virtualSession.interview_context && virtualSession.performance_metrics?.interview_context) {
+        virtualSession.interview_context = virtualSession.performance_metrics.interview_context;
+      }
       return virtualSession;
     }
-    
+
     // Check in-memory store
     virtualSession = virtualInterviewSessions.get(sessionId);
-    if (virtualSession && virtualSession.user_id === userId) {
+    if (virtualSession && (virtualSession.user_id ?? virtualSession.userId) === userId) {
+      if (!virtualSession.interview_context && virtualSession.performance_metrics?.interview_context) {
+        virtualSession.interview_context = virtualSession.performance_metrics.interview_context;
+      }
       // Cache the result
       interviewCache.set(cacheKey, virtualSession);
       return virtualSession;
@@ -723,6 +730,9 @@ export class InterviewSimulatorService {
       .single();
 
     if (!error && persistedSession) {
+      if (!persistedSession.interview_context && persistedSession.performance_metrics?.interview_context) {
+        persistedSession.interview_context = persistedSession.performance_metrics.interview_context;
+      }
       // Cache the result
       interviewCache.set(cacheKey, persistedSession);
       return persistedSession;
@@ -806,7 +816,8 @@ export class InterviewSimulatorService {
       // Cache the working schema shape index to avoid re-probing on every call.
       // After the first successful insert, subsequent calls skip directly to the
       // known-good payload shape, eliminating 1-3 unnecessary failed inserts.
-      let knownPayloadIndex = _knownPayloadIndex;
+      const storedPayloadIndex = interviewCache.get('__knownPayloadIndex');
+      let knownPayloadIndex = cachedPayloadIndex ?? (typeof storedPayloadIndex === 'number' ? storedPayloadIndex : null);
       const startIndex = knownPayloadIndex !== null ? knownPayloadIndex : 0;
 
       for (let i = startIndex; i < payloadCandidates.length; i++) {
@@ -819,6 +830,8 @@ export class InterviewSimulatorService {
         if (!sessionError) {
           if (knownPayloadIndex === null) {
             knownPayloadIndex = i;
+            cachedPayloadIndex = i;
+            interviewCache.set('__knownPayloadIndex', i);
             logger.info(`Schema shape cached at index ${i}`);
           }
           break;
@@ -921,7 +934,15 @@ export class InterviewSimulatorService {
         
         updatedSession = sessionData;
       } else {
-        // Cache the database session
+        // Cache the database session with initial interview context
+        updatedSession.interview_context = {
+          ...(updatedSession.interview_context || updatedSession.performance_metrics?.interview_context || {}),
+          mode: normalizedMode,
+          runtime,
+          interviewState: initialInterviewState,
+          stage: initialInterviewState.stage,
+          stageLabel: initialInterviewState.stageLabel,
+        };
         const cacheKey = `interview_session_${updatedSession.id}`;
         interviewCache.set(cacheKey, updatedSession);
       }
@@ -973,7 +994,7 @@ export class InterviewSimulatorService {
       const clarificationResult = this._detectClarificationRequest(candidateResponse);
       if (clarificationResult.isClarification) {
         const session = await this.getInterviewSession(sessionId, userId);
-        const currentContext = session.interview_context || {};
+        const currentContext = session.interview_context || session.performance_metrics?.interview_context || {};
         const lastInterviewerMsg = currentContext.lastInterviewerPrompt || session.problem_statement || '';
 
         logger.info('Clarification request detected — repeating without score penalty', {
@@ -1005,7 +1026,7 @@ export class InterviewSimulatorService {
 
       // Get current session
       const session = await this.getInterviewSession(sessionId, userId);
-      const currentContext = session.interview_context || {};
+      const currentContext = session.interview_context || session.performance_metrics?.interview_context || {};
       const normalizedMode = this._normalizeInterviewMode(interviewMode || currentContext.mode);
       const telemetryAttributes = {
         'interview.session_id': String(sessionId || ''),
@@ -1311,6 +1332,19 @@ export class InterviewSimulatorService {
         });
       }
 
+      const persistedInterviewContext = {
+        ...interviewContext,
+        currentDifficulty: adaptiveUpdate.newDifficulty,
+        adaptiveReason: adaptiveUpdate.reason,
+        currentScores,
+        lastInterviewerPrompt: followUp.message,
+        missingAreas: Array.from(new Set([...(interviewContext.missingAreas || []), ...(analysis.nextFocus || [])])).slice(-5),
+        adaptiveFollowUp,
+        scoreHistory,
+        telemetry,
+        stuckCount,
+      };
+
       const updatePayload = {
         transcript: updatedTranscript,
         questions_asked: (session.questions_asked || 0) + 1,
@@ -1318,24 +1352,14 @@ export class InterviewSimulatorService {
         candidate_got_stuck: analysis.candidateStuck || session.candidate_got_stuck,
         performance_metrics: {
           ...(session.performance_metrics || {}),
-          interview_context: {
-            ...interviewContext,
-            currentDifficulty: adaptiveUpdate.newDifficulty,
-            adaptiveReason: adaptiveUpdate.reason,
-            currentScores,
-            lastInterviewerPrompt: followUp.message,
-            missingAreas: Array.from(new Set([...(interviewContext.missingAreas || []), ...(analysis.nextFocus || [])])).slice(-5),
-            adaptiveFollowUp,
-            scoreHistory,
-            telemetry,
-            stuckCount,
-          }
+          interview_context: persistedInterviewContext,
         },
         updated_at: new Date().toISOString()
       };
 
+      let persistedUpdatedSession = null;
       let updateError = null;
-      ({ error: updateError } = await interviewTelemetryService.withSpan(
+      ({ data: persistedUpdatedSession, error: updateError } = await interviewTelemetryService.withSpan(
         'interview.session.persist',
         {
           attributes: {
@@ -1352,6 +1376,7 @@ export class InterviewSimulatorService {
           .single()
       ));
 
+      const cacheKey = `interview_session_${sessionId}`;
       if (updateError) {
         if (!isInterviewSchemaCompatibilityError(updateError)) {
           throw new Error(`Failed to update interview session: ${updateError.message}`);
@@ -1359,10 +1384,21 @@ export class InterviewSimulatorService {
         const virtualSession = {
           ...session,
           ...updatePayload,
+          interview_context: persistedInterviewContext,
           id: sessionId,
           user_id: userId,
         };
         virtualInterviewSessions.set(sessionId, { ...virtualSession, _createdAt: Date.now() });
+        interviewCache.set(cacheKey, virtualSession);
+      } else {
+        const refreshedSession = {
+          ...(persistedUpdatedSession || session),
+          ...updatePayload,
+          interview_context: persistedInterviewContext,
+          id: sessionId,
+          user_id: userId,
+        };
+        interviewCache.set(cacheKey, refreshedSession);
       }
 
       // Log service usage
@@ -1456,7 +1492,7 @@ export class InterviewSimulatorService {
       await this._updatePerformanceTrend(userId, session.interview_type, session.company_focus, scores);
 
       // ── Compute final session score trend from accumulated history ───
-      const sessionContext = session.interview_context || {};
+      const sessionContext = session.interview_context || session.performance_metrics?.interview_context || {};
       const finalScoreHistory = Array.isArray(sessionContext.scoreHistory) ? sessionContext.scoreHistory : [];
       const finalScoreTrend = InterviewScoringService.calculateTrendFromHistory(finalScoreHistory);
 
@@ -1470,7 +1506,7 @@ export class InterviewSimulatorService {
       const benchmarkTier = getBenchmarkTier(scores.interviewScore, session.interview_type);
       const perQuestionBreakdown = generatePerQuestionBreakdown(
         session.transcript || [],
-        session.interview_context || {},
+        sessionContext,
       );
       const timingAnalysis = computeTimingAnalysis(session.transcript || []);
 

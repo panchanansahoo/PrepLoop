@@ -157,6 +157,7 @@ function InterviewLobby({
     micCheckStatus = 'not_checked', onCheckMicrophone,
     cameraCheckStatus = 'not_checked', onCheckCamera,
     cameraStream = null, micLevel = 0, preflightError = null, onClearPreflightError,
+    focusArea = '',
 }) {
     const navigate = useNavigate();
     const { user, logout } = useAuth();
@@ -347,6 +348,9 @@ function InterviewLobby({
                 gain.connect(ctx.destination);
                 osc.frequency.setValueAtTime(523.25, ctx.currentTime);
                 gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                osc.onended = () => {
+                    ctx.close().catch(() => {});
+                };
                 osc.start();
                 osc.stop(ctx.currentTime + 0.35);
                 setSpeakerCheckStatus('ready');
@@ -1452,6 +1456,14 @@ function InterviewLobby({
                                             {TOPIC_PILLS.find(t => t.id === interviewType)?.label || 'Technical Round'}
                                         </span>
                                     </div>
+                                    {focusArea && (
+                                        <div className="ai-wizard-review-row" data-testid="lobby-focus-area">
+                                            <span className="ai-wizard-review-label">Targeted Practice Focus</span>
+                                            <span className="ai-wizard-review-value">
+                                                🎯 {focusArea}
+                                            </span>
+                                        </div>
+                                    )}
                                     <div className="ai-wizard-review-row">
                                         <span className="ai-wizard-review-label">Resume</span>
                                         <span className="ai-wizard-review-value">

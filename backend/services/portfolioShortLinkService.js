@@ -1,7 +1,8 @@
 import { randomBytes } from 'crypto';
 import { supabaseAdmin } from '../db/supabaseClient.js';
+import { sanitizeHttpUrl } from './portfolioRendererService.js';
 
-const BASE_SHORT_DOMAIN = process.env.PORTFOLIO_SHORT_DOMAIN || 'https://link.preploop.com';
+const BASE_SHORT_DOMAIN = process.env.PORTFOLIO_SHORT_DOMAIN || 'https://link.preploop.me';
 
 const sanitizeSlug = (input) =>
   String(input || '')
@@ -46,6 +47,10 @@ export const reservePortfolioSlug = async (preferredSlug) => {
 };
 
 export const createShortLink = async ({ portfolioSiteId, fullUrl, preferredSlug = null }) => {
+  const safeFullUrl = sanitizeHttpUrl(fullUrl);
+  if (!safeFullUrl) {
+    throw new Error('Invalid destination URL for short link');
+  }
   const base = preferredSlug ? sanitizeSlug(preferredSlug) : generateRandomSlug(7);
 
   let slug = base;
@@ -60,7 +65,7 @@ export const createShortLink = async ({ portfolioSiteId, fullUrl, preferredSlug 
     .insert({
       portfolio_site_id: portfolioSiteId,
       slug,
-      full_url: fullUrl,
+      full_url: safeFullUrl,
     })
     .select('*')
     .single();
@@ -86,7 +91,7 @@ export const resolveShortLink = async (slug) => {
     return null;
   }
 
-  return data.full_url;
+  return sanitizeHttpUrl(data.full_url) || null;
 };
 
 export default {

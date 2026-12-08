@@ -312,7 +312,8 @@ describe('Private Interview Session & Schedule Time Conformance', () => {
       expect(email.html).toContain('Acme Corp');
       expect(email.html).toContain('candidate@example.com');
       expect(email.html).toContain('SecretPass2026');
-      expect(email.html).toContain('https://preploop.com/ai-interview?token=arch-101&email=candidate%40example.com');
+      expect(email.html).toContain('https://preploop.com/ai-interview?token=arch-101&amp;email=candidate%40example.com');
+      expect(email.text).toContain('https://preploop.com/ai-interview?token=arch-101&email=candidate%40example.com');
       expect(email.text).toContain('Interview Invitation: Backend Architecture Assessment');
       expect(email.text).toContain('Access Passcode: SecretPass2026');
     });

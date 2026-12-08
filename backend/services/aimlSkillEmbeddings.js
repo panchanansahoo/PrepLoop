@@ -197,12 +197,45 @@ export async function getSkillEmbedding(skill) {
 }
 
 /**
+ * Normalize raw skills input (array, comma-separated string, JSON string, or object map)
+ * into a clean string[] without empty items.
+ */
+export function normalizeSkillList(rawSkills) {
+  if (Array.isArray(rawSkills)) {
+    return rawSkills.map((s) => String(s || '').trim()).filter(Boolean);
+  }
+  if (typeof rawSkills === 'string') {
+    const trimmed = rawSkills.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((s) => String(s || '').trim()).filter(Boolean);
+        }
+      } catch {
+        // Fall back to delimiter split
+      }
+    }
+    return trimmed.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+  }
+  if (rawSkills && typeof rawSkills === 'object') {
+    return Object.values(rawSkills)
+      .flat()
+      .map((s) => String(s || '').trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+/**
  * Find similar skills in a list using semantic matching
  */
 export function findSimilarSkills(userSkill, candidateSkills, threshold = 0.6) {
-  const _userSkillLower = userSkill.toLowerCase().trim();
+  if (typeof userSkill !== 'string' || !userSkill.trim()) return [];
+  const normalizedCandidates = normalizeSkillList(candidateSkills);
   
-  const similarities = candidateSkills.map(candidate => {
+  const similarities = normalizedCandidates.map(candidate => {
     const similarity = getSemanticSimilarity(userSkill, candidate);
     return {
       skill: candidate,
@@ -219,14 +252,16 @@ export function findSimilarSkills(userSkill, candidateSkills, threshold = 0.6) {
  * Returns score 0-100 and matched skills
  */
 export async function computeSemanticSkillMatch(userSkills = [], jobSkills = []) {
-  if (!userSkills.length || !jobSkills.length) return { score: 0, matches: [] };
+  const normalizedUserSkills = normalizeSkillList(userSkills);
+  const normalizedJobSkills = normalizeSkillList(jobSkills);
+  if (!normalizedUserSkills.length || !normalizedJobSkills.length) return { score: 0, matches: [], coverage: 0 };
   
   const matches = [];
   let totalSimilarity = 0;
   
   // For each user skill, find best match in job
-  for (const userSkill of userSkills) {
-    const jobSimilarities = await findSimilarSkills(userSkill, jobSkills, 0.5);
+  for (const userSkill of normalizedUserSkills) {
+    const jobSimilarities = await findSimilarSkills(userSkill, normalizedJobSkills, 0.5);
     if (jobSimilarities.length > 0) {
       const bestMatch = jobSimilarities[0];
       if (bestMatch.matched) {
@@ -242,13 +277,13 @@ export async function computeSemanticSkillMatch(userSkills = [], jobSkills = [])
   
   // Calculate score: percentage of user skills matched, weighted by similarity
   const score = matches.length > 0 
-    ? Math.round((totalSimilarity / userSkills.length) * 100)
+    ? Math.round((totalSimilarity / normalizedUserSkills.length) * 100)
     : 0;
   
   return {
     score: Math.min(100, score),
     matches,
-    coverage: Math.round((matches.length / userSkills.length) * 100),
+    coverage: Math.round((matches.length / normalizedUserSkills.length) * 100),
   };
 }
 
@@ -256,12 +291,17 @@ export async function computeSemanticSkillMatch(userSkills = [], jobSkills = [])
  * Get skill clusters and related skills for UI recommendations
  */
 export function getSkillRecommendations(skills = []) {
+  const normalizedSkills = normalizeSkillList(skills);
+  const lowerOwned = new Set(normalizedSkills.map((s) => s.toLowerCase()));
   const recommendations = new Set();
+  const clusterByLower = new Map(
+    Object.entries(SKILL_SEMANTIC_CLUSTERS).map(([k, v]) => [k.toLowerCase(), v])
+  );
   
-  for (const skill of skills) {
-    const cluster = SKILL_SEMANTIC_CLUSTERS[skill] || [];
+  for (const skill of normalizedSkills) {
+    const cluster = SKILL_SEMANTIC_CLUSTERS[skill] || clusterByLower.get(skill.toLowerCase()) || [];
     cluster.forEach(related => {
-      if (!skills.includes(related) && related !== skill) {
+      if (!lowerOwned.has(related.toLowerCase())) {
         recommendations.add(related);
       }
     });
@@ -274,8 +314,9 @@ export function getSkillRecommendations(skills = []) {
  * Batch compute embeddings for multiple skills
  */
 export async function batchComputeEmbeddings(skills = []) {
+  const normalizedSkills = normalizeSkillList(skills);
   const embeddings = {};
-  for (const skill of skills) {
+  for (const skill of normalizedSkills) {
     embeddings[skill] = await getSkillEmbedding(skill);
   }
   return embeddings;

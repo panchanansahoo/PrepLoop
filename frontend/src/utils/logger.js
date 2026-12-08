@@ -31,10 +31,19 @@ class Logger {
       }
     }
 
+    const timestamp = new Date().toISOString();
+    const logType = level === LOG_LEVELS.DEBUG ? 'log' : level;
     const logEntry = {
-      timestamp: new Date().toISOString(),
+      timestamp,
+      type: logType,
       level,
-      context: this.context,
+      scope: this.context,
+      context: {
+        scope: this.context,
+        timestamp,
+        url: typeof window !== 'undefined' ? window.location?.href?.slice(0, 500) : undefined,
+        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent?.slice(0, 500) : undefined,
+      },
       message,
       ...meta
     };

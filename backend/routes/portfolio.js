@@ -12,7 +12,7 @@ import { resolveProfileLinkedin } from '../utils/profileUtils.js';
 import { getOrCreateUserProfile } from '../services/profileService.ts';
 import { mergePortfolioProfile } from '../services/portfolioProfileNormalizerService.js';
 import { createPortfolioSite, unpublishPortfolioSite } from '../services/portfolioPublishService.js';
-import { normalizePortfolioAppearance } from '../services/portfolioRendererService.js';
+import { normalizePortfolioAppearance, sanitizeHttpUrl } from '../services/portfolioRendererService.js';
 import { createShortLink, reservePortfolioSlug, resolveShortLink } from '../services/portfolioShortLinkService.js';
 import { reviewRealProject } from '../services/codeReviewService.ts';
 
@@ -295,6 +295,32 @@ router.put('/profiles/:id', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'No valid fields provided for update' });
     }
 
+    if (Array.isArray(updates.projects)) {
+      updates.projects = updates.projects.map((project) => {
+        if (!project || typeof project !== 'object') return project;
+        return {
+          ...project,
+          repoUrl: project.repoUrl ? (sanitizeHttpUrl(project.repoUrl) || null) : null,
+          liveUrl: project.liveUrl ? (sanitizeHttpUrl(project.liveUrl) || null) : null,
+        };
+      });
+    }
+    if (updates.basic_info && typeof updates.basic_info === 'object') {
+      updates.basic_info = {
+        ...updates.basic_info,
+        ...(updates.basic_info.website !== undefined ? { website: sanitizeHttpUrl(updates.basic_info.website) || '' } : {}),
+        ...(updates.basic_info.photo !== undefined ? { photo: sanitizeHttpUrl(updates.basic_info.photo) || '' } : {}),
+      };
+    }
+    if (updates.socials && typeof updates.socials === 'object') {
+      updates.socials = {
+        ...updates.socials,
+        ...(updates.socials.linkedin !== undefined ? { linkedin: sanitizeHttpUrl(updates.socials.linkedin) || '' } : {}),
+        ...(updates.socials.portfolio !== undefined ? { portfolio: sanitizeHttpUrl(updates.socials.portfolio) || '' } : {}),
+        ...(updates.socials.portfolioLink !== undefined ? { portfolioLink: sanitizeHttpUrl(updates.socials.portfolioLink) || '' } : {}),
+      };
+    }
+
     updates.updated_at = new Date().toISOString();
 
     const { data, error } = await supabaseAdmin
@@ -482,7 +508,7 @@ router.get('/public/:slug', optionalAuth, async (req, res) => {
 
     const isOwner = Boolean(req.user?.id && site.user_id && req.user.id === site.user_id);
     const isShared = Boolean(site.published) && ['public', 'unlisted'].includes(site.visibility);
-    if (!isShared && !(isOwner && site.visibility === 'private')) {
+    if (!isShared && !isOwner) {
       return res.status(404).json({ error: 'Portfolio not available' });
     }
     if (site.visibility !== 'public') res.set('X-Robots-Tag', 'noindex');
@@ -575,11 +601,12 @@ router.delete('/sites/:id', authenticateToken, async (req, res) => {
 router.get('/short-links/:slug/resolve', async (req, res) => {
   try {
     const fullUrl = await resolveShortLink(req.params.slug);
-    if (!fullUrl) {
+    const safeFullUrl = sanitizeHttpUrl(fullUrl);
+    if (!safeFullUrl) {
       return res.status(404).json({ error: 'Short link not found' });
     }
 
-    return res.redirect(302, fullUrl);
+    return res.redirect(302, safeFullUrl);
   } catch (error) {
     console.error('Resolve short link error:', error);
     return res.status(500).json({ error: 'Failed to resolve short link' });

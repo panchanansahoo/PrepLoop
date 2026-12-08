@@ -59,8 +59,8 @@ object NetworkModule {
                 chain.proceed(builder.build())
             }
             .addInterceptor(logging)
-            .followRedirects(false)
-            .followSslRedirects(false)
+            .followRedirects(true)
+            .followSslRedirects(true)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()

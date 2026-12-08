@@ -226,6 +226,30 @@ const MAX_TTS_CACHE_ITEMS = 150;
 const MAX_TTS_CACHE_BYTES = 30 * 1024 * 1024; // 30 MB maximum memory budget for uncompressed audio
 let currentCacheBytes = 0;
 
+function setTtsCacheEntry(cacheKey, entry) {
+    const audioBuffer = entry?.audio;
+    const entryBytes = Buffer.isBuffer(audioBuffer)
+        ? audioBuffer.length
+        : (typeof audioBuffer === 'string' ? Buffer.byteLength(audioBuffer) : 0);
+
+    if (ttsAudioCache.has(cacheKey)) {
+        const oldEntry = ttsAudioCache.get(cacheKey);
+        currentCacheBytes = Math.max(0, currentCacheBytes - (oldEntry?._byteSize || 0));
+        ttsAudioCache.delete(cacheKey);
+    }
+
+    while ((currentCacheBytes + entryBytes > MAX_TTS_CACHE_BYTES || ttsAudioCache.size >= MAX_TTS_CACHE_ITEMS) && ttsAudioCache.size > 0) {
+        const oldestKey = ttsAudioCache.keys().next().value;
+        const oldestEntry = ttsAudioCache.get(oldestKey);
+        currentCacheBytes = Math.max(0, currentCacheBytes - (oldestEntry?._byteSize || 0));
+        ttsAudioCache.delete(oldestKey);
+    }
+
+    currentCacheBytes = Math.max(0, currentCacheBytes + entryBytes);
+    entry._byteSize = entryBytes;
+    ttsAudioCache.set(cacheKey, entry);
+}
+
 /**
  * Inspect in-memory TTS audio cache metrics
  */
@@ -312,8 +336,10 @@ export async function textToSpeech(text, persona = 'friendly', preferredProvider
     if (!cleanText) throw new Error('Text is required for TTS');
 
     const g = normalizeGender(gender);
+    const providerKey = String(preferredProvider || 'auto').trim().toLowerCase() || 'auto';
+    const langKey = String(_language || 'en').trim().toLowerCase() || 'en';
     const textHash = crypto.createHash('sha256').update(cleanText).digest('hex');
-    const cacheKey = `${persona}:${g}:${textHash}`;
+    const cacheKey = `${persona}:${g}:${providerKey}:${langKey}:${textHash}`;
 
     // ⚡ Fast path: Return cached synthesized audio buffer (0ms latency, refresh LRU)
     if (ttsAudioCache.has(cacheKey)) {
@@ -336,7 +362,7 @@ export async function textToSpeech(text, persona = 'friendly', preferredProvider
                 const clipBuffer = fs.readFileSync(clipPath);
                 console.log(`[TTS] ⚡ Static reaction clip hit: "${cleanText.substring(0, 35)}..." (${clipId})`);
                 const entry = { audio: clipBuffer, contentType: 'audio/mpeg', provider: 'static-reaction-clip', voice: 'pinned-neural' };
-                ttsAudioCache.set(cacheKey, entry);
+                setTtsCacheEntry(cacheKey, entry);
                 return entry;
             } catch {
                 /* fall through to live synthesis */
@@ -447,29 +473,7 @@ export async function textToSpeech(text, persona = 'friendly', preferredProvider
     }
 
     if (result && result.audio) {
-        const audioBuffer = result.audio;
-        const entryBytes = Buffer.isBuffer(audioBuffer)
-            ? audioBuffer.length
-            : (typeof audioBuffer === 'string' ? Buffer.byteLength(audioBuffer) : 0);
-
-        // Deduct existing entry bytes if updating key
-        if (ttsAudioCache.has(cacheKey)) {
-            const oldEntry = ttsAudioCache.get(cacheKey);
-            currentCacheBytes -= (oldEntry?._byteSize || 0);
-            ttsAudioCache.delete(cacheKey);
-        }
-
-        // Enforce both total MB byte budget and max item count (LRU eviction)
-        while ((currentCacheBytes + entryBytes > MAX_TTS_CACHE_BYTES || ttsAudioCache.size >= MAX_TTS_CACHE_ITEMS) && ttsAudioCache.size > 0) {
-            const oldestKey = ttsAudioCache.keys().next().value;
-            const oldestEntry = ttsAudioCache.get(oldestKey);
-            currentCacheBytes -= (oldestEntry?._byteSize || 0);
-            ttsAudioCache.delete(oldestKey);
-        }
-
-        currentCacheBytes = Math.max(0, currentCacheBytes + entryBytes);
-        result._byteSize = entryBytes;
-        ttsAudioCache.set(cacheKey, result);
+        setTtsCacheEntry(cacheKey, result);
         return result;
     }
 
@@ -661,16 +665,41 @@ export function trimWavSilence(buffer, threshold = 350, marginMs = 15) {
     return out;
 }
 
+function findWavDataOffset(buffer) {
+    if (!buffer || buffer.length <= 44) return 44;
+    if (buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') {
+        return 44;
+    }
+    let offset = 12;
+    while (offset < buffer.length - 8) {
+        const chunkId = buffer.toString('ascii', offset, offset + 4);
+        const chunkSize = buffer.readUInt32LE(offset + 4);
+        if (chunkId === 'data') {
+            return offset + 8 <= buffer.length ? offset + 8 : 44;
+        }
+        offset += 8 + chunkSize + (chunkSize % 2);
+    }
+    return 44;
+}
+
 function combineWavContent(buffers) {
     if (!buffers || buffers.length === 0) return Buffer.alloc(0);
     const trimmedBuffers = buffers.map(b => trimWavSilence(b));
     if (trimmedBuffers.length === 1) return trimmedBuffers[0];
-    const header    = Buffer.from(trimmedBuffers[0].subarray(0, 44));
-    const pcmData   = trimmedBuffers.map(b => b.length > 44 ? b.subarray(44) : Buffer.alloc(0));
-    const combined  = Buffer.concat(pcmData);
-    const out       = Buffer.concat([header, combined]);
-    out.writeUInt32LE(out.length - 8, 4);
-    out.writeUInt32LE(combined.length, 40);
+    const firstDataOffset = findWavDataOffset(trimmedBuffers[0]);
+    const header = Buffer.from(trimmedBuffers[0].subarray(0, firstDataOffset));
+    const pcmData = trimmedBuffers.map(b => {
+        const dataStart = findWavDataOffset(b);
+        return b.length > dataStart ? b.subarray(dataStart) : Buffer.alloc(0);
+    });
+    const combined = Buffer.concat(pcmData);
+    const out = Buffer.concat([header, combined]);
+    if (out.length >= 8) {
+        out.writeUInt32LE(out.length - 8, 4);
+    }
+    if (firstDataOffset >= 44 && out.length >= firstDataOffset) {
+        out.writeUInt32LE(combined.length, firstDataOffset - 4);
+    }
     return trimWavSilence(out);
 }
 

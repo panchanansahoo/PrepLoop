@@ -65,11 +65,20 @@ export const trackRequest = (req, res, duration) => {
     metrics.requests.errors++;
   }
 
-  // Track by endpoint
-  const endpoint = `${req.method} ${req.route?.path || req.path}`;
+  // Track by endpoint (bounded to prevent memory leaks on 404/random-path scans)
+  const MAX_ENDPOINT_METRICS = 500;
+  const endpoint = req.route?.path ? `${req.method} ${req.route.path}` : `${req.method} ${req.path}`;
+  if (!metrics.requests.byEndpoint.has(endpoint) && metrics.requests.byEndpoint.size >= MAX_ENDPOINT_METRICS) {
+    const oldestEndpoint = metrics.requests.byEndpoint.keys().next().value;
+    if (oldestEndpoint !== undefined) {
+      metrics.requests.byEndpoint.delete(oldestEndpoint);
+    }
+  }
   const endpointStats = metrics.requests.byEndpoint.get(endpoint) || { count: 0, avgTime: 0 };
   endpointStats.count++;
   endpointStats.avgTime = (endpointStats.avgTime * (endpointStats.count - 1) + duration) / endpointStats.count;
+  // Refresh LRU insertion order
+  metrics.requests.byEndpoint.delete(endpoint);
   metrics.requests.byEndpoint.set(endpoint, endpointStats);
 
   // Track response times

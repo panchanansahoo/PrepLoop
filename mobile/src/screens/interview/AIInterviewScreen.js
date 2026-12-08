@@ -223,6 +223,7 @@ export default function AIInterviewScreen({ route, navigation }) {
     const startTimeRef = useRef(Date.now());
     const listRef = useRef(null);
     const timerRef = useRef(null);
+    const recordingRef = useRef(null);
 
     // ── Start session ──────────────────────────────
     useEffect(() => {
@@ -477,21 +478,27 @@ export default function AIInterviewScreen({ route, navigation }) {
     // ── Voice Recording ────────────────────────────
     async function startRecording() {
         try {
+            if (recordingRef.current) {
+                await recordingRef.current.stopAndUnloadAsync().catch(() => {});
+                recordingRef.current = null;
+            }
             const permission = await Audio.requestPermissionsAsync();
             if (permission.status === "granted") {
                 await Audio.setAudioModeAsync({
                     allowsRecordingIOS: true,
                     playsInSilentModeIOS: true,
                 });
-                
-                const { recording } = await Audio.Recording.createAsync(
+
+                const { recording: nextRecording } = await Audio.Recording.createAsync(
                     Audio.RecordingOptionsPresets.HIGH_QUALITY
                 );
-                
-                setRecording(recording);
+
+                recordingRef.current = nextRecording;
+                setRecording(nextRecording);
                 setIsRecording(true);
                 setRecordingDuration(0);
-                
+
+                if (timerRef.current) clearInterval(timerRef.current);
                 timerRef.current = setInterval(() => {
                     setRecordingDuration((prev) => prev + 1);
                 }, 1000);
@@ -505,12 +512,19 @@ export default function AIInterviewScreen({ route, navigation }) {
 
     async function stopRecording() {
         setIsRecording(false);
-        clearInterval(timerRef.current);
-        
+        if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+        }
+
+        const activeRecording = recordingRef.current || recording;
+        recordingRef.current = null;
+        setRecording(null);
+        if (!activeRecording) return;
+
         try {
-            await recording.stopAndUnloadAsync();
-            const uri = recording.getURI();
-            setRecording(null);
+            await activeRecording.stopAndUnloadAsync();
+            const uri = activeRecording.getURI();
 
             if (!uri) return;
 
@@ -554,13 +568,19 @@ export default function AIInterviewScreen({ route, navigation }) {
         }
     }
     
-    // Cleanup timer
+    // Cleanup timer and any active recording on unmount
     useEffect(() => {
         return () => {
-            if (timerRef.current) clearInterval(timerRef.current);
-            if (recording) recording.stopAndUnloadAsync();
-        }
-    }, [recording]);
+            if (timerRef.current) {
+                clearInterval(timerRef.current);
+                timerRef.current = null;
+            }
+            if (recordingRef.current) {
+                recordingRef.current.stopAndUnloadAsync().catch(() => {});
+                recordingRef.current = null;
+            }
+        };
+    }, []);
 
     // ── Phases ─────────────────────────────────────
 

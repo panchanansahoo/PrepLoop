@@ -18,12 +18,16 @@ function loadFromStorage() {
 }
 
 function saveToStorage(events) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
+  } catch { /* quota/storage unavailable */ }
 }
 
 export default function useCalendarEvents() {
   const { user } = useAuth();
   const [events, setEvents] = useState({});
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const isLoggedIn = !!user;
@@ -145,7 +149,7 @@ export default function useCalendarEvents() {
   }, [isLoggedIn]);
 
   const deleteEvent = useCallback(async (dateKey, eventId) => {
-    const prev = events;
+    const removedEvent = (eventsRef.current[dateKey] || []).find(e => e.id === eventId) || null;
     setEvents(p => ({
       ...p,
       [dateKey]: (p[dateKey] || []).filter(e => e.id !== eventId)
@@ -156,10 +160,16 @@ export default function useCalendarEvents() {
         await apiClient.delete(buildCalendarApiUrl(`/user/calendar-events/${eventId}`));
       } catch (err) {
         console.error('Failed to delete event:', err);
-        setEvents(prev);
+        if (removedEvent) {
+          setEvents(p => {
+            const currentDay = p[dateKey] || [];
+            if (currentDay.some(e => e.id === eventId)) return p;
+            return { ...p, [dateKey]: [...currentDay, removedEvent] };
+          });
+        }
       }
     }
-  }, [isLoggedIn, events]);
+  }, [isLoggedIn]);
 
   return {
     events,

@@ -184,6 +184,9 @@ export function usePeerInterview({ roomCode, initialRole = 'candidate', initialL
     startMedia();
   }, [startMedia]);
 
+  const initialSessionConfigRef = useRef({ code, language, initialRole });
+  initialSessionConfigRef.current = { code, language, initialRole };
+
   // WebSocket Connection
   useEffect(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -215,12 +218,13 @@ export function usePeerInterview({ roomCode, initialRole = 'candidate', initialL
           data: { sessionId: roomCode },
         }));
       } else {
+        const { code: initialCode, language: initialLanguage, initialRole: role } = initialSessionConfigRef.current;
         ws.send(JSON.stringify({
           type: 'create_session',
           data: {
-            initialCode: code,
-            language,
-            role: initialRole,
+            initialCode,
+            language: initialLanguage,
+            role,
           },
         }));
       }
@@ -344,6 +348,7 @@ export function usePeerInterview({ roomCode, initialRole = 'candidate', initialL
       }
       if (pcRef.current) {
         pcRef.current.close();
+        pcRef.current = null;
       }
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'leave_session' }));
@@ -352,7 +357,7 @@ export function usePeerInterview({ roomCode, initialRole = 'candidate', initialL
         ws.close();
       }
     };
-  }, [roomCode, userId, createPeerConnection, drainIceCandidatesQueue, startMedia, code, language, initialRole]);
+  }, [roomCode, userId, createPeerConnection, drainIceCandidatesQueue, startMedia]);
 
   // Sync Code Changes
   const updateCode = useCallback((newCode) => {

@@ -76,7 +76,7 @@ const QUICK_ACTIONS = [
         bg: "rgba(139,92,246,0.12)",
         border: "rgba(139,92,246,0.25)",
         tab: "DSA",
-        screen: "CodeEditor",
+        screen: "ProblemExplorer",
     },
     {
         id: "dsa",
@@ -331,9 +331,14 @@ function AccountDashboard({ user, navigation }) {
 
     function handleAction(action) {
         playHapticFeedback(userId).catch(() => {});
-        if (action.screen) {
+        if (action.tab && action.tab !== "Dashboard") {
+            navigation.navigate(
+                action.tab,
+                action.screen ? { screen: action.screen } : undefined,
+            );
+        } else if (action.screen) {
             navigation.navigate(action.screen);
-        } else {
+        } else if (action.tab) {
             navigation.navigate(action.tab);
         }
     }

@@ -13,7 +13,11 @@ const MAX_FEEDBACK_QUESTION_LENGTH = 500;
 router.post('/:id/feedback', authenticateToken, aiEndpointsLimiter, async (req, res) => {
   try {
     const { id } = req.params;
-    const { questionIndex, answerText, audioTranscript, answer } = req.body;
+    const rawId = String(id || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+      return res.status(400).json({ error: 'Invalid interview ID format' });
+    }
+    const { questionIndex, answerText, audioTranscript, answer } = req.body || {};
 
     if (!groq) {
       return res.status(503).json({ error: 'AI feedback unavailable' });
@@ -32,20 +36,47 @@ router.post('/:id/feedback', authenticateToken, aiEndpointsLimiter, async (req, 
 
     let question = req.body?.questionText || req.body?.question;
 
-    if (!question && id !== '0') {
-      try {
-        const { data: interview, error: fetchError } = await supabaseAdmin
-          .from('mock_interviews')
-          .select('*')
-          .eq('id', id)
-          .eq('user_id', req.user.id)
-          .single();
+    if (rawId !== '0') {
+      let ownsInterview = false;
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId);
+      const isNumeric = /^\d+$/.test(rawId);
 
-        if (!fetchError && interview?.questions) {
-          question = interview.questions[questionIndex];
+      if (isNumeric) {
+        const { data: interview } = await supabaseAdmin
+          .from('mock_interviews')
+          .select('id, user_id, questions')
+          .eq('id', Number(rawId))
+          .maybeSingle();
+
+        if (interview) {
+          if (interview.user_id !== req.user.id) {
+            return res.status(403).json({ error: 'Unauthorized to submit feedback for this interview' });
+          }
+          ownsInterview = true;
+          if (!question && interview.questions) {
+            question = interview.questions[questionIndex];
+          }
         }
-      } catch (err) {
-        console.warn('Mock interview lookup skipped:', err.message);
+      }
+
+      if (!ownsInterview) {
+        const sessionQuery = supabaseAdmin
+          .from('interview_sessions')
+          .select('id, user_id');
+        const { data: sessionRow } = isUuid
+          ? await sessionQuery.eq('id', rawId).maybeSingle()
+          : await sessionQuery.eq('session_id', rawId).maybeSingle();
+
+        if (sessionRow) {
+          if (sessionRow.user_id !== req.user.id) {
+            return res.status(403).json({ error: 'Unauthorized to submit feedback for this interview' });
+          }
+          ownsInterview = true;
+        }
+      }
+
+      if (!ownsInterview) {
+        return res.status(404).json({ error: 'Interview session not found' });
       }
     }
 
@@ -146,7 +177,11 @@ router.post('/:id/feedback/stream', authenticateToken, feedbackStreamLimiter, as
   res.flushHeaders?.();
 
   let isAborted = false;
-  req.on('close', () => { isAborted = true; });
+  const abortController = new AbortController();
+  req.on('close', () => {
+    isAborted = true;
+    abortController.abort();
+  });
 
   try {
     const stream = await groq.chat.completions.create({
@@ -164,7 +199,7 @@ router.post('/:id/feedback/stream', authenticateToken, feedbackStreamLimiter, as
       ],
       stream: true,
       max_tokens: 350,
-    });
+    }, { signal: abortController.signal });
 
     for await (const chunk of stream) {
       if (isAborted) break;
@@ -179,6 +214,10 @@ router.post('/:id/feedback/stream', authenticateToken, feedbackStreamLimiter, as
       res.end();
     }
   } catch (err) {
+    if (isAborted || err?.name === 'AbortError') {
+      if (!res.writableEnded) res.end();
+      return;
+    }
     console.error('Streaming feedback error:', err.message);
     if (!res.writableEnded) {
       res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
@@ -217,6 +256,10 @@ router.get('/:id/feedback', authenticateToken, async (req, res) => {
 router.get('/:id/study-notes', authenticateToken, async (req, res) => {
   try {
     const { id } = req.params;
+    const rawId = String(id || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+      return res.status(400).json({ error: 'Invalid session ID format' });
+    }
     const userId = req.user.id;
     const format = req.query.format; // 'json' | 'download'
 
@@ -224,19 +267,22 @@ router.get('/:id/study-notes', authenticateToken, async (req, res) => {
       supabaseAdmin
         .from('mock_interviews')
         .select('*')
-        .eq('id', id)
+        .eq('id', rawId)
         .eq('user_id', userId)
         .maybeSingle(),
       supabaseAdmin
         .from('interview_feedback')
         .select('*')
-        .eq('interview_id', id)
+        .eq('interview_id', rawId)
         .eq('user_id', userId)
         .order('created_at', { ascending: true }),
     ]);
 
     const interview = interviewRes.data;
     const feedbacks = feedbackRes.data || [];
+    if (!interview && feedbacks.length === 0) {
+      return res.status(404).json({ error: 'Interview study notes not found' });
+    }
 
     const interviewTitle = interview?.role || interview?.title || 'Technical Interview';
     const dateStr = interview?.created_at ? new Date(interview.created_at).toLocaleDateString() : new Date().toLocaleDateString();
@@ -305,8 +351,9 @@ router.get('/:id/study-notes', authenticateToken, async (req, res) => {
     const markdownNotes = markdownParts.join('\n');
 
     if (format === 'download') {
+      const safeFileId = String(id || 'session').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'session';
       res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="PrepLoop_Notes_${id}.md"`);
+      res.setHeader('Content-Disposition', `attachment; filename="PrepLoop_Notes_${safeFileId}.md"`);
       return res.send(markdownNotes);
     }
 

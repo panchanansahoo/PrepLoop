@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Video, Mic, Square, Play, Pause, RotateCcw, Download, X } from 'lucide-react';
+import './RecordingPanel.css';
 
 export default function RecordingPanel({ onClose }) {
     const [recording, setRecording] = useState(false);
@@ -11,6 +12,9 @@ export default function RecordingPanel({ onClose }) {
     const [permissionError, setPermissionError] = useState(null);
 
     const mediaRecorderRef = useRef(null);
+    const streamRef = useRef(null);
+    const mediaUrlRef = useRef(null);
+    const isMountedRef = useRef(true);
     const chunksRef = useRef([]);
     const previewRef = useRef(null);
     const timerRef = useRef(null);
@@ -22,24 +26,32 @@ export default function RecordingPanel({ onClose }) {
                 ? { video: true, audio: true }
                 : { audio: true };
             const stream = await navigator.mediaDevices.getUserMedia(constraints);
+            streamRef.current = stream;
 
             setRecordingType(type);
             chunksRef.current = [];
-            const recorder = new MediaRecorder(stream, {
-                mimeType: type === 'video' ? 'video/webm' : 'audio/webm',
-            });
+            const preferredMime = type === 'video' ? 'video/webm' : 'audio/webm';
+            const recorderOptions = typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(preferredMime)
+                ? { mimeType: preferredMime }
+                : undefined;
+            const recorder = new MediaRecorder(stream, recorderOptions);
 
             recorder.ondataavailable = (e) => {
                 if (e.data.size > 0) chunksRef.current.push(e.data);
             };
 
             recorder.onstop = () => {
-                const blob = new Blob(chunksRef.current, {
-                    type: type === 'video' ? 'video/webm' : 'audio/webm',
-                });
-                setMediaBlob(blob);
-                setMediaUrl(URL.createObjectURL(blob));
                 stream.getTracks().forEach(t => t.stop());
+                if (streamRef.current === stream) streamRef.current = null;
+                if (!isMountedRef.current) return;
+                const blob = new Blob(chunksRef.current, {
+                    type: preferredMime,
+                });
+                if (mediaUrlRef.current) URL.revokeObjectURL(mediaUrlRef.current);
+                const nextUrl = URL.createObjectURL(blob);
+                mediaUrlRef.current = nextUrl;
+                setMediaBlob(blob);
+                setMediaUrl(nextUrl);
             };
 
             mediaRecorderRef.current = recorder;
@@ -48,6 +60,7 @@ export default function RecordingPanel({ onClose }) {
             setPaused(false);
             setDuration(0);
 
+            clearInterval(timerRef.current);
             timerRef.current = setInterval(() => {
                 setDuration(prev => prev + 1);
             }, 1000);
@@ -61,6 +74,7 @@ export default function RecordingPanel({ onClose }) {
         if (mediaRecorderRef.current && recording) {
             mediaRecorderRef.current.stop();
             setRecording(false);
+            setPaused(false);
             clearInterval(timerRef.current);
         }
     };
@@ -69,6 +83,7 @@ export default function RecordingPanel({ onClose }) {
         if (!mediaRecorderRef.current) return;
         if (paused) {
             mediaRecorderRef.current.resume();
+            clearInterval(timerRef.current);
             timerRef.current = setInterval(() => setDuration(prev => prev + 1), 1000);
         } else {
             mediaRecorderRef.current.pause();
@@ -78,17 +93,22 @@ export default function RecordingPanel({ onClose }) {
     };
 
     const resetRecording = () => {
-        if (mediaUrl) URL.revokeObjectURL(mediaUrl);
+        clearInterval(timerRef.current);
+        if (mediaUrlRef.current) {
+            URL.revokeObjectURL(mediaUrlRef.current);
+            mediaUrlRef.current = null;
+        }
         setMediaBlob(null);
         setMediaUrl(null);
         setDuration(0);
         setRecording(false);
+        setPaused(false);
         setRecordingType(null);
     };
 
     const downloadRecording = () => {
-        if (!mediaBlob) return;
-        const ext = recordingType === 'video' ? 'webm' : 'webm';
+        if (!mediaBlob || !mediaUrl) return;
+        const ext = 'webm';
         const a = document.createElement('a');
         a.href = mediaUrl;
         a.download = `preploop-${recordingType}-${Date.now()}.${ext}`;
@@ -102,9 +122,23 @@ export default function RecordingPanel({ onClose }) {
     };
 
     useEffect(() => {
+        isMountedRef.current = true;
         return () => {
+            isMountedRef.current = false;
             clearInterval(timerRef.current);
-            if (mediaUrl) URL.revokeObjectURL(mediaUrl);
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+                try {
+                    mediaRecorderRef.current.stop();
+                } catch { /* ignore */ }
+            }
+            if (streamRef.current) {
+                streamRef.current.getTracks().forEach(t => t.stop());
+                streamRef.current = null;
+            }
+            if (mediaUrlRef.current) {
+                URL.revokeObjectURL(mediaUrlRef.current);
+                mediaUrlRef.current = null;
+            }
         };
     }, []);
 

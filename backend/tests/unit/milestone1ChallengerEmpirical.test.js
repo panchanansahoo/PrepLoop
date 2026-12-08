@@ -70,13 +70,19 @@ describe('Empirical Adversarial Challenge Suite: Milestone 1 Deliverables', () =
         res.end('Service Unavailable');
       });
 
-      await new Promise((resolve) => server.listen(59988, '127.0.0.1', resolve));
+      await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', resolve);
+      });
+
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
 
       try {
         const origUrl = process.env.API_URL;
-        process.env.API_URL = 'http://127.0.0.1:59988';
+        process.env.API_URL = `http://127.0.0.1:${port}`;
 
-        const response = await fetch('http://127.0.0.1:59988/health');
+        const response = await fetch(`http://127.0.0.1:${port}/health`);
         expect(response.status).toBe(503);
         expect(response.ok).toBe(false);
 

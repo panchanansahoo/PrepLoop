@@ -257,7 +257,7 @@ router.post('/posts/:id/report', authenticateToken, communityMutationLimiter, as
   }
 });
 
-router.post('/posts/:id/like', authenticateToken, async (req, res) => {
+router.post('/posts/:id/like', authenticateToken, communityMutationLimiter, async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -270,6 +270,9 @@ router.post('/posts/:id/like', authenticateToken, async (req, res) => {
       .maybeSingle();
 
     if (existingLikeError && existingLikeError.code !== 'PGRST116') {
+      if (existingLikeError.code === '22P02') {
+        return res.status(404).json({ error: 'Discussion not found' });
+      }
       throw existingLikeError;
     }
 
@@ -277,12 +280,20 @@ router.post('/posts/:id/like', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'You have already liked this post' });
     }
 
-    // Record the like for deduplication
+    // Record the like for deduplication (atomic unique index protects concurrent requests)
     const { error: likeError } = await supabaseAdmin
       .from('community_post_likes')
       .insert({ post_id: id, user_id: req.user.id });
 
-    if (likeError) throw likeError;
+    if (likeError) {
+      if (likeError.code === '23505') {
+        return res.status(400).json({ error: 'You have already liked this post' });
+      }
+      if (likeError.code === '22P02' || likeError.code === '23503') {
+        return res.status(404).json({ error: 'Discussion not found' });
+      }
+      throw likeError;
+    }
 
     // Atomic increment via raw SQL to prevent race conditions
     const { error: updateError } = await supabaseAdmin.rpc('increment_field', {

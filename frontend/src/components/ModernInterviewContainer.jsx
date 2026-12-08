@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useContext } from 'react';
+import { useNavigate } from 'react-router-dom';
 import ToastContext from '../context/ToastContext';
 import {Mic, Clock, SkipForward, CheckCircle} from 'lucide-react';
 import RealtimeFeedback from './RealtimeFeedback';
@@ -10,6 +11,7 @@ import { authFetch } from '../utils/authFetch';
  * Features: Video/Audio support, Real-time feedback, Progress tracking
  */
 export default function ModernInterviewContainer() {
+  const navigate = useNavigate();
   const toastCtx = useContext(ToastContext);
 
   const notifyError = (title, message) => {
@@ -130,23 +132,73 @@ export default function ModernInterviewContainer() {
     }
   };
 
+  // Cleanup active recorder & media stream tracks on unmount
+  useEffect(() => {
+    return () => {
+      if (mediaRecorderRef.current) {
+        if (mediaRecorderRef.current.state !== 'inactive') {
+          try {
+            mediaRecorderRef.current.stop();
+          } catch { /* ignore */ }
+        }
+        mediaRecorderRef.current.stream?.getTracks().forEach(track => track.stop());
+      }
+    };
+  }, []);
+
   // Get real-time feedback
   const getRealtimeFeedback = async () => {
     try {
       const response = await authFetch('/api/ai/interview/v2/feedback/realtime', {
         method: 'POST',
         body: JSON.stringify({
-          question: currentQuestion.question,
+          question: currentQuestion?.question,
           answer: currentAnswer,
           type: selectedType,
           difficulty: selectedDifficulty
         })
       });
+      if (!response.ok) throw new Error('Failed to retrieve real-time feedback.');
       const feedback = await response.json();
       setRealtimeFeedback(feedback);
+      return feedback;
     } catch (error) {
       console.error('Error getting feedback:', error);
       notifyError('Feedback Notice', error?.message || 'Could not retrieve real-time feedback for this response.');
+      return null;
+    }
+  };
+
+  // Advance to next question or complete interview
+  const advanceQuestion = async (nextAnswers) => {
+    if (nextAnswers.length >= 5) {
+      await completeInterview(nextAnswers);
+      return;
+    }
+
+    try {
+      const response = await authFetch('/api/ai/interview/v2/next-question', {
+        method: 'POST',
+        body: JSON.stringify({
+          previousResponses: nextAnswers,
+          type: selectedType,
+          difficulty: selectedDifficulty
+        })
+      });
+      if (!response.ok) throw new Error('Failed to load next question.');
+      const data = await response.json();
+      if (!data?.question) {
+        await completeInterview(nextAnswers);
+        return;
+      }
+      setCurrentQuestion(data.question);
+      setCurrentAnswer('');
+      setRealtimeFeedback(null);
+      setTimer(0);
+    } catch (error) {
+      console.error('Error getting next question:', error);
+      notifyError('Question Load Error', 'Could not load the next question. Concluding interview.');
+      await completeInterview(nextAnswers);
     }
   };
 
@@ -157,55 +209,58 @@ export default function ModernInterviewContainer() {
       return;
     }
 
-    await getRealtimeFeedback();
-    
-    setAnswers([...answers, {
+    const feedback = await getRealtimeFeedback();
+    const nextAnswers = [...answers, {
       question: currentQuestion,
       answer: currentAnswer,
-      feedback: realtimeFeedback
-    }]);
+      feedback
+    }];
+    setAnswers(nextAnswers);
+    await advanceQuestion(nextAnswers);
+  };
 
-    // Get next question
-    try {
-      const response = await authFetch('/api/ai/interview/v2/next-question', {
-        method: 'POST',
-        body: JSON.stringify({
-          previousResponses: answers,
-          type: selectedType,
-          difficulty: selectedDifficulty
-        })
-      });
-      const data = await response.json();
-      setCurrentQuestion(data.question);
-      setCurrentAnswer('');
-      setRealtimeFeedback(null);
-      setTimer(0);
-    } catch (error) {
-      console.error('Error getting next question:', error);
-      notifyError('Question Load Error', 'Could not load the next question. Concluding interview.');
-      completeInterview();
-    }
+  // Skip current question (or finish when on final question)
+  const skipQuestion = async () => {
+    const trimmed = currentAnswer.trim();
+    const nextAnswers = [...answers, {
+      question: currentQuestion,
+      answer: trimmed || '(Skipped)',
+      feedback: null
+    }];
+    setAnswers(nextAnswers);
+    await advanceQuestion(nextAnswers);
   };
 
   // Complete interview
-  const completeInterview = async () => {
+  const completeInterview = async (finalAnswers = answers) => {
     try {
       const response = await authFetch('/api/ai/interview/v2/analysis/detailed', {
         method: 'POST',
         body: JSON.stringify({
-          responses: answers.map(a => ({ question: a.question.question, answer: a.answer })),
+          responses: finalAnswers.map(a => ({ question: a.question?.question || '', answer: a.answer })),
           type: selectedType,
           difficulty: selectedDifficulty,
           duration: timer
         })
       });
+      if (!response.ok) throw new Error('Failed to complete interview analysis.');
       const analysis = await response.json();
-      setScore(analysis.overall_score);
+      setScore(analysis.overall_score ?? 0);
       setInterviewState('completed');
     } catch (error) {
       console.error('Error completing interview:', error);
       notifyError('Completion Error', error?.message || 'Failed to complete interview analysis.');
     }
+  };
+
+  const resetInterview = () => {
+    setInterviewState('intro');
+    setCurrentQuestion(null);
+    setAnswers([]);
+    setCurrentAnswer('');
+    setRealtimeFeedback(null);
+    setScore(0);
+    setTimer(0);
   };
 
   // === RENDER INTRO SCREEN ===
@@ -375,9 +430,7 @@ export default function ModernInterviewContainer() {
                     <CheckCircle size={20} /> Submit Answer
                   </button>
                   <button
-                    onClick={() => {
-                      answers.length >= 4 ? completeInterview() : submitAnswer();
-                    }}
+                    onClick={skipQuestion}
                     className="flex-1 bg-gray-500 hover:bg-gray-600 text-white font-bold py-3 rounded-lg flex items-center justify-center gap-2 transition-all"
                   >
                     <SkipForward size={20} /> {answers.length >= 4 ? 'Finish' : 'Skip'}
@@ -411,7 +464,7 @@ export default function ModernInterviewContainer() {
             <div className="bg-gradient-to-r from-indigo-50 to-blue-50 rounded-lg p-6 mb-8">
               <div className="grid grid-cols-2 gap-4 mb-6">
                 <div className="bg-white rounded-lg p-4">
-                  <div className="text-2xl font-bold text-indigo-600">5</div>
+                  <div className="text-2xl font-bold text-indigo-600">{answers.length}</div>
                   <div className="text-sm text-gray-600">Questions Answered</div>
                 </div>
                 <div className="bg-white rounded-lg p-4">
@@ -422,13 +475,22 @@ export default function ModernInterviewContainer() {
             </div>
 
             <div className="space-y-3 mb-8">
-              <button className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg transition-all">
+              <button
+                onClick={() => navigate('/interview-analytics')}
+                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg transition-all"
+              >
                 📊 View Detailed Analysis
               </button>
-              <button className="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 rounded-lg transition-all">
+              <button
+                onClick={() => navigate('/learning-path')}
+                className="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 rounded-lg transition-all"
+              >
                 📈 View Learning Path
               </button>
-              <button className="w-full bg-gray-500 hover:bg-gray-600 text-white font-bold py-3 rounded-lg transition-all">
+              <button
+                onClick={resetInterview}
+                className="w-full bg-gray-500 hover:bg-gray-600 text-white font-bold py-3 rounded-lg transition-all"
+              >
                 🔄 Try Another Interview
               </button>
             </div>

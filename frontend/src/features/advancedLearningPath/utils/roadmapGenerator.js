@@ -93,7 +93,9 @@ export function generateAIRoadmap({
     }
   }
 
-  const effectiveWeeks = Math.max(2, Math.round(totalWeeks * (1 - bufferPct / 100)));
+  const normalizedBuffer = bufferPct > 1 ? bufferPct / 100 : (bufferPct || 0);
+  const clampedBuffer = Math.max(0, Math.min(0.9, normalizedBuffer));
+  const effectiveWeeks = Math.max(2, Math.round(totalWeeks * (1 - clampedBuffer)));
   const itemsPerWeek = getItemsPerWeek(intensity);
   const safeDaysPerWeek = Math.max(1, Math.min(7, daysPerWeek));
 
@@ -106,7 +108,7 @@ export function generateAIRoadmap({
   for (let week = 1; week <= effectiveWeeks; week++) {
     let pickedTrack = weightedBag[rr % weightedBag.length];
     let guard = 0;
-    while (pointers[pickedTrack] >= queues[pickedTrack].length && guard < selectedTracks.length + 2) {
+    while (pointers[pickedTrack] >= queues[pickedTrack].length && guard < weightedBag.length) {
       rr += 1;
       pickedTrack = weightedBag[rr % weightedBag.length];
       guard += 1;

@@ -205,21 +205,28 @@ router.put('/cancel/:id', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'Only scheduled interviews can be cancelled' });
     }
 
-    // Scoped update write strictly guarded by id and user_id
-    const { error: updateError } = await supabaseAdmin
+    // Scoped update write strictly guarded by id, user_id, and scheduled status
+    const { data: cancelledInterview, error: updateError } = await supabaseAdmin
       .from('real_interviews')
       .update({ status: 'cancelled' })
       .eq('id', interviewId)
-      .eq('user_id', req.user.id);
+      .eq('user_id', req.user.id)
+      .eq('status', 'scheduled')
+      .select('id')
+      .maybeSingle();
 
     if (updateError) throw updateError;
+    if (!cancelledInterview) {
+      return res.status(409).json({ error: 'Interview has already been cancelled or completed' });
+    }
 
     // Free up the slot and sync interview_bookings
     if (interview.slot_id) {
       await supabaseAdmin
         .from('interview_slots')
         .update({ is_booked: false, booked_by: null, status: 'available' })
-        .eq('id', interview.slot_id);
+        .eq('id', interview.slot_id)
+        .eq('booked_by', req.user.id);
 
       try {
         await supabaseAdmin

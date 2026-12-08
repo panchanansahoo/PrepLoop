@@ -71,6 +71,15 @@ export interface UserContext {
 
 export const hasText = (value: unknown): boolean => String(value ?? '').trim().length > 0;
 
+const isVerifiedAdminContext = (userContext?: UserContext | null): boolean => {
+  if (!userContext) return false;
+  if (userContext.role === 'admin') return true;
+  const emailConfirmed = Boolean(
+    (userContext as any).email_confirmed_at || (userContext as any).confirmed_at
+  );
+  return Boolean(emailConfirmed && userContext.email && isAdminEmail(userContext.email));
+};
+
 export const isProfilesAccessBlocked = (error: any): boolean => {
   const code = String(error?.code || '').toUpperCase();
   const message = String(error?.message || '').toLowerCase();
@@ -132,7 +141,7 @@ export const buildProfileResponse = (reqOrUser: any, profile: RawProfile) => {
   const subscriptionState = getSubscriptionState(profile);
   const subscriptionTier = subscriptionState.tier;
   const experienceLevel = profile?.experience_level || 'beginner';
-  const isUserAdmin = userContext?.role === 'admin' || (userContext?.email ? isAdminEmail(userContext.email) : false) || profile?.role === 'admin';
+  const isUserAdmin = isVerifiedAdminContext(userContext) || profile?.role === 'admin';
   const role = isUserAdmin ? 'admin' : (profile?.role || userContext?.role || 'user');
   const experienceSummary = profile?.experience_summary || '';
   const experienceYears = profile?.experience_years ?? null;
@@ -254,7 +263,7 @@ export const getOrCreateUserProfile = async (userContext: UserContext) => {
   let profile = await cacheManager.get(cacheKey).catch(() => null);
 
   if (profile) {
-    if ((userContext.role === 'admin' || isAdminEmail(userContext.email)) && profile.role !== 'admin') {
+    if (isVerifiedAdminContext(userContext) && profile.role !== 'admin') {
       profile.role = 'admin';
       (supabaseAdmin as any).from('profiles').update({ role: 'admin' }).eq('id', userId).then(() => {}, () => {});
     }
@@ -289,7 +298,7 @@ export const getOrCreateUserProfile = async (userContext: UserContext) => {
   }
 
   if (profile) {
-    if ((userContext.role === 'admin' || isAdminEmail(userContext.email)) && profile.role !== 'admin') {
+    if (isVerifiedAdminContext(userContext) && profile.role !== 'admin') {
       profile.role = 'admin';
       (supabaseAdmin as any).from('profiles').update({ role: 'admin' }).eq('id', userId).then(() => {}, () => {});
     }
@@ -305,7 +314,7 @@ export const getOrCreateUserProfile = async (userContext: UserContext) => {
       full_name: userContext.user_metadata?.full_name || '',
       subscription_tier: 'free',
       experience_level: 'beginner',
-      role: userContext.role || (isAdminEmail(userContext.email) ? 'admin' : 'user'),
+      role: userContext.role || (isVerifiedAdminContext(userContext) ? 'admin' : 'user'),
       phone: '',
       location: '',
       website: '',

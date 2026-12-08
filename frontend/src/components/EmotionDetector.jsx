@@ -27,10 +27,10 @@ export default function EmotionDetector({ videoRef, enabled = true, onMetricsUpd
         return new Promise((resolve, reject) => {
             const existing = document.querySelector(`script[src="${src}"]`);
             if (existing) {
-                if (existing.dataset.loaded === 'true' || window.FaceMesh) {
+                if (existing.dataset.loaded === 'true') {
                     resolve();
                 } else {
-                    existing.addEventListener('load', resolve, { once: true });
+                    existing.addEventListener('load', () => resolve(), { once: true });
                     existing.addEventListener('error', () => reject(new Error(`Failed to load ${src}`)), { once: true });
                 }
                 return;
@@ -215,20 +215,15 @@ export default function EmotionDetector({ videoRef, enabled = true, onMetricsUpd
             cancelled = true;
             cameraRef.current?.stop();
             faceMeshRef.current?.close();
-            // Clean up any injected scripts to prevent duplicate tags accumulating on re-mount
+            // Only remove scripts injected by this mount that failed/never finished loading;
+            // keep loaded CDN scripts intact for remounts or other detectors.
             injectedScriptsRef.current.forEach((script) => {
-                if (script.remove) {
-                    script.remove();
-                } else if (script.parentNode) {
-                    script.parentNode.removeChild(script);
+                if (script.dataset.loaded !== 'true') {
+                    if (script.remove) script.remove();
+                    else if (script.parentNode) script.parentNode.removeChild(script);
                 }
             });
             injectedScriptsRef.current.clear();
-            const mediaPipeScripts = document.querySelectorAll('script[src*="mediapipe"], script[data-injected-by="EmotionDetector"]');
-            mediaPipeScripts.forEach((s) => {
-                if (s.remove) s.remove();
-                else if (s.parentNode) s.parentNode.removeChild(s);
-            });
         };
     }, [enabled, videoRef, loadScript, analyzeFace]);
 

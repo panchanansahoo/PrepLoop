@@ -380,10 +380,11 @@ router.post('/create-order', paymentLimiter, authenticateToken, async (req, res)
 router.post('/verify', paymentLimiter, authenticateToken, async (req, res) => {
     try {
         const user = req.user;
+        const body = req.body || {};
 
-        const razorpay_order_id = sanitizeString(req.body.razorpay_order_id);
-        const razorpay_payment_id = sanitizeString(req.body.razorpay_payment_id);
-        const razorpay_signature = sanitizeString(req.body.razorpay_signature, 512);
+        const razorpay_order_id = sanitizeString(body.razorpay_order_id);
+        const razorpay_payment_id = sanitizeString(body.razorpay_payment_id);
+        const razorpay_signature = sanitizeString(body.razorpay_signature, 512);
 
         if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
             return res.status(400).json({ error: 'Missing payment verification fields' });
@@ -472,21 +473,25 @@ router.post('/webhook', async (req, res) => {
     try {
         const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
 
-        // If no webhook secret configured, skip webhook processing
+        // If no webhook secret configured, fail closed in production
         if (!webhookSecret) {
+            if (process.env.NODE_ENV === 'production') {
+                logger.error('RAZORPAY_WEBHOOK_SECRET not configured in production; rejecting webhook');
+                return res.status(503).json({ error: 'Webhook verification secret not configured' });
+            }
             logger.warn('RAZORPAY_WEBHOOK_SECRET not configured. Webhook processing skipped.');
-            return res.status(200).json({ status: 'ok' });
+            return res.status(200).json({ status: 'ok', skipped: true });
         }
 
         // SECURITY: Verify webhook signature
         const receivedSignature = req.headers['x-razorpay-signature'];
-        if (!receivedSignature) {
+        if (!receivedSignature || typeof receivedSignature !== 'string') {
             return res.status(400).json({ error: 'Missing webhook signature' });
         }
 
         const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : 
                         typeof req.body === 'string' ? req.body : 
-                        JSON.stringify(req.body);
+                        JSON.stringify(req.body || {});
 
         const expectedSignature = crypto
             .createHmac('sha256', webhookSecret)
@@ -505,17 +510,23 @@ router.post('/webhook', async (req, res) => {
         }
 
         const event = Buffer.isBuffer(req.body) ? JSON.parse(req.body.toString('utf8')) :
-                      typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-        const eventType = event.event;
+                      typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+        const eventType = event?.event;
 
         if (eventType === 'payment.captured') {
-            const payment = event.payload.payment.entity;
-            const orderId = payment.order_id;
+            const payment = event?.payload?.payment?.entity;
+            const orderId = payment?.order_id;
+            if (!payment || typeof orderId !== 'string' || !orderId.trim()) {
+                return res.status(400).json({ error: 'Invalid payment.captured payload' });
+            }
 
-            if (orderId) await activateCapturedPayment(payment);
+            await activateCapturedPayment(payment);
         } else if (eventType === 'payment.failed') {
-            const payment = event.payload.payment.entity;
-            const orderId = payment.order_id;
+            const payment = event?.payload?.payment?.entity;
+            const orderId = payment?.order_id;
+            if (!payment || typeof orderId !== 'string' || !orderId.trim()) {
+                return res.status(400).json({ error: 'Invalid payment.failed payload' });
+            }
 
             const { error } = await supabaseAdmin
                 .from('payments')

@@ -83,7 +83,10 @@ export class ProductivityService {
     if (updates.text !== undefined) patch.text = updates.text.trim();
     if (updates.completed !== undefined) patch.completed = updates.completed;
     if (updates.priority !== undefined) patch.priority = updates.priority;
-    if (updates.category !== undefined) patch.category = updates.category.charAt(0).toUpperCase() + updates.category.slice(1);
+    if (typeof updates.category === 'string' && updates.category.trim()) {
+      const cat = updates.category.trim();
+      patch.category = cat.charAt(0).toUpperCase() + cat.slice(1);
+    }
     if (updates.dueDate !== undefined) patch.due_date = updates.dueDate;
     if (updates.subtasks !== undefined) patch.subtasks = updates.subtasks;
 
@@ -115,14 +118,18 @@ export class ProductivityService {
   }
 
   static async deleteTodo(userId: string, id: string): Promise<boolean> {
-    const { error } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from("user_todos")
       .delete()
       .eq("id", id)
-      .eq("user_id", userId);
+      .eq("user_id", userId)
+      .select("id");
 
-    if (error) throw error;
-    return true;
+    if (error) {
+      if (error.code === '22P02') return false;
+      throw error;
+    }
+    return Boolean(data && data.length > 0);
   }
 
   static async clearCompletedTodos(userId: string): Promise<boolean> {
@@ -193,12 +200,19 @@ export class ProductivityService {
   static async updateCalendarEvent(
     userId: string,
     id: string,
-    updates: { title?: string; time?: string; tag?: string }
+    updates: { title?: string; date?: string; time?: string; tag?: string }
   ): Promise<FormattedCalendarEvent> {
     const patch: Record<string, any> = {};
     if (updates.title !== undefined) patch.title = updates.title.trim();
+    if (updates.date !== undefined) patch.event_date = updates.date.trim();
     if (updates.time !== undefined) patch.event_time = updates.time;
     if (updates.tag !== undefined) patch.tag = updates.tag;
+
+    if (Object.keys(patch).length === 0) {
+      const err: any = new Error('No update fields provided');
+      err.status = 400;
+      throw err;
+    }
 
     const { data, error } = await supabaseAdmin
       .from("user_calendar_events")
@@ -225,14 +239,18 @@ export class ProductivityService {
   }
 
   static async deleteCalendarEvent(userId: string, id: string): Promise<boolean> {
-    const { error } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from("user_calendar_events")
       .delete()
       .eq("id", id)
-      .eq("user_id", userId);
+      .eq("user_id", userId)
+      .select("id");
 
-    if (error) throw error;
-    return true;
+    if (error) {
+      if (error.code === '22P02') return false;
+      throw error;
+    }
+    return Boolean(data && data.length > 0);
   }
 }
 

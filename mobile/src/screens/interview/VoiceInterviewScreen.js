@@ -17,7 +17,7 @@ import { ScreenHeader } from "../../components/ScreenHeader";
 
 export function getVoiceWsUrl(token) {
     const base = API_BASE_URL.replace(/^http/, "ws");
-    return `${base}/ws/voice?token=${encodeURIComponent(token || "")}`;
+    return `${base}/ws/interview?token=${encodeURIComponent(token || "")}`;
 }
 
 export default function VoiceInterviewScreen({ navigation }) {
@@ -62,9 +62,14 @@ export default function VoiceInterviewScreen({ navigation }) {
                 console.warn("[VoiceWS] Socket error", err);
             };
 
-            ws.onclose = () => {
+            ws.onclose = (event) => {
                 if (isMountedRef.current) {
                     setIsConnected(false);
+                    const fatalClose =
+                        event?.code === 1008 ||
+                        event?.code === 4001 ||
+                        event?.code === 4003;
+                    if (fatalClose) return;
                     // Exponential backoff reconnect: 1s, 2s, 4s, up to 10s max
                     if (reconnectAttemptsRef.current < 5) {
                         const delay = Math.min(10000, 1000 * Math.pow(2, reconnectAttemptsRef.current));

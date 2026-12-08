@@ -238,7 +238,9 @@ router.post('/earn', authenticateToken, async (req, res) => {
       }
     }
 
-    const referenceKey = req.body?.referenceKey || (sourceRef ? `problem_solve:${req.user.id}:${sourceRef}` : null);
+    const referenceKey = source === 'problem_solved'
+      ? `problem_solve:${req.user.id}:${sourceRef}`
+      : (req.body?.referenceKey ? String(req.body.referenceKey).trim().slice(0, 128) : (sourceRef ? `${source}:${req.user.id}:${sourceRef}` : null));
 
     const atomicResult = await applyCoinTransaction({
       userId: req.user.id,
@@ -247,46 +249,20 @@ router.post('/earn', authenticateToken, async (req, res) => {
       description,
       referenceKey,
     });
-    if (atomicResult.handled) {
-      if (!atomicResult.success) {
-        return res.status(400).json({ error: atomicResult.error, coins: atomicResult.balance });
-      }
-      return res.json({
-        coins: atomicResult.balance,
-        earned: atomicResult.applied ? finalAmount : 0,
-        applied: atomicResult.applied,
-        source,
+    if (!atomicResult.handled) {
+      return res.status(503).json({
+        error: 'Atomic coin transaction service unavailable',
       });
     }
-
-    // Get current balance
-    const { data: profile, error: fetchError } = await supabaseAdmin
-      .from('profiles')
-      .select('coins')
-      .eq('id', req.user.id)
-      .maybeSingle();
-
-    if (fetchError) throw fetchError;
-
-    const newBalance = (profile?.coins || 0) + finalAmount;
-
-    // Update balance
-    const { error: updateError } = await supabaseAdmin
-      .from('profiles')
-      .update({ coins: newBalance })
-      .eq('id', req.user.id);
-
-    if (updateError) throw updateError;
-
-    // Log transaction
-    await supabaseAdmin.from('coin_transactions').insert({
-      user_id: req.user.id,
-      amount: finalAmount,
-      type: 'earn',
-      description,
+    if (!atomicResult.success) {
+      return res.status(400).json({ error: atomicResult.error, coins: atomicResult.balance });
+    }
+    return res.json({
+      coins: atomicResult.balance,
+      earned: atomicResult.applied ? finalAmount : 0,
+      applied: atomicResult.applied,
+      source,
     });
-
-    res.json({ coins: newBalance, earned: finalAmount });
   } catch (error) {
     console.error('Error earning coins:', error);
     if (isSchemaMissingError(error)) {
@@ -340,65 +316,33 @@ router.post('/redeem', authenticateToken, async (req, res) => {
       referenceKey,
     });
 
-    if (atomicResult.handled) {
-      if (!atomicResult.success) {
-        return res.status(400).json({
-          error: atomicResult.error,
-          coins: atomicResult.balance,
-          required: totalCost,
-        });
-      }
-
-      return res.json({
-        coins: atomicResult.balance,
-        spent: atomicResult.applied ? totalCost : 0,
-        applied: atomicResult.applied,
-        redeemed: {
-          optionId: option.id,
-          title: option.title,
-          quantity,
-          unitCost: option.coinCost,
-          totalCost,
-          category: option.category,
-        },
+    if (!atomicResult.handled) {
+      return res.status(503).json({
+        error: 'Atomic coin transaction service unavailable',
       });
     }
 
-    const { data: profile, error: fetchError } = await supabaseAdmin
-      .from('profiles')
-      .select('coins')
-      .eq('id', req.user.id)
-      .maybeSingle();
-
-    if (fetchError) throw fetchError;
-
-    const currentCoins = profile?.coins || 0;
-    if (currentCoins < totalCost) {
+    if (!atomicResult.success) {
       return res.status(400).json({
-        error: 'Insufficient coins',
-        coins: currentCoins,
+        error: atomicResult.error,
+        coins: atomicResult.balance,
         required: totalCost,
       });
     }
 
-    const newBalance = currentCoins - totalCost;
-    const { error: updateError } = await supabaseAdmin
-      .from('profiles')
-      .update({ coins: newBalance })
-      .eq('id', req.user.id);
+    if (atomicResult.applied === false) {
+      return res.status(409).json({
+        error: 'Duplicate redemption transaction',
+        coins: atomicResult.balance,
+        spent: 0,
+        applied: false,
+      });
+    }
 
-    if (updateError) throw updateError;
-
-    await supabaseAdmin.from('coin_transactions').insert({
-      user_id: req.user.id,
-      amount: totalCost,
-      type: 'spend',
-      description,
-    });
-
-    res.json({
-      coins: newBalance,
+    return res.json({
+      coins: atomicResult.balance,
       spent: totalCost,
+      applied: true,
       redeemed: {
         optionId: option.id,
         title: option.title,
@@ -439,58 +383,31 @@ router.post('/spend', authenticateToken, async (req, res) => {
       description,
       referenceKey: req.body?.referenceKey,
     });
-    if (atomicResult.handled) {
-      if (!atomicResult.success) {
-        return res.status(400).json({
-          error: atomicResult.error,
-          coins: atomicResult.balance,
-          required: amount,
-        });
-      }
-      return res.json({
-        coins: atomicResult.balance,
-        spent: atomicResult.applied ? amount : 0,
-        applied: atomicResult.applied,
+    if (!atomicResult.handled) {
+      return res.status(503).json({
+        error: 'Atomic coin transaction service unavailable',
       });
     }
-
-    // Get current balance
-    const { data: profile, error: fetchError } = await supabaseAdmin
-      .from('profiles')
-      .select('coins')
-      .eq('id', req.user.id)
-      .maybeSingle();
-
-    if (fetchError) throw fetchError;
-
-    const currentCoins = profile?.coins || 0;
-    if (currentCoins < amount) {
+    if (!atomicResult.success) {
       return res.status(400).json({
-        error: 'Insufficient coins',
-        coins: currentCoins,
+        error: atomicResult.error,
+        coins: atomicResult.balance,
         required: amount,
       });
     }
-
-    const newBalance = currentCoins - amount;
-
-    // Update balance
-    const { error: updateError } = await supabaseAdmin
-      .from('profiles')
-      .update({ coins: newBalance })
-      .eq('id', req.user.id);
-
-    if (updateError) throw updateError;
-
-    // Log transaction
-    await supabaseAdmin.from('coin_transactions').insert({
-      user_id: req.user.id,
-      amount,
-      type: 'spend',
-      description,
+    if (atomicResult.applied === false) {
+      return res.status(409).json({
+        error: 'Duplicate spend transaction',
+        coins: atomicResult.balance,
+        spent: 0,
+        applied: false,
+      });
+    }
+    return res.json({
+      coins: atomicResult.balance,
+      spent: amount,
+      applied: true,
     });
-
-    res.json({ coins: newBalance, spent: amount });
   } catch (error) {
     console.error('Error spending coins:', error);
     if (isSchemaMissingError(error)) {

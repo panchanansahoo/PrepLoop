@@ -174,28 +174,38 @@ export function execFileAsync(command, args, {
 // process execution, file exfiltration, and socket operations before compilation/execution.
 export const DANGEROUS_PATTERNS_BY_LANG = {
     python: [
-        /\b(?:import\s+(?:os|subprocess|pty|shlex|shutil|ctypes|socket|urllib|requests|http(?:\.client)?|pathlib|winreg|multiprocessing|asyncio\.subprocess))\b/i,
-        /\b(?:from\s+(?:os|subprocess|pty|shlex|shutil|ctypes|socket|urllib|requests|http(?:\.client)?|pathlib|winreg|multiprocessing)\s+import)\b/i,
+        /\b(?:import\s+(?:os|subprocess|pty|shlex|shutil|ctypes|socket|urllib|requests|http(?:\.client)?|pathlib|winreg|multiprocessing|asyncio\.subprocess|importlib|builtins|marshal|pickle|fcntl|resource|posix|nt))\b/i,
+        /\b(?:from\s+(?:os|subprocess|pty|shlex|shutil|ctypes|socket|urllib|requests|http(?:\.client)?|pathlib|winreg|multiprocessing|importlib|builtins|marshal|pickle|fcntl|resource|posix|nt)\s+import)\b/i,
         /\b__import__\s*\(/i,
         /\b(?:eval|exec)\s*\(/i,
         /\bopen\s*\([^)]*['"][rwa]/i,
         /\bgetattr\s*\(\s*__builtins__/i,
+        /\b__builtins__\b/i,
+        /\bsys\.modules\b/i,
         /\b__subclasses__\b/i,
         /\bos\.(?:system|popen|spawn|exec|remove|unlink|rmdir|mkdir|rename|chmod|chown)/i,
     ],
     javascript: [
-        /\b(?:require\s*\(|import\s*\(|import\s+.*?from\s*)\s*['"](?:child_process|fs|fs\/promises|net|http|https|tls|dgram|dns|cluster|worker_threads|process|v8|vm)['"]/i,
-        /\bprocess\.(?:exit|kill|binding|mainModule|abort)\b/i,
+        /\b(?:require\s*\(|import\s*\(|import\s+.*?from\s*)\s*['"](?:node:)?(?:child_process|fs|fs\/promises|net|http|https|tls|dgram|dns|cluster|worker_threads|process|v8|vm|os|inspector)['"]/i,
+        /\brequire\s*\(\s*[^'"\s)]/i,
+        /\bimport\s*\(/i,
+        /\bprocess\s*\.\s*(?:exit|kill|binding|mainModule|abort)\b/i,
+        /\b(?:process|globalThis\s*\[\s*['"]process['"]\s*\])\s*\[/i,
         /\bchild_process\b/i,
         /\b(?:eval|Function)\s*\(/i,
     ],
     c: [
         /#\s*include\s*[<"](?:sys\/|unistd\.h|windows\.h|winsock|process\.h|direct\.h|io\.h)/i,
-        /\b(?:system|popen|fork|vfork|clone|exec[lvp]*e?|kill|socket|connect|remove|unlink)\s*\(/i,
+        /\b(?:system|popen|fork|vfork|clone|exec[lvp]*e?|kill|socket|connect|remove|unlink|freopen|fopen)\s*\(/i,
+        /\b(?:__asm__|asm)\s*(?:\(|volatile)/i,
+        /##\s*(?:system|exec|popen)/i,
     ],
     cpp: [
-        /#\s*include\s*[<"](?:sys\/|unistd\.h|windows\.h|winsock|process\.h|direct\.h|io\.h)/i,
-        /\b(?:system|popen|fork|vfork|clone|exec[lvp]*e?|kill|socket|connect|remove|unlink)\s*\(/i,
+        /#\s*include\s*[<"](?:sys\/|unistd\.h|windows\.h|winsock|process\.h|direct\.h|io\.h|fstream|filesystem)/i,
+        /\bstd::filesystem\b/i,
+        /\b(?:system|popen|fork|vfork|clone|exec[lvp]*e?|kill|socket|connect|remove|unlink|freopen|fopen)\s*\(/i,
+        /\b(?:__asm__|asm)\s*(?:\(|volatile)/i,
+        /##\s*(?:system|exec|popen)/i,
     ],
     java: [
         /\b(?:Runtime\s*\.\s*getRuntime\s*\(\s*\)|ProcessBuilder|System\s*\.\s*(?:exit|load|loadLibrary))/i,
@@ -539,78 +549,160 @@ export async function executeSqlite(code, input = '', options = {}) {
         }
     }
 
-    // 1. Try native node:sqlite
+    const ddlDml = getRelevantSchemasForQuery(code, explicitSchemaId)
+        .map((s) => generateSchemaSql(s))
+        .filter(Boolean)
+        .join('\n');
+
+    // Reject dangerous SQLite operations upfront before spawning
+    if (/\b(?:ATTACH|DETACH)\s+(?:DATABASE\s+)?/i.test(code) || /\bload_extension\s*\(/i.test(code)) {
+        const msg = 'Security violation: ATTACH, DETACH, and load_extension are prohibited in SQL sandbox.';
+        return {
+            success: false,
+            output: '',
+            error: msg,
+            columns: ['Error'],
+            rows: [[msg]],
+            executionTime: Date.now() - startTime,
+            compileTime: 0,
+            runTime: 0,
+        };
+    }
+
+    // 1. Run node:sqlite inside an isolated child process with timeout, maxBuffer, and authorizer
+    const nodeSqliteRunner = `
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
+let sqliteModule;
+try {
+  sqliteModule = await import('node:sqlite');
+} catch {
+  process.stdout.write(JSON.stringify({ fallback: true }));
+  process.exit(0);
+}
+if (!sqliteModule?.DatabaseSync) {
+  process.stdout.write(JSON.stringify({ fallback: true }));
+  process.exit(0);
+}
+const { DatabaseSync, constants } = sqliteModule;
+const db = new DatabaseSync(':memory:');
+try {
+  if (typeof db.enableLoadExtension === 'function') db.enableLoadExtension(false);
+  if (typeof db.enableDefensive === 'function') db.enableDefensive(true);
+  if (payload.ddlDml) {
+    db.exec(payload.ddlDml);
+  }
+  if (typeof db.setAuthorizer === 'function' && constants) {
+    db.setAuthorizer((action, arg1, arg2) => {
+      if (
+        action === constants.SQLITE_ATTACH ||
+        action === constants.SQLITE_DETACH ||
+        action === constants.SQLITE_PRAGMA
+      ) {
+        return constants.SQLITE_DENY;
+      }
+      if (
+        action === constants.SQLITE_FUNCTION &&
+        (String(arg1 || '').toLowerCase() === 'load_extension' || String(arg2 || '').toLowerCase() === 'load_extension')
+      ) {
+        return constants.SQLITE_DENY;
+      }
+      return constants.SQLITE_OK;
+    });
+  }
+  const cleaned = String(payload.code || '')
+    .replace(/\\/\\*[\\s\\S]*?\\*\\//g, '')
+    .split('\\n')
+    .map((line) => line.replace(/--.*$/, '').trim())
+    .filter(Boolean)
+    .join(' ');
+  const rawStatements = cleaned.split(';').map((s) => s.trim()).filter(Boolean);
+  if (rawStatements.length === 0) {
+    process.stdout.write(JSON.stringify({ empty: true }));
+    process.exit(0);
+  }
+  for (let i = 0; i < rawStatements.length - 1; i++) {
+    db.exec(rawStatements[i] + ';');
+  }
+  const lastStmt = rawStatements[rawStatements.length - 1];
+  const isQuery = /^\\s*(SELECT|WITH|EXPLAIN|VALUES)\\b/i.test(lastStmt);
+  let columns = [];
+  let rows = [];
+  if (isQuery) {
+    const stmt = db.prepare(lastStmt);
+    const rowsObj = stmt.all();
+    if (rowsObj.length > 0) {
+      columns = Object.keys(rowsObj[0]);
+      rows = rowsObj.map((r) => columns.map((c) => r[c]));
+    } else {
+      try {
+        if (typeof stmt.columns === 'function') {
+          columns = stmt.columns().map((c) => c.name);
+        }
+      } catch {}
+      if (columns.length === 0) columns = ['Result'];
+      rows = [];
+    }
+  } else {
+    const stmt = db.prepare(lastStmt);
+    const info = stmt.run();
+    columns = ['Status', 'Changes'];
+    rows = [['Query OK', info?.changes ?? 0]];
+  }
+  process.stdout.write(JSON.stringify({ success: true, columns, rows }));
+} catch (err) {
+  process.stdout.write(JSON.stringify({ success: false, error: err?.message || String(err) }));
+} finally {
+  try { db.close(); } catch {}
+}
+`;
+
     try {
-        const sqliteModule = await import('node:sqlite').catch(() => null);
-        if (sqliteModule?.DatabaseSync) {
-            const db = new sqliteModule.DatabaseSync(':memory:');
-            const schemas = getRelevantSchemasForQuery(code, explicitSchemaId);
-            for (const schema of schemas) {
-                const ddlDml = generateSchemaSql(schema);
-                if (ddlDml) {
-                    db.exec(ddlDml);
-                }
+        const nodeResult = await execFileAsync(
+            'node',
+            ['--permission', '--input-type=module', '-e', nodeSqliteRunner],
+            {
+                input: JSON.stringify({ ddlDml, code }),
+                timeout: clampTimeout(opts.timeout, DEFAULT_EXEC_TIMEOUT_MS),
+                maxBuffer: clampMaxBuffer(opts.maxBuffer),
+                env: SANDBOX_ENV,
+                signal: opts.signal || null,
             }
-
-            const cleaned = code
-                .replace(/\/\*[\s\S]*?\*\//g, '')
-                .split('\n')
-                .map((line) => line.replace(/--.*$/, '').trim())
-                .filter(Boolean)
-                .join(' ');
-
-            const rawStatements = cleaned.split(';').map((s) => s.trim()).filter(Boolean);
-            if (rawStatements.length === 0) {
+        );
+        const parsed = JSON.parse(nodeResult.toString().trim() || '{}');
+        if (!parsed.fallback) {
+            const duration = Date.now() - startTime;
+            if (parsed.empty) {
                 return {
                     success: true,
                     output: '(No SQL query to execute)',
                     columns: ['Result'],
                     rows: [['No SQL query to execute']],
-                    executionTime: Date.now() - startTime,
+                    executionTime: duration,
                     compileTime: 0,
-                    runTime: Date.now() - startTime,
+                    runTime: duration,
                 };
             }
-
-            for (let i = 0; i < rawStatements.length - 1; i++) {
-                db.exec(rawStatements[i] + ';');
+            if (!parsed.success) {
+                const errMsg = parsed.error || 'SQLite execution failed';
+                return {
+                    success: false,
+                    output: '',
+                    error: errMsg,
+                    columns: ['Error'],
+                    rows: [[errMsg]],
+                    executionTime: duration,
+                    compileTime: 0,
+                    runTime: duration,
+                };
             }
-
-            const lastStmt = rawStatements[rawStatements.length - 1];
-            const isQuery = /^\s*(SELECT|WITH|EXPLAIN|PRAGMA|VALUES)\b/i.test(lastStmt);
-
-            let columns = [];
-            let rows = [];
-
-            if (isQuery) {
-                const stmt = db.prepare(lastStmt);
-                const rowsObj = stmt.all();
-                if (rowsObj.length > 0) {
-                    columns = Object.keys(rowsObj[0]);
-                    rows = rowsObj.map((r) => columns.map((c) => r[c]));
-                } else {
-                    try {
-                        if (typeof stmt.columns === 'function') {
-                            columns = stmt.columns().map((c) => c.name);
-                        }
-                    } catch {}
-                    if (columns.length === 0) columns = ['Result'];
-                    rows = [];
-                }
-            } else {
-                const stmt = db.prepare(lastStmt);
-                const info = stmt.run();
-                columns = ['Status', 'Changes'];
-                rows = [['Query OK', info?.changes ?? 0]];
-            }
-
-            const output = formatTabularOutput(columns, rows);
-            const duration = Date.now() - startTime;
+            const output = formatTabularOutput(parsed.columns, parsed.rows);
             return {
                 success: true,
                 output,
-                columns,
-                rows,
+                columns: parsed.columns,
+                rows: parsed.rows,
                 executionTime: duration,
                 compileTime: 0,
                 runTime: duration,
@@ -618,43 +710,52 @@ export async function executeSqlite(code, input = '', options = {}) {
         }
     } catch (err) {
         const duration = Date.now() - startTime;
+        const message = err?.stderr ? err.stderr.toString().trim() || err.message : (err?.message || 'SQLite execution failed');
         return {
             success: false,
             output: '',
-            error: err.message,
+            error: message,
             columns: ['Error'],
-            rows: [[err.message]],
+            rows: [[message]],
             executionTime: duration,
             compileTime: 0,
             runTime: duration,
         };
     }
 
-    // 2. Fallback: Python sqlite3
+    // 2. Fallback: Python sqlite3 subprocess with authorizer
     try {
-        const schemas = getRelevantSchemasForQuery(code, explicitSchemaId);
-        const ddlDml = schemas.map(s => generateSchemaSql(s)).join('\n');
         const runnerScript = `import sqlite3, json, sys
 con = sqlite3.connect(':memory:')
-cur = con.cursor()
-init_sql = ${JSON.stringify(ddlDml)}
-if init_sql.strip():
-    cur.executescript(init_sql)
-user_code = ${JSON.stringify(code)}
-statements = [s.strip() for s in user_code.split(';') if s.strip()]
-if not statements:
-    print(json.dumps({'columns': ['Result'], 'rows': [['No query']], 'output': '(No query)'}))
-    sys.exit(0)
-for s in statements[:-1]:
-    cur.execute(s)
-cur.execute(statements[-1])
-if cur.description:
-    columns = [d[0] for d in cur.description]
-    rows = cur.fetchall()
-else:
-    columns = ['Status', 'Changes']
-    rows = [['Query OK', con.total_changes]]
-print(json.dumps({'columns': columns, 'rows': rows}))
+try:
+    cur = con.cursor()
+    init_sql = ${JSON.stringify(ddlDml)}
+    if init_sql.strip():
+        cur.executescript(init_sql)
+    def __auth(action, arg1, arg2, db_name, trigger):
+        if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_PRAGMA):
+            return sqlite3.SQLITE_DENY
+        if action == sqlite3.SQLITE_FUNCTION and (str(arg1 or '').lower() == 'load_extension' or str(arg2 or '').lower() == 'load_extension'):
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+    con.set_authorizer(__auth)
+    user_code = ${JSON.stringify(code)}
+    statements = [s.strip() for s in user_code.split(';') if s.strip()]
+    if not statements:
+        print(json.dumps({'columns': ['Result'], 'rows': [['No query']], 'output': '(No query)'}))
+        sys.exit(0)
+    for s in statements[:-1]:
+        cur.execute(s)
+    cur.execute(statements[-1])
+    if cur.description:
+        columns = [d[0] for d in cur.description]
+        rows = cur.fetchall()
+    else:
+        columns = ['Status', 'Changes']
+        rows = [['Query OK', con.total_changes]]
+    print(json.dumps({'columns': columns, 'rows': rows}))
+finally:
+    con.close()
 `;
         const pyResult = await execFileAsync('python', ['-c', runnerScript], {
             timeout: clampTimeout(opts.timeout, DEFAULT_EXEC_TIMEOUT_MS),
@@ -743,7 +844,8 @@ export async function executeCode(code, language, input = '', options = {}) {
     }
 
     const requestedLanguage = normalizeLanguage(language);
-    const normalizedLanguage = requestedLanguage === 'typescript' ? 'javascript' : requestedLanguage;
+    const isTypeScript = requestedLanguage === 'typescript';
+    const normalizedLanguage = isTypeScript ? 'javascript' : requestedLanguage;
 
     if (!ALLOWED_LANGUAGES.has(normalizedLanguage)) {
         return {
@@ -773,12 +875,24 @@ export async function executeCode(code, language, input = '', options = {}) {
         return executeSqlite(code, input, opts);
     }
 
-    // JavaScript: execute in sandboxed child process via Node.js
+    // JavaScript / TypeScript: execute in sandboxed child process via Node.js
     if (normalizedLanguage === 'javascript') {
         const workspaceDir = createTempWorkspace();
-        const tmpFile = path.join(workspaceDir, 'playground.js');
+        let tmpFile = path.join(workspaceDir, isTypeScript ? 'playground.ts' : 'playground.js');
+        let execCodeText = code;
+        if (isTypeScript) {
+            try {
+                const esbuild = await import('esbuild');
+                if (typeof esbuild?.transformSync === 'function') {
+                    execCodeText = esbuild.transformSync(code, { loader: 'ts', format: 'esm' }).code;
+                    tmpFile = path.join(workspaceDir, 'playground.js');
+                }
+            } catch {
+                // Fall back to Node native TypeScript type-stripping (.ts file)
+            }
+        }
         try {
-            await fs.promises.writeFile(tmpFile, code, 'utf-8');
+            await fs.promises.writeFile(tmpFile, execCodeText, 'utf-8');
             try {
                 const result = await execFileAsync('node', [
                     '--permission',
@@ -995,8 +1109,8 @@ function __deepEqual(a, b) {
 }
 
 function __resolveCallable(targetName) {
-    // SECURITY: Use globalThis lookups instead of eval() to resolve user-defined functions.
-    // eval() allows arbitrary code execution; globalThis[name] only performs property access.
+    // SECURITY: Use globalThis lookups instead of dynamic evaluation to resolve user-defined functions.
+    // Dynamic evaluation allows arbitrary code execution; globalThis[name] only performs property access.
 
     // 1) Direct function by name via globalThis
     try {
@@ -1262,16 +1376,37 @@ if not func:
             func = globals()[name]
             break
 
-# Handle class-based problems (skip with pass — these need operation-sequence test format)
-if __is_class_based:
-    __results.append({'passed': True, 'expected': 'class', 'actual': 'class', 'input': ['class']})
-    print('__TEST_RESULTS__' + json.dumps(__results))
-    import sys
-    sys.exit(0)
+def __run_class_sequence(raw_input):
+    if not isinstance(raw_input, list) or len(raw_input) != 2 or not isinstance(raw_input[0], list) or not isinstance(raw_input[1], list):
+        return False, None, 'Class-based test requires [operations, args] sequence'
+    ops, op_args = raw_input[0], raw_input[1]
+    if not ops or len(ops) != len(op_args):
+        return False, None, 'Mismatched class operations and arguments'
+    cls_name = ops[0]
+    cls = globals().get(cls_name)
+    if not isinstance(cls, type):
+        return False, None, f'Class {cls_name} not found'
+    init_args = op_args[0] if isinstance(op_args[0], list) else []
+    instance = cls(*init_args)
+    outputs = [None]
+    for method_name, call_args in zip(ops[1:], op_args[1:]):
+        if method_name.startswith('_') or not hasattr(instance, method_name):
+            return False, None, f'Method {method_name} not found on {cls_name}'
+        m = getattr(instance, method_name)
+        args_list = call_args if isinstance(call_args, list) else [call_args]
+        outputs.append(m(*args_list))
+    return True, outputs, None
 
 for tc in __tests:
     try:
-        if tc.get('output') is None:
+        if __is_class_based:
+            ok, actual_seq, seq_err = __run_class_sequence(tc.get('input'))
+            if not ok:
+                __results.append({'passed': False, 'expected': tc.get('output'), 'actual': seq_err, 'input': tc.get('input'), 'error': seq_err})
+                continue
+            expected_json = json.dumps(tc.get('output'), sort_keys=True)
+            actual_json = json.dumps(actual_seq, sort_keys=True)
+            __results.append({'passed': expected_json == actual_json, 'expected': tc.get('output'), 'actual': actual_seq, 'input': tc.get('input')})
             continue
 
 ${needsBadVersionAPI ? `

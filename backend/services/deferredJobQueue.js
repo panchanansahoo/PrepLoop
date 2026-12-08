@@ -28,6 +28,8 @@ export const JOB_STATUS = {
 };
 
 const MAX_QUEUE_SIZE = 500;
+const MAX_STORED_JOBS = 1000;
+const FINISHED_JOB_TTL_MS = 60 * 60 * 1000; // 1 hour
 const MAX_JOB_ATTEMPTS = 3;
 
 /**
@@ -150,7 +152,26 @@ class DeferredJobQueue {
     return this._enqueue(JOB_TYPES.REPORT_GENERATION, payload);
   }
 
+  _pruneJobs() {
+    const now = Date.now();
+    for (const [id, existing] of this.jobs.entries()) {
+      const isFinished = existing.status === JOB_STATUS.COMPLETED || existing.status === JOB_STATUS.FAILED;
+      if (isFinished && now - (existing.updatedAt || existing.createdAt || now) > FINISHED_JOB_TTL_MS) {
+        this.jobs.delete(id);
+      }
+    }
+    if (this.jobs.size > MAX_STORED_JOBS) {
+      for (const [id, existing] of this.jobs.entries()) {
+        if (this.jobs.size <= MAX_STORED_JOBS) break;
+        if (existing.status === JOB_STATUS.COMPLETED || existing.status === JOB_STATUS.FAILED) {
+          this.jobs.delete(id);
+        }
+      }
+    }
+  }
+
   _enqueue(type, payload) {
+    this._pruneJobs();
     if (this.pendingQueue.length >= MAX_QUEUE_SIZE) {
       logger.warn('[DeferredQueue] Queue capacity reached, evicting oldest pending job');
       const evictedId = this.pendingQueue.shift();
@@ -259,6 +280,31 @@ class DeferredJobQueue {
         } catch (scoringErr) {
           logger.warn(`[DeferredQueue] Dynamic scoring failed for ${jobId}, falling back to structured estimate:`, scoringErr?.message);
           job.result = calculateEstimatedTurnScore(job.payload);
+        }
+      } else if (job.type === JOB_TYPES.REPORT_GENERATION) {
+        const qaPairs = Array.isArray(job.payload?.qaPairs)
+          ? job.payload.qaPairs
+          : (Array.isArray(job.payload?.responses) ? job.payload.responses : null);
+        if (!qaPairs || qaPairs.length === 0) {
+          job.result = {
+            processed: true,
+            resolvedAt: Date.now(),
+            status: 'incomplete_payload',
+            error: 'Report generation payload is missing qaPairs',
+          };
+        } else {
+          const { callInterviewReport } = await import('./llmRouter.js');
+          const reportResult = await callInterviewReport({
+            ...job.payload,
+            qaPairs,
+            bypassDeferred: true,
+          });
+          job.result = {
+            processed: true,
+            resolvedAt: Date.now(),
+            status: 'completed',
+            report: reportResult,
+          };
         }
       } else {
         job.result = calculateEstimatedTurnScore(job.payload);

@@ -186,12 +186,18 @@ router.get('/question-banks', authenticateToken, asyncHandler(async (req, res) =
 router.post('/webhooks', authenticateToken, validateRequest({ body: createWebhookSchema }), async (req, res) => {
   try {
     const userId = req.user.id;
-    const { url, events = ['interview.completed'] } = req.body;
+    const { targetUrl, url, events = ['interview.completed'] } = req.body || {};
+    const rawUrl = targetUrl ?? url;
 
-    const urlValidation = validateOutboundUrl(url, { requireHttps: true });
+    if (!rawUrl || typeof rawUrl !== 'string') {
+      return res.status(400).json({ error: 'A secure, valid public HTTPS URL is required for webhook deliveries' });
+    }
+
+    const urlValidation = validateOutboundUrl(rawUrl, { requireHttps: true });
     if (!urlValidation.safe) {
       return res.status(400).json({ error: urlValidation.error || 'A secure, valid public HTTPS URL is required for webhook deliveries' });
     }
+    const cleanUrl = urlValidation.parsedUrl?.toString() || rawUrl.trim();
 
     const secret = `whsec_${crypto.randomBytes(24).toString('hex')}`;
 
@@ -199,7 +205,7 @@ router.post('/webhooks', authenticateToken, validateRequest({ body: createWebhoo
       .from('webhook_subscriptions')
       .insert({
         user_id: userId,
-        url,
+        url: cleanUrl,
         events,
         secret,
         is_active: true,
@@ -211,7 +217,7 @@ router.post('/webhooks', authenticateToken, validateRequest({ body: createWebhoo
       return res.status(500).json({ error: 'Failed to register webhook subscription' });
     }
 
-    logger.info('Registered webhook subscription', { subId: sub.id, url, userId });
+    logger.info('Registered webhook subscription', { subId: sub.id, url: cleanUrl, userId });
     return res.status(201).json({
       success: true,
       subscription: sub,

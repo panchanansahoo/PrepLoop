@@ -36,6 +36,16 @@ const parsePositiveInt = (value, fallback) => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 };
 
+const isValidHttpUrl = (rawUrl) => {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
 const isLowerAlphaNumeric = (char) => {
   const code = char.charCodeAt(0);
   return (code >= 48 && code <= 57) || (code >= 97 && code <= 122);
@@ -67,7 +77,7 @@ router.get('/admin/posts', authenticateToken, requireAdmin, async (req, res) => 
   try {
     const { status } = req.query;
     const page = parsePositiveInt(req.query.page, 1);
-    const limit = parsePositiveInt(req.query.limit, 10);
+    const limit = Math.min(parsePositiveInt(req.query.limit, 10), 100);
     const offset = (page - 1) * limit;
 
     let query = supabaseAdmin.from('blog_posts').select('*', { count: 'exact' });
@@ -123,13 +133,22 @@ router.post('/admin/posts', authenticateToken, requireAdmin, async (req, res) =>
     const { data: existing } = await supabaseAdmin.from('blog_posts').select('id').eq('slug', slugStr).maybeSingle();
     if (existing) return res.status(409).json({ error: 'Slug already exists' });
 
+    let safeFeaturedImageUrl = null;
+    if (featured_image_url !== undefined && featured_image_url !== null && String(featured_image_url).trim() !== '') {
+      const candidateUrl = String(featured_image_url).trim().slice(0, 2000);
+      if (!isValidHttpUrl(candidateUrl)) {
+        return res.status(400).json({ error: 'featured_image_url must be a valid http or https URL' });
+      }
+      safeFeaturedImageUrl = candidateUrl;
+    }
+
     const safeTitle = sanitizeString(title);
     const safeContent = sanitizeHTML(content);
     const safeExcerpt = excerpt ? sanitizeString(excerpt) : null;
     const published_at = status === 'published' ? new Date().toISOString() : null;
     const { data, error } = await supabaseAdmin
       .from('blog_posts')
-      .insert({ admin_id, title: safeTitle, slug: slugStr, content: safeContent, excerpt: safeExcerpt, featured_image_url: featured_image_url || null, status, published_at })
+      .insert({ admin_id, title: safeTitle, slug: slugStr, content: safeContent, excerpt: safeExcerpt, featured_image_url: safeFeaturedImageUrl, status, published_at })
       .select().single();
 
     if (error) throw error;
@@ -152,7 +171,17 @@ router.put('/admin/posts/:id', authenticateToken, requireAdmin, async (req, res)
     if (title) updateData.title = sanitizeString(title);
     if (content) updateData.content = sanitizeHTML(content);
     if (excerpt !== undefined) updateData.excerpt = excerpt ? sanitizeString(excerpt) : null;
-    if (featured_image_url !== undefined) updateData.featured_image_url = featured_image_url || null;
+    if (featured_image_url !== undefined) {
+      if (featured_image_url === null || String(featured_image_url).trim() === '') {
+        updateData.featured_image_url = null;
+      } else {
+        const candidateUrl = String(featured_image_url).trim().slice(0, 2000);
+        if (!isValidHttpUrl(candidateUrl)) {
+          return res.status(400).json({ error: 'featured_image_url must be a valid http or https URL' });
+        }
+        updateData.featured_image_url = candidateUrl;
+      }
+    }
     if (status) updateData.status = status;
     if (status === 'published' && currentPost.status !== 'published') {
       updateData.published_at = new Date().toISOString();
@@ -229,7 +258,7 @@ router.get('/public/posts', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
     const page = parsePositiveInt(req.query.page, 1);
-    const limit = parsePositiveInt(req.query.limit, 10);
+    const limit = Math.min(parsePositiveInt(req.query.limit, 10), 100);
     const offset = (page - 1) * limit;
 
     const { data, error, count } = await supabaseAdmin
@@ -520,7 +549,14 @@ router.post('/', authenticateToken, requireAdmin, async (req, res) => {
     const safeTitle = sanitizeString(title.trim().slice(0, 200));
     const safeContent = sanitizeHTML(content.slice(0, 500000));
     const safeCategory = typeof category === 'string' ? sanitizeString(category.trim().slice(0, 50)) : 'General';
-    const safeCoverImage = typeof cover_image === 'string' ? cover_image.trim().slice(0, 2000) : null;
+    let safeCoverImage = null;
+    if (cover_image !== undefined && cover_image !== null && String(cover_image).trim() !== '') {
+      const candidateUrl = String(cover_image).trim().slice(0, 2000);
+      if (!isValidHttpUrl(candidateUrl)) {
+        return res.status(400).json({ error: 'cover_image must be a valid http or https URL' });
+      }
+      safeCoverImage = candidateUrl;
+    }
 
     const slug = safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) + '-' + Date.now();
 

@@ -195,7 +195,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     const tableError = handleTableNotFoundError(error);
     if (tableError.isTableNotFound) {
       console.warn('Study groups table not found in database');
-      return res.status(tableError.response.status).json(tableError.response.body);
+      return res.status(503).json({ error: 'Study groups service is temporarily unavailable' });
     }
 
     console.error('Error fetching study group:', error);
@@ -270,7 +270,7 @@ router.post('/', authenticateToken, groupCreationLimiter, async (req, res) => {
     const tableError = handleTableNotFoundError(error);
     if (tableError.isTableNotFound) {
       console.warn('Study groups table not found in database');
-      return res.status(tableError.response.status).json(tableError.response.body);
+      return res.status(503).json({ error: 'Study groups service is temporarily unavailable' });
     }
 
     console.error('Error creating study group:', error);
@@ -338,7 +338,7 @@ router.post('/:id/join', authenticateToken, groupJoinLimiter, async (req, res) =
     const tableError = handleTableNotFoundError(error);
     if (tableError.isTableNotFound) {
       console.warn('Study groups table not found in database');
-      return res.status(tableError.response.status).json(tableError.response.body);
+      return res.status(503).json({ error: 'Study groups service is temporarily unavailable' });
     }
 
     console.error('Error joining study group:', error);
@@ -376,7 +376,7 @@ router.post('/:id/leave', authenticateToken, async (req, res) => {
     const tableError = handleTableNotFoundError(error);
     if (tableError.isTableNotFound) {
       console.warn('Study groups table not found in database');
-      return res.status(tableError.response.status).json(tableError.response.body);
+      return res.status(503).json({ error: 'Study groups service is temporarily unavailable' });
     }
 
     console.error('Error leaving study group:', error);
@@ -445,7 +445,7 @@ router.get('/:id/members', optionalAuth, async (req, res) => {
     const tableError = handleTableNotFoundError(error);
     if (tableError.isTableNotFound) {
       console.warn('Study groups table not found in database');
-      return res.status(tableError.response.status).json(tableError.response.body);
+      return res.status(503).json({ error: 'Study groups service is temporarily unavailable' });
     }
 
     console.error('Error fetching group members:', error);

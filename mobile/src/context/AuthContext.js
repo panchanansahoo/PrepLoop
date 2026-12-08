@@ -50,6 +50,7 @@ export function AuthProvider({ children }) {
         authEvents.onLogout = () => {
             storage.clearAuth();
             cache.clear().catch(() => {});
+            delete apiClient.defaults.headers.common["Authorization"];
             setUser(null);
         };
         return () => {
@@ -136,6 +137,19 @@ export function AuthProvider({ children }) {
         syncAccountReminders(userId).catch(error => console.warn("Could not sync reminders", error.message));
     }, [loading, userId]);
 
+    const updateUser = useCallback(async (patch) => {
+        if (!patch || typeof patch !== "object") return null;
+        let nextUser = null;
+        setUser((prev) => {
+            nextUser = prev ? { ...prev, ...patch } : { ...patch };
+            return nextUser;
+        });
+        if (nextUser) {
+            await storage.saveUser(nextUser).catch(() => {});
+        }
+        return nextUser;
+    }, []);
+
     const isAdmin = user?.role === "admin";
 
     return (
@@ -147,6 +161,7 @@ export function AuthProvider({ children }) {
                 signup,
                 logout,
                 refreshSession,
+                updateUser,
                 isAdmin,
             }}
         >

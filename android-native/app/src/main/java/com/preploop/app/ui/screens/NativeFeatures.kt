@@ -294,7 +294,9 @@ fun InterviewResultPage(session: PrepLoopSession, sessionId: String, onBack: () 
         LoadFeature("interview-result-$sessionId", {
             session.request("ai/interview/${Uri.encode(sessionId)}") as JSONObject
         }) { response ->
-            val interview = response.optJSONObject("interview") ?: response
+            val interview = response.optJSONObject("interview")
+                ?: response.optJSONObject("data")
+                ?: response
             val title = interview.text("stage")
                 .ifBlank { interview.text("interview_type") }
                 .ifBlank { "Technical" }
@@ -310,7 +312,25 @@ fun InterviewResultPage(session: PrepLoopSession, sessionId: String, onBack: () 
             if (!interview.isNull("communication_score")) Text("Communication: ${interview.optInt("communication_score")}%")
             if (!interview.isNull("technical_score")) Text("Technical: ${interview.optInt("technical_score")}%")
             if (!interview.isNull("problem_solving_score")) Text("Problem solving: ${interview.optInt("problem_solving_score")}%")
-            val feedback = interview.text("feedback")
+            val feedbackObj = interview.optJSONObject("feedback")
+            val feedback = if (feedbackObj != null) {
+                listOfNotNull(
+                    feedbackObj.text("summary").takeIf { it.isNotBlank() },
+                    feedbackObj.text("overall").takeIf { it.isNotBlank() },
+                    feedbackObj.optJSONArray("strengths")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+                            .takeIf { it.isNotEmpty() }
+                            ?.joinToString("\n• ", prefix = "Strengths:\n• ")
+                    },
+                    feedbackObj.optJSONArray("improvements")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+                            .takeIf { it.isNotEmpty() }
+                            ?.joinToString("\n• ", prefix = "Improvements:\n• ")
+                    },
+                ).joinToString("\n\n").ifBlank { feedbackObj.toString(2) }
+            } else {
+                interview.text("feedback")
+            }
             if (feedback.isNotBlank()) {
                 Text("Feedback", style = MaterialTheme.typography.titleMedium)
                 Text(feedback)

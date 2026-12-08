@@ -149,7 +149,7 @@ export default function LearningPath() {
                   <span className="font-semibold text-gray-900">Difficulty</span>
                 </div>
                 <p className="text-2xl font-bold text-purple-600">
-                  {selectedPath.difficulty.charAt(0).toUpperCase() + selectedPath.difficulty.slice(1)}
+                  {((selectedPath.difficulty || 'medium').charAt(0).toUpperCase() + (selectedPath.difficulty || 'medium').slice(1))}
                 </p>
               </div>
 

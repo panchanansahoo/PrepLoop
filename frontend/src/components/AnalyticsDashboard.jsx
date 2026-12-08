@@ -56,10 +56,62 @@ export default function AnalyticsDashboard() {
     );
   }
 
-  const performanceTrendData = analyticsData.performance_trend || [];
-  const questionTypeData = analyticsData.question_type_scores || [];
-  const difficultyData = analyticsData.difficulty_distribution || [];
-  const categoryScores = analyticsData.category_scores || [];
+  const rawScoreTrend = Array.isArray(analyticsData.scoreTrend)
+    ? analyticsData.scoreTrend
+    : (analyticsData.performance_trend || []);
+  const performanceTrendData = rawScoreTrend.map((point, idx) => ({
+    ...point,
+    date: point?.date
+      ? new Date(point.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      : `Session ${idx + 1}`,
+    score: point?.score ?? 0,
+  }));
+
+  const stageBreakdownObj = analyticsData.stageBreakdown && typeof analyticsData.stageBreakdown === 'object'
+    ? analyticsData.stageBreakdown
+    : {};
+  const questionTypeData = Object.keys(stageBreakdownObj).length > 0
+    ? Object.entries(stageBreakdownObj).map(([type, stats]) => ({
+        type,
+        score: stats?.avgScore ?? 0,
+        count: stats?.count ?? 0,
+      }))
+    : (analyticsData.question_type_scores || []);
+
+  const companyBreakdownObj = analyticsData.companyBreakdown && typeof analyticsData.companyBreakdown === 'object'
+    ? analyticsData.companyBreakdown
+    : {};
+  const difficultyData = Object.keys(companyBreakdownObj).length > 0
+    ? Object.entries(companyBreakdownObj).map(([name, stats]) => ({
+        name,
+        value: stats?.count ?? 0,
+        avgScore: stats?.avgScore ?? 0,
+      }))
+    : (analyticsData.difficulty_distribution || []);
+
+  const categoryScores = Object.keys(companyBreakdownObj).length > 0
+    ? Object.entries(companyBreakdownObj).map(([name, stats]) => ({
+        name,
+        score: stats?.avgScore ?? 0,
+        count: stats?.count ?? 0,
+      }))
+    : (analyticsData.category_scores || []);
+
+  const averageScore = Math.round(analyticsData.averageScore ?? analyticsData.average_score ?? 0);
+  const totalSessions = analyticsData.totalSessions ?? analyticsData.total_interviews ?? 0;
+  const recentImprovement = analyticsData.recentImprovement ?? analyticsData.improvement_percentage ?? 0;
+  const companiesCount = Object.keys(companyBreakdownObj).length || (analyticsData.current_streak ?? 0);
+
+  const stageEntries = Object.entries(stageBreakdownObj).map(([name, stats]) => ({
+    name,
+    score: stats?.avgScore ?? 0,
+  }));
+  const topStrengths = Array.isArray(analyticsData.top_strengths) && analyticsData.top_strengths.length > 0
+    ? analyticsData.top_strengths
+    : stageEntries.filter((s) => s.score >= 70);
+  const areasToImprove = Array.isArray(analyticsData.areas_to_improve) && analyticsData.areas_to_improve.length > 0
+    ? analyticsData.areas_to_improve
+    : stageEntries.filter((s) => s.score < 70);
 
   const COLORS = ['#4f46e5', '#06b6d4', '#10b981', '#f59e0b', '#ef4444'];
 
@@ -98,7 +150,7 @@ export default function AnalyticsDashboard() {
               <Award size={24} className="text-indigo-600" />
             </div>
             <div className="text-3xl font-bold text-indigo-600">
-              {Math.round(analyticsData.average_score || 0)}
+              {averageScore}
             </div>
             <p className="text-sm text-gray-500 mt-2">Out of 100</p>
           </div>
@@ -110,9 +162,9 @@ export default function AnalyticsDashboard() {
               <Zap size={24} className="text-orange-500" />
             </div>
             <div className="text-3xl font-bold text-orange-500">
-              {analyticsData.total_interviews || 0}
+              {totalSessions}
             </div>
-            <p className="text-sm text-gray-500 mt-2">In this period</p>
+            <p className="text-sm text-gray-500 mt-2">Total sessions</p>
           </div>
 
           {/* Improvement */}
@@ -122,21 +174,21 @@ export default function AnalyticsDashboard() {
               <TrendingUp size={24} className="text-green-500" />
             </div>
             <div className="text-3xl font-bold text-green-500">
-              +{analyticsData.improvement_percentage || 0}%
+              {recentImprovement >= 0 ? '+' : ''}{recentImprovement}%
             </div>
-            <p className="text-sm text-gray-500 mt-2">Since start</p>
+            <p className="text-sm text-gray-500 mt-2">Recent trend</p>
           </div>
 
-          {/* Current Streak */}
+          {/* Companies Practiced */}
           <div className="bg-white rounded-lg shadow-md p-6">
             <div className="flex items-center justify-between mb-4">
-              <span className="text-gray-600 font-semibold">Streak</span>
+              <span className="text-gray-600 font-semibold">Companies</span>
               <Calendar size={24} className="text-purple-600" />
             </div>
             <div className="text-3xl font-bold text-purple-600">
-              {analyticsData.current_streak || 0}
+              {companiesCount}
             </div>
-            <p className="text-sm text-gray-500 mt-2">Days active</p>
+            <p className="text-sm text-gray-500 mt-2">Companies practiced</p>
           </div>
         </div>
 
@@ -253,8 +305,8 @@ export default function AnalyticsDashboard() {
           <div className="bg-white rounded-lg shadow-md p-6">
             <h3 className="text-lg font-bold text-gray-900 mb-4">✨ Top Strengths</h3>
             <div className="space-y-3">
-              {analyticsData.top_strengths && analyticsData.top_strengths.length > 0 ? (
-                analyticsData.top_strengths.map((strength, idx) => (
+              {topStrengths.length > 0 ? (
+                topStrengths.map((strength, idx) => (
                   <div key={idx} className="bg-green-50 border-l-4 border-green-500 p-3">
                     <div className="flex items-start gap-2">
                       <span className="text-xl">✓</span>
@@ -275,8 +327,8 @@ export default function AnalyticsDashboard() {
           <div className="bg-white rounded-lg shadow-md p-6">
             <h3 className="text-lg font-bold text-gray-900 mb-4">🎯 Areas to Improve</h3>
             <div className="space-y-3">
-              {analyticsData.areas_to_improve && analyticsData.areas_to_improve.length > 0 ? (
-                analyticsData.areas_to_improve.map((area, idx) => (
+              {areasToImprove.length > 0 ? (
+                areasToImprove.map((area, idx) => (
                   <div key={idx} className="bg-orange-50 border-l-4 border-orange-500 p-3">
                     <div className="flex items-start gap-2">
                       <span className="text-xl">⚠</span>

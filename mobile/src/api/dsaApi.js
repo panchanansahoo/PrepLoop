@@ -17,7 +17,7 @@ export const dsaApi = {
      * Uses GET /api/dsa/patterns/:id which returns { pattern, problems }.
      */
     async getProblems(params = {}) {
-        const { patternId } = params;
+        const { patternId, search, difficulty } = params;
 
         if (patternId) {
             try {
@@ -33,10 +33,56 @@ export const dsaApi = {
             }
         }
 
-        // Fallback — return patterns as a list
+        // Aggregate problems across all patterns since backend exposes /patterns/:id
         const res = await apiClient.get("/api/dsa/patterns");
         const data = res.data;
-        return Array.isArray(data) ? data : data.patterns || [];
+        const patterns = Array.isArray(data) ? data : data?.patterns || [];
+        if (!Array.isArray(patterns) || patterns.length === 0) {
+            return [];
+        }
+
+        const patternResults = await Promise.allSettled(
+            patterns
+                .filter((pattern) => pattern?.id !== undefined && pattern?.id !== null)
+                .map((pattern) =>
+                    apiClient
+                        .get(`/api/dsa/patterns/${pattern.id}`)
+                        .then((r) => ({ pattern, data: r.data })),
+                ),
+        );
+
+        const seen = new Set();
+        const aggregated = [];
+        for (const result of patternResults) {
+            if (result.status !== "fulfilled") continue;
+            const { pattern, data: patternData } = result.value;
+            const list = patternData?.problems || patternData?.data || [];
+            if (!Array.isArray(list)) continue;
+            for (const prob of list) {
+                if (!prob || !prob.title) continue;
+                const dedupeKey = prob.id ?? `${pattern.id}:${prob.title}`;
+                if (seen.has(dedupeKey)) continue;
+                seen.add(dedupeKey);
+                aggregated.push({
+                    ...prob,
+                    patternName: prob.patternName || prob.pattern_name || pattern.name,
+                });
+            }
+        }
+
+        return aggregated.filter((prob) => {
+            if (search && !String(prob.title).toLowerCase().includes(String(search).toLowerCase())) {
+                return false;
+            }
+            if (
+                difficulty &&
+                String(difficulty).toLowerCase() !== "all" &&
+                String(prob.difficulty || "").toLowerCase() !== String(difficulty).toLowerCase()
+            ) {
+                return false;
+            }
+            return true;
+        });
     },
 
     /**

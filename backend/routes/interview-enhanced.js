@@ -64,12 +64,12 @@ router.post('/next-question', authenticateToken, async (req, res) => {
 
     const performanceAnalysis = analyzeUserPerformance([], previousResponses);
     let nextDifficulty = normalizedDiff;
-    if (performanceAnalysis.accuracy > 0.8 && normalizedDiff !== 'hard') {
-      nextDifficulty = 'medium';
-    } else if (performanceAnalysis.accuracy < 0.5 && normalizedDiff !== 'easy') {
-      nextDifficulty = 'easy';
-    } else if (performanceAnalysis.accuracy > 0.9 && normalizedDiff === 'hard') {
-      nextDifficulty = 'hard';
+    if (performanceAnalysis.accuracy > 0.8) {
+      if (normalizedDiff === 'easy') nextDifficulty = 'medium';
+      else if (normalizedDiff === 'medium') nextDifficulty = 'hard';
+    } else if (performanceAnalysis.accuracy < 0.5) {
+      if (normalizedDiff === 'hard') nextDifficulty = 'medium';
+      else if (normalizedDiff === 'medium') nextDifficulty = 'easy';
     }
 
     if (groq) {
@@ -100,7 +100,7 @@ Respond ONLY with valid JSON with "question" and "context" fields.`
         });
 
         const raw = (completion.choices?.[0]?.message?.content || '').trim();
-        const clean = raw.replace(/^`[a-z]*\n?/i, '').replace(/\n?`$/i, '');
+        const clean = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '');
         const parsed = JSON.parse(clean.trim());
         if (parsed?.question) {
           return res.json({ question: parsed, adaptiveDifficulty: nextDifficulty });
@@ -188,7 +188,7 @@ router.post('/analysis/detailed', authenticateToken, async (req, res) => {
   try {
     const { responses, type, difficulty, duration } = req.body;
 
-    if (!groq || !responses || responses.length === 0) {
+    if (!groq || !Array.isArray(responses) || responses.length === 0) {
       return res.json({
         overall_score: 70,
         scores: {
@@ -285,12 +285,12 @@ router.post('/questions/adaptive', authenticateToken, async (req, res) => {
     
     // Determine next question difficulty based on performance
     let nextDifficulty = difficulty;
-    if (performanceAnalysis.accuracy > 0.8 && difficulty !== 'hard') {
-      nextDifficulty = 'medium';
-    } else if (performanceAnalysis.accuracy < 0.5 && difficulty !== 'easy') {
-      nextDifficulty = 'easy';
-    } else if (performanceAnalysis.accuracy > 0.9 && difficulty === 'hard') {
-      nextDifficulty = 'hard'; // Maintain hard difficulty for high performers
+    if (performanceAnalysis.accuracy > 0.8) {
+      if (difficulty === 'easy') nextDifficulty = 'medium';
+      else if (difficulty === 'medium') nextDifficulty = 'hard';
+    } else if (performanceAnalysis.accuracy < 0.5) {
+      if (difficulty === 'hard') nextDifficulty = 'medium';
+      else if (difficulty === 'medium') nextDifficulty = 'easy';
     }
 
     // Try to generate AI question based on performance analysis
@@ -350,29 +350,42 @@ router.post('/questions/adaptive', authenticateToken, async (req, res) => {
 
 // Helper function to analyze user performance
 function analyzeUserPerformance(history, currentResponses) {
-  if (!history || history.length === 0) {
-    return { accuracy: 0.6, strengths: [], weaknesses: [] }; // Default to medium performance
+  const safeHistory = Array.isArray(history) ? history : [];
+  const safeResponses = Array.isArray(currentResponses) ? currentResponses : [];
+
+  const detailedResponses = safeResponses.filter(r => {
+    const text = typeof r === 'string' ? r : (r?.answer || r?.response || r?.content || '');
+    return String(text).trim().length > 100;
+  }).length;
+  const totalResponses = safeResponses.length;
+  const responseQuality = totalResponses > 0 ? detailedResponses / totalResponses : 0;
+
+  // Score from currentResponses when provided, falling back to history
+  const turnScores = safeResponses
+    .map(r => Number(r?.score ?? r?.overallScore))
+    .filter(score => Number.isFinite(score) && score > 0);
+
+  let accuracy = 0.6;
+  if (turnScores.length > 0) {
+    const avgTurnScore = turnScores.reduce((a, b) => a + b, 0) / turnScores.length;
+    accuracy = Math.max(0, Math.min(1, avgTurnScore / 100));
+  } else if (safeHistory.length > 0) {
+    const scores = safeHistory.map(session => session.interview_score || 0).filter(score => score > 0);
+    const avgScore = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : 60;
+    accuracy = Math.max(0, Math.min(1, avgScore / 100));
+  } else if (totalResponses > 0) {
+    const substantiveResponses = safeResponses.filter(r => {
+      const text = typeof r === 'string' ? r : (r?.answer || r?.response || r?.content || '');
+      return String(text).trim().length >= 40;
+    }).length;
+    accuracy = Math.max(0.3, Math.min(0.95, 0.35 + 0.55 * (substantiveResponses / totalResponses)));
   }
 
-  // Calculate accuracy based on historical data
-  const scores = history.map(session => session.interview_score || 0).filter(score => score > 0);
-  const avgScore = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : 60;
-  const accuracy = avgScore / 100; // Normalize to 0-1 scale
-  
-  // Extract strengths and weaknesses from previous feedback
-  const strengths = [];
-  const weaknesses = [];
-  
-  // Process current responses to determine quality
-  const detailedResponses = currentResponses.filter(r => (r.answer || '').length > 100).length;
-  const totalResponses = currentResponses.length;
-  const responseQuality = totalResponses > 0 ? detailedResponses / totalResponses : 0;
-  
   return {
     accuracy,
     responseQuality,
-    strengths,
-    weaknesses
+    strengths: [],
+    weaknesses: [],
   };
 }
 

@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 const quotes = [
     { text: "First, solve the problem. Then, write the code.", author: "John Johnson" },
@@ -23,10 +23,16 @@ function getQuoteOfDay() {
 export default function CodingQuote() {
     const [quote, setQuote] = useState(getQuoteOfDay);
     const [fade, setFade] = useState(true);
+    const timerRef = useRef(null);
+
+    useEffect(() => {
+        return () => clearTimeout(timerRef.current);
+    }, []);
 
     const nextQuote = () => {
+        clearTimeout(timerRef.current);
         setFade(false);
-        setTimeout(() => {
+        timerRef.current = setTimeout(() => {
             const idx = quotes.indexOf(quote);
             setQuote(quotes[(idx + 1) % quotes.length]);
             setFade(true);

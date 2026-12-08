@@ -5,6 +5,7 @@
  * using transformer-style embeddings and contextual understanding.
  */
 
+import crypto from 'crypto';
 import Redis from 'redis';
 
 let redisClient = null;
@@ -28,6 +29,7 @@ async function initializeRedisClient() {
  * Tokenize and normalize text
  */
 function tokenizeText(text) {
+  if (typeof text !== 'string') return [];
   return text
     .toLowerCase()
     .replace(/[^\w\s]/g, ' ')
@@ -55,9 +57,10 @@ function calculateTfIdf(text, allTexts = []) {
   const idf = {};
   const totalDocs = allTokens.length || 1;
   
+  // Smoothed IDF prevents <= 0 weights on small (e.g. 2-doc) corpora
   for (const token of Object.keys(tf)) {
     const docsWithToken = allTokens.filter(doc => doc.includes(token)).length;
-    idf[token] = Math.log(totalDocs / (docsWithToken + 1));
+    idf[token] = Math.log((totalDocs + 1) / (docsWithToken + 1)) + 1;
   }
   
   const tfidf = {};
@@ -94,6 +97,7 @@ function cosineSimilarityTfidf(tfidf1, tfidf2) {
  * Extract key qualifications from text
  */
 function extractQualifications(text) {
+  const safeText = typeof text === 'string' ? text : '';
   const qualifications = {
     yearsOfExperience: null,
     education: [],
@@ -102,9 +106,9 @@ function extractQualifications(text) {
   };
   
   // Years of experience
-  const expMatch = text.match(/(\d+)\+?\s*(?:years?|yrs?)\s+(?:of\s+)?experience/i);
+  const expMatch = safeText.match(/(\d+)\+?\s*(?:years?|yrs?)\s+(?:of\s+)?experience/i);
   if (expMatch) {
-    qualifications.yearsOfExperience = parseInt(expMatch[1]);
+    qualifications.yearsOfExperience = parseInt(expMatch[1], 10);
   }
   
   // Education levels
@@ -113,11 +117,11 @@ function extractQualifications(text) {
     { pattern: /master|ms|m\.s|graduate/i, level: 'Master' },
     { pattern: /phd|doctorate/i, level: 'PhD' },
     { pattern: /mba/i, level: 'MBA' },
-    { pattern: /associate|diploma|diploma/i, level: 'Associate' },
+    { pattern: /associate|diploma/i, level: 'Associate' },
   ];
   
   for (const edu of educationPatterns) {
-    if (edu.pattern.test(text)) {
+    if (edu.pattern.test(safeText)) {
       qualifications.education.push(edu.level);
     }
   }
@@ -126,7 +130,7 @@ function extractQualifications(text) {
   const certPatterns = ['AWS', 'GCP', 'Azure', 'Kubernetes', 'Docker', 'CISSP', 'PMP', 'SCRUM', 'Google Cloud'];
   for (const cert of certPatterns) {
     const regex = new RegExp(`\\b${cert}\\b`, 'i');
-    if (regex.test(text)) {
+    if (regex.test(safeText)) {
       qualifications.certifications.push(cert);
     }
   }
@@ -140,6 +144,19 @@ function extractQualifications(text) {
  */
 export function computeResumeSimilarity(resumeText, jobDescriptionText) {
   try {
+    if (typeof resumeText !== 'string' || typeof jobDescriptionText !== 'string' || !resumeText.trim() || !jobDescriptionText.trim()) {
+      return {
+        score: 0,
+        baseSemanticScore: 0,
+        qualificationScore: 0,
+        breakdown: { semanticSimilarity: 0, experienceMatch: 0.5, educationMatch: false, certificationMatch: 0 },
+        matchedSkills: [],
+        resumeQualifications: extractQualifications(resumeText),
+        jobRequirements: extractQualifications(jobDescriptionText),
+        recommendation: 'poor_match',
+      };
+    }
+
     const resumeTfidf = calculateTfIdf(resumeText, [resumeText, jobDescriptionText]);
     const jobTfidf = calculateTfIdf(jobDescriptionText, [resumeText, jobDescriptionText]);
     
@@ -171,9 +188,10 @@ export function computeResumeSimilarity(resumeText, jobDescriptionText) {
     if (certOverlap.length > 0) {
       qualScore += (certOverlap.length / Math.max(resumeQuals.certifications.length, 1)) * 0.2;
     }
+    qualScore = Math.min(1, qualScore);
     
-    // Combine scores (weighted average)
-    const finalScore = Math.min(100, Math.round((baseScore * 60 + qualScore * 40) * 100));
+    // Combine scores (baseScore in [0, 1], qualScore in [0, 1] -> weighted 0-100)
+    const finalScore = Math.min(100, Math.max(0, Math.round(baseScore * 60 + qualScore * 40)));
     
     // Extract matching sections
     const resumeTokens = new Set(resumeTfidf.tokens);
@@ -232,7 +250,11 @@ export async function batchComputeResumeSimilarity(resumeText, jobs = []) {
 export async function computeResumeSimilarityWithCache(resumeText, jobDescription, cacheKey = null) {
   try {
     const redis = await initializeRedisClient();
-    const key = cacheKey || `resume_match:${resumeText.slice(0, 20)}:${jobDescription.slice(0, 20)}`;
+    const digest = crypto
+      .createHash('sha256')
+      .update(`${String(resumeText || '')}\n::\n${String(jobDescription || '')}`)
+      .digest('hex');
+    const key = cacheKey || `resume_match:${digest}`;
     
     // Try cache
     if (redis) {
@@ -271,10 +293,10 @@ export async function rankJobsByResumeMatch(resumeText, jobs = [], limit = 20) {
       company: m.company,
       score: m.score,
       recommendation: m.recommendation,
-      matchedSkills: m.matchedSkills.slice(0, 5),
+      matchedSkills: (m.matchedSkills || []).slice(0, 5),
     })),
     statistics: {
-      avgScore: Math.round(matches.reduce((sum, m) => sum + m.score, 0) / matches.length),
+      avgScore: matches.length > 0 ? Math.round(matches.reduce((sum, m) => sum + m.score, 0) / matches.length) : 0,
       strongMatches: matches.filter(m => m.recommendation === 'strong_match').length,
       moderateMatches: matches.filter(m => m.recommendation === 'moderate_match').length,
     },

@@ -31,10 +31,10 @@ function normalizePortfolioData(data) {
       portfolio: socials.portfolio || '',
     },
     skills: {
-      languages: skills.languages || [],
-      frameworks: skills.frameworks || [],
-      tools: skills.tools || [],
-      domains: skills.domains || [],
+      languages: Array.isArray(skills.languages) ? skills.languages : [],
+      frameworks: Array.isArray(skills.frameworks) ? skills.frameworks : [],
+      tools: Array.isArray(skills.tools) ? skills.tools : [],
+      domains: Array.isArray(skills.domains) ? skills.domains : [],
     },
     experience,
     education,
@@ -102,6 +102,17 @@ function sanitizeUrl(url) {
     return trimmed;
   }
   return null;
+}
+
+function formatSocialUrl(value, basePrefix) {
+  if (!value || typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+    return trimmed;
+  }
+  const cleanHandle = trimmed.replace(/^[@/]+/, '');
+  return `${basePrefix}${cleanHandle}`;
 }
 
 function ProjectCard({ project, index }) {
@@ -271,6 +282,9 @@ export default function PublicPortfolioPage() {
     ? portfolio.portfolioMeta.theme
     : 'aurora';
   const initials = (basics.name || 'U').slice(0, 2).toUpperCase();
+  const githubUrl = formatSocialUrl(socials.github, 'https://github.com/');
+  const linkedinUrl = formatSocialUrl(socials.linkedin, 'https://linkedin.com/in/');
+  const twitterUrl = formatSocialUrl(socials.twitter, 'https://twitter.com/');
   const allSkills = [
     ...skills.languages.map((s) => ({ label: s, cat: 'lang' })),
     ...skills.frameworks.map((s) => ({ label: s, cat: 'fw' })),
@@ -352,9 +366,9 @@ export default function PublicPortfolioPage() {
                   ? <img src={basics.photo} alt={basics.name} />
                   : initials}
               </div>
-              {socials.github && (
+              {githubUrl && (
                 <a
-                  href={`https://github.com/${socials.github}`}
+                  href={githubUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="pp-avatar-github"
@@ -392,14 +406,14 @@ export default function PublicPortfolioPage() {
               </div>
 
               <div className="pp-actions">
-                {socials.github && (
-                  <a href={`https://github.com/${socials.github}`} target="_blank" rel="noreferrer" className="pp-action-btn">
+                {githubUrl && (
+                  <a href={githubUrl} target="_blank" rel="noreferrer" className="pp-action-btn">
                     <Github size={15} /> GitHub
                   </a>
                 )}
-                {socials.linkedin && (
+                {linkedinUrl && (
                   <a
-                    href={socials.linkedin.startsWith('http') ? socials.linkedin : `https://linkedin.com/in/${socials.linkedin}`}
+                    href={linkedinUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="pp-action-btn pp-action-btn-linkedin"
@@ -407,8 +421,8 @@ export default function PublicPortfolioPage() {
                     <Linkedin size={15} /> LinkedIn
                   </a>
                 )}
-                {socials.twitter && (
-                  <a href={`https://twitter.com/${socials.twitter}`} target="_blank" rel="noreferrer" className="pp-action-btn pp-action-btn-ghost">
+                {twitterUrl && (
+                  <a href={twitterUrl} target="_blank" rel="noreferrer" className="pp-action-btn pp-action-btn-ghost">
                     <Twitter size={15} /> Twitter
                   </a>
                 )}
@@ -430,8 +444,8 @@ export default function PublicPortfolioPage() {
             <section className="pp-card pp-card-wide">
               <h2 className="pp-section-title"><Code size={18} /> Skills &amp; Technologies</h2>
               <div className="pp-chip-wrap">
-                {allSkills.map(({ label, cat }) => (
-                  <SkillChip key={label} label={label} category={cat} />
+                {allSkills.map(({ label, cat }, idx) => (
+                  <SkillChip key={`${cat}-${label}-${idx}`} label={label} category={cat} />
                 ))}
               </div>
             </section>

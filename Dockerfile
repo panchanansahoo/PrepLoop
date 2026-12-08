@@ -25,13 +25,14 @@ RUN npm run build
 
 # Frontend production stage with nginx (unprivileged non-root user)
 FROM nginxinc/nginx-unprivileged:alpine AS frontend
-COPY docker/nginx.conf /etc/nginx/nginx.conf
+ENV BACKEND_UPSTREAM=http://backend:5000
+COPY docker/nginx.conf /etc/nginx/nginx.conf.template
 COPY --chown=nginx:nginx --from=frontend-build /app/frontend/dist /usr/share/nginx/html
 USER nginx
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD wget --quiet --tries=1 --spider http://localhost:8080/health || exit 1
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["sh", "-c", "envsubst '${BACKEND_UPSTREAM}' < /etc/nginx/nginx.conf.template > /tmp/nginx.conf && exec nginx -c /tmp/nginx.conf -g 'daemon off;'"]
 
 # Backend production stage (default build target)
 FROM node:22-alpine AS backend

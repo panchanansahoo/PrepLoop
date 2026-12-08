@@ -881,6 +881,7 @@ export default function useCodingAssessment(props = {}) {
   const [webcamEnabled, setWebcamEnabled] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [webcamStream, setWebcamStream] = useState(null);
+  const webcamStreamRef = useRef(null);
   const [cameraSnapshots, setCameraSnapshots] = useState([]);
   const [proctoringLogs, setProctoringLogs] = useState([]);
 
@@ -1103,6 +1104,7 @@ export default function useCodingAssessment(props = {}) {
           video: { width: { ideal: 640 }, height: { ideal: 480 } },
           audio: true,
         });
+        webcamStreamRef.current = stream;
         setWebcamStream(stream);
         setWebcamEnabled(true);
         setAudioEnabled(true);
@@ -1124,16 +1126,27 @@ export default function useCodingAssessment(props = {}) {
 
   // Stop & disable webcam stream
   const disableWebcam = useCallback(() => {
-    if (webcamStream) {
+    const activeStream = webcamStreamRef.current || webcamStream;
+    if (activeStream) {
       try {
-        webcamStream.getTracks().forEach(t => t.stop());
+        activeStream.getTracks().forEach(t => t.stop());
       } catch {}
+      webcamStreamRef.current = null;
       setWebcamStream(null);
     }
     setWebcamEnabled(false);
     setAudioEnabled(false);
     addProctoringLog('WEBCAM_DISABLED', 'Candidate disabled camera stream', 'warning');
   }, [webcamStream, addProctoringLog]);
+
+  useEffect(() => () => {
+    if (webcamStreamRef.current) {
+      try {
+        webcamStreamRef.current.getTracks().forEach(t => t.stop());
+      } catch {}
+      webcamStreamRef.current = null;
+    }
+  }, []);
 
   // Tab switch / proctoring alert recorder
   const recordTabSwitch = useCallback(() => {

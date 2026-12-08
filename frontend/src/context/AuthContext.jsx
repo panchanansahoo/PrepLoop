@@ -380,12 +380,17 @@ export function AuthProvider({ children }) {
         }
 
         try {
+          const refreshToken = localStorage.getItem('refreshToken');
           const response = await apiClient.post(
             '/api/auth/refresh',
-            {},
+            refreshToken ? { refreshToken } : {},
             { skipAuthRefresh: true, skipRetry: true }
           );
-          const { token } = response;
+          const payload = response?.data ?? response ?? {};
+          const token = payload?.token;
+          if (!token) {
+            throw new Error('Refresh returned no token');
+          }
           localStorage.setItem('token', token);
           axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
           setUser(prev => prev ? { ...prev, access_token: token } : prev);
@@ -416,26 +421,21 @@ export function AuthProvider({ children }) {
   }, [user]);
 
   // Fix #9: interceptor uses ref — no stale closure
-  // Fix #3: skip retry for EMAIL_NOT_VERIFIED 403 responses
+  // Only retry 401 responses when refresh credentials exist and opt-out is not set
   useEffect(() => {
     const interceptor = axios.interceptors.response.use(
       response => response,
       async error => {
         const originalRequest = error.config;
-        const responseData = error.response?.data;
 
         if (!originalRequest || !isSafeRetryRequestUrl(originalRequest.url)) {
           return Promise.reject(error);
         }
 
-        // Fix #3: do NOT retry if the 403 is specifically email-not-verified
-        const isEmailNotVerified = error.response?.status === 403 &&
-          responseData?.code === 'EMAIL_NOT_VERIFIED';
-
         if (
-          (error.response?.status === 401 ||
-            (error.response?.status === 403 && !isEmailNotVerified)) &&
+          error.response?.status === 401 &&
           !originalRequest._retry &&
+          !originalRequest.skipAuthRefresh &&
           (supabase || localStorage.getItem('refreshToken'))
         ) {
           originalRequest._retry = true;

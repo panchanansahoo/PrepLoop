@@ -34,8 +34,11 @@ export default function ProblemExplorerScreen({ navigation }) {
     };
 
     const filteredProblems = problems.filter(p => {
-        const matchesSearch = p.title.toLowerCase().includes(searchQuery.toLowerCase());
-        const matchesFilter = filter === "All" || p.difficulty === filter;
+        const title = String(p?.title || "").toLowerCase();
+        const matchesSearch = title.includes(searchQuery.toLowerCase());
+        const matchesFilter =
+            filter === "All" ||
+            String(p?.difficulty || "").toLowerCase() === filter.toLowerCase();
         return matchesSearch && matchesFilter;
     });
 

@@ -6,6 +6,19 @@ import { createLogger } from './structuredLogger.js';
 
 const logger = createLogger('interview-mailer');
 
+function escapeHtml(value = '') {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function stripCrlf(value = '') {
+  return String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
+}
+
 /**
  * Generates an RFC 5545 formatted .ics calendar invitation string.
  */
@@ -30,8 +43,11 @@ export function generateCalendarIcs({
   const dtStamp = formatUtcDate(new Date());
   const uid = `interview-${crypto.randomUUID()}@preploop.me`;
 
-  const cleanTitle = String(title).replace(/[\r\n]+/g, ' ').slice(0, 100);
+  const cleanTitle = stripCrlf(title).slice(0, 100);
   const cleanDesc = String(description).replace(/[\r\n]+/g, '\\n').slice(0, 1000);
+  const cleanJoinUrl = stripCrlf(joinUrl);
+  const cleanOrganizerName = stripCrlf(organizerName).replace(/[:;]/g, ' ');
+  const cleanOrganizerEmail = stripCrlf(organizerEmail);
 
   return [
     'BEGIN:VCALENDAR',
@@ -45,9 +61,9 @@ export function generateCalendarIcs({
     `DTSTART:${dtStart}`,
     `DTEND:${dtEnd}`,
     `SUMMARY:${cleanTitle}`,
-    `DESCRIPTION:${cleanDesc}\\n\\nJoin URL: ${joinUrl}`,
-    `URL:${joinUrl}`,
-    `ORGANIZER;CN=${organizerName}:mailto:${organizerEmail}`,
+    `DESCRIPTION:${cleanDesc}\\n\\nJoin URL: ${cleanJoinUrl}`,
+    `URL:${cleanJoinUrl}`,
+    `ORGANIZER;CN=${cleanOrganizerName}:mailto:${cleanOrganizerEmail}`,
     'STATUS:CONFIRMED',
     'SEQUENCE:0',
     'TRANSP:OPAQUE',
@@ -76,11 +92,26 @@ export function buildCandidateInviteEmail({
   roleName = '',
   customMessage = '',
 } = {}) {
+  const safeCandidateName = escapeHtml(candidateName);
+  const safeQuestionSetTitle = escapeHtml(questionSetTitle);
+  const safeRoleName = escapeHtml(roleName);
+  const safeCompanyName = escapeHtml(companyName);
+  const safeCandidateEmail = escapeHtml(candidateEmail);
+  const safeJoinUrl = escapeHtml(joinUrl);
+  const safePasscode = passcode ? escapeHtml(passcode) : null;
+  const safeCustomMessageHtml = customMessage ? escapeHtml(customMessage).replace(/\n/g, '<br/>') : '';
+
   const greeting = candidateName ? `Hi ${candidateName},` : 'Hello,';
-  const roleDisplay = roleName ? `for the <strong>${roleName}</strong> role` : '';
-  const companyDisplay = companyName ? `at <strong>${companyName}</strong>` : '';
-  const contextSentence = roleDisplay || companyDisplay
+  const greetingHtml = safeCandidateName ? `Hi ${safeCandidateName},` : 'Hello,';
+  const roleDisplay = roleName ? `for the <strong>${safeRoleName}</strong> role` : '';
+  const companyDisplay = companyName ? `at <strong>${safeCompanyName}</strong>` : '';
+  const contextSentenceHtml = roleDisplay || companyDisplay
     ? `You have been invited to complete a private scheduled interview ${roleDisplay} ${companyDisplay}.`.trim()
+    : 'You have been invited to complete a private scheduled interview assessment.';
+  const roleTextDisplay = roleName ? `for the ${roleName} role` : '';
+  const companyTextDisplay = companyName ? `at ${companyName}` : '';
+  const contextSentence = roleTextDisplay || companyTextDisplay
+    ? `You have been invited to complete a private scheduled interview ${roleTextDisplay} ${companyTextDisplay}.`.trim()
     : 'You have been invited to complete a private scheduled interview assessment.';
 
   const formattedDate = scheduledAt
@@ -93,7 +124,7 @@ export function buildCandidateInviteEmail({
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Interview Invitation: ${questionSetTitle}</title>
+  <title>Interview Invitation: ${safeQuestionSetTitle}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #0b1120; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f8fafc;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #0b1120; padding: 32px 16px;">
@@ -107,7 +138,7 @@ export function buildCandidateInviteEmail({
                 PrepLoop AI Technical Interview
               </div>
               <h1 style="margin: 0; font-size: 24px; font-weight: 800; color: #ffffff; line-height: 1.3;">
-                ${questionSetTitle}
+                ${safeQuestionSetTitle}
               </h1>
             </td>
           </tr>
@@ -116,15 +147,15 @@ export function buildCandidateInviteEmail({
           <tr>
             <td style="padding: 28px 28px 20px;">
               <p style="font-size: 16px; line-height: 1.6; margin: 0 0 16px; color: #e2e8f0;">
-                ${greeting}
+                ${greetingHtml}
               </p>
               <p style="font-size: 15px; line-height: 1.6; margin: 0 0 20px; color: #cbd5e1;">
-                ${contextSentence}
+                ${contextSentenceHtml}
               </p>
 
-              ${customMessage ? `
+              ${safeCustomMessageHtml ? `
               <div style="background-color: rgba(99, 102, 241, 0.1); border-left: 4px solid #6366f1; padding: 12px 16px; border-radius: 6px; margin-bottom: 24px; font-size: 14px; line-height: 1.5; color: #e0e7ff;">
-                ${customMessage.replace(/\n/g, '<br/>')}
+                ${safeCustomMessageHtml}
               </div>
               ` : ''}
 
@@ -135,20 +166,20 @@ export function buildCandidateInviteEmail({
                     <table width="100%" cellpadding="0" cellspacing="0">
                       <tr>
                         <td style="padding: 6px 0; font-size: 13px; color: #94a3b8; width: 140px;">📅 Scheduled Start:</td>
-                        <td style="padding: 6px 0; font-size: 14px; color: #f8fafc; font-weight: 600;">${formattedDate}</td>
+                        <td style="padding: 6px 0; font-size: 14px; color: #f8fafc; font-weight: 600;">${escapeHtml(formattedDate)}</td>
                       </tr>
                       <tr>
                         <td style="padding: 6px 0; font-size: 13px; color: #94a3b8;">⏱️ Duration:</td>
-                        <td style="padding: 6px 0; font-size: 14px; color: #38bdf8; font-weight: 600;">${durationMinutes} Minutes</td>
+                        <td style="padding: 6px 0; font-size: 14px; color: #38bdf8; font-weight: 600;">${escapeHtml(durationMinutes)} Minutes</td>
                       </tr>
                       <tr>
                         <td style="padding: 6px 0; font-size: 13px; color: #94a3b8;">📧 Verified Email:</td>
-                        <td style="padding: 6px 0; font-size: 14px; color: #34d399; font-weight: 600;">${candidateEmail}</td>
+                        <td style="padding: 6px 0; font-size: 14px; color: #34d399; font-weight: 600;">${safeCandidateEmail}</td>
                       </tr>
-                      ${passcode ? `
+                      ${safePasscode ? `
                       <tr>
                         <td style="padding: 6px 0; font-size: 13px; color: #94a3b8;">🔑 Access Passcode:</td>
-                        <td style="padding: 6px 0; font-size: 14px; color: #fbbf24; font-family: monospace; font-weight: 700;">${passcode}</td>
+                        <td style="padding: 6px 0; font-size: 14px; color: #fbbf24; font-family: monospace; font-weight: 700;">${safePasscode}</td>
                       </tr>
                       ` : ''}
                     </table>
@@ -158,7 +189,7 @@ export function buildCandidateInviteEmail({
 
               <!-- CTA Button -->
               <div style="text-align: center; margin: 28px 0;">
-                <a href="${joinUrl}" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%); color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 700; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 14px rgba(79, 70, 229, 0.4);">
+                <a href="${safeJoinUrl}" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%); color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 700; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 14px rgba(79, 70, 229, 0.4);">
                   Join Private Interview &rarr;
                 </a>
               </div>
@@ -179,7 +210,7 @@ export function buildCandidateInviteEmail({
           <tr>
             <td style="border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 18px 28px; text-align: center; font-size: 12px; color: #64748b;">
               &copy; ${new Date().getFullYear()} PrepLoop. All rights reserved.<br/>
-              Direct Link: <a href="${joinUrl}" style="color: #38bdf8; text-decoration: none;">${joinUrl}</a>
+              Direct Link: <a href="${safeJoinUrl}" style="color: #38bdf8; text-decoration: none;">${safeJoinUrl}</a>
             </td>
           </tr>
         </table>
@@ -674,13 +705,22 @@ export function buildCandidateReminderEmail({
         'You can check in up to 10 minutes prior to your scheduled time.',
       ];
 
+  const safeSubject = escapeHtml(subject);
+  const safeRoleDisplay = escapeHtml(roleDisplay);
+  const safeCompanyName = escapeHtml(companyName);
+  const safeCandidateName = escapeHtml(candidateName);
+  const safeCandidateEmail = escapeHtml(candidateEmail);
+  const safeJoinUrl = escapeHtml(joinUrl);
+  const safeCustomMessageHtml = customMessage ? escapeHtml(customMessage).replace(/\n/g, '<br/>') : '';
+  const greetingHtml = safeCandidateName ? `Hi ${safeCandidateName},` : 'Hello,';
+
   const html = `
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${safeSubject}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #0b1120; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f8fafc;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #0b1120; padding: 32px 16px;">
@@ -694,7 +734,7 @@ export function buildCandidateReminderEmail({
                 ${badgeText}
               </div>
               <h1 style="margin: 0 0 8px; font-size: 24px; font-weight: 800; color: #ffffff; line-height: 1.3;">
-                ${roleDisplay}
+                ${safeRoleDisplay}
               </h1>
               <p style="margin: 0; font-size: 14px; color: rgba(255, 255, 255, 0.9); line-height: 1.5;">
                 ${headerSubtitle}
@@ -706,18 +746,18 @@ export function buildCandidateReminderEmail({
           <tr>
             <td style="padding: 28px 28px 20px;">
               <p style="font-size: 16px; line-height: 1.6; margin: 0 0 16px; color: #e2e8f0;">
-                ${greeting}
+                ${greetingHtml}
               </p>
               <p style="font-size: 15px; line-height: 1.6; margin: 0 0 20px; color: #cbd5e1;">
                 ${isOneHour
-                  ? `Your scheduled interview ${companyDisplay ? `with <strong>${companyName}</strong>` : ''} starts in approximately <strong>1 hour</strong>. Please ensure you are settled and ready to begin.`
-                  : `This is a friendly reminder that your upcoming interview ${companyDisplay ? `with <strong>${companyName}</strong>` : ''} is taking place tomorrow.`}
+                  ? `Your scheduled interview ${safeCompanyName ? `with <strong>${safeCompanyName}</strong>` : ''} starts in approximately <strong>1 hour</strong>. Please ensure you are settled and ready to begin.`
+                  : `This is a friendly reminder that your upcoming interview ${safeCompanyName ? `with <strong>${safeCompanyName}</strong>` : ''} is taking place tomorrow.`}
               </p>
 
-              ${customMessage ? `
+              ${safeCustomMessageHtml ? `
               <div style="background-color: rgba(99, 102, 241, 0.1); border-left: 4px solid #6366f1; padding: 12px 16px; border-radius: 6px; margin-bottom: 24px; font-size: 14px; line-height: 1.5; color: #e0e7ff;">
                 <strong>Note from recruiter:</strong><br/>
-                ${customMessage.replace(/\n/g, '<br/>')}
+                ${safeCustomMessageHtml}
               </div>
               ` : ''}
 
@@ -728,15 +768,15 @@ export function buildCandidateReminderEmail({
                     <table width="100%" cellpadding="0" cellspacing="0">
                       <tr>
                         <td style="padding: 6px 0; font-size: 13px; color: #94a3b8; width: 140px;">📅 Scheduled Time:</td>
-                        <td style="padding: 6px 0; font-size: 14px; color: #f8fafc; font-weight: 600;">${formattedDate}</td>
+                        <td style="padding: 6px 0; font-size: 14px; color: #f8fafc; font-weight: 600;">${escapeHtml(formattedDate)}</td>
                       </tr>
                       <tr>
                         <td style="padding: 6px 0; font-size: 13px; color: #94a3b8;">⏱️ Duration:</td>
-                        <td style="padding: 6px 0; font-size: 14px; color: #38bdf8; font-weight: 600;">${durationMinutes} Minutes</td>
+                        <td style="padding: 6px 0; font-size: 14px; color: #38bdf8; font-weight: 600;">${escapeHtml(durationMinutes)} Minutes</td>
                       </tr>
                       <tr>
                         <td style="padding: 6px 0; font-size: 13px; color: #94a3b8;">📧 Candidate:</td>
-                        <td style="padding: 6px 0; font-size: 14px; color: #34d399; font-weight: 600;">${candidateEmail}</td>
+                        <td style="padding: 6px 0; font-size: 14px; color: #34d399; font-weight: 600;">${safeCandidateEmail}</td>
                       </tr>
                       <tr>
                         <td style="padding: 6px 0; font-size: 13px; color: #94a3b8;">🎯 Countdown:</td>
@@ -751,7 +791,7 @@ export function buildCandidateReminderEmail({
 
               <!-- Action CTA -->
               <div style="text-align: center; margin: 28px 0;">
-                <a href="${joinUrl}" target="_blank" style="display: inline-block; background: ${isOneHour ? 'linear-gradient(135deg, #ef4444 0%, #f97316 100%)' : 'linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%)'}; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 700; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 14px ${isOneHour ? 'rgba(239, 68, 68, 0.4)' : 'rgba(79, 70, 229, 0.4)'};">
+                <a href="${safeJoinUrl}" target="_blank" style="display: inline-block; background: ${isOneHour ? 'linear-gradient(135deg, #ef4444 0%, #f97316 100%)' : 'linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%)'}; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 700; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 14px ${isOneHour ? 'rgba(239, 68, 68, 0.4)' : 'rgba(79, 70, 229, 0.4)'};">
                   ${ctaButtonText}
                 </a>
               </div>
@@ -770,7 +810,7 @@ export function buildCandidateReminderEmail({
           <tr>
             <td style="border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 18px 28px; text-align: center; font-size: 12px; color: #64748b;">
               &copy; ${new Date().getFullYear()} PrepLoop. All rights reserved.<br/>
-              Direct Join URL: <a href="${joinUrl}" style="color: #38bdf8; text-decoration: none;">${joinUrl}</a>
+              Direct Join URL: <a href="${safeJoinUrl}" style="color: #38bdf8; text-decoration: none;">${safeJoinUrl}</a>
             </td>
           </tr>
         </table>

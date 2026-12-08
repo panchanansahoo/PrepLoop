@@ -30,10 +30,13 @@ const parseCookies = (header = ''): Record<string, string> => {
 
 export const getAccessToken = (req: Request): string | null => {
   const authHeader = req.headers.authorization;
-  const bearerToken = authHeader?.startsWith('Bearer ')
-    ? authHeader.slice(7).trim()
-    : null;
-  if (bearerToken) return bearerToken;
+  if (authHeader !== undefined) {
+    const bearerToken =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : '';
+    return bearerToken || null;
+  }
   return parseCookies(req.headers.cookie || '').preploop_access || null;
 };
 

@@ -40,6 +40,22 @@
   /* White is the new accent */
   --accent-secondary: var(--zinc-500);
   --accent-glow: rgba(255, 255, 255, 0.1);
+  --accent: #6366f1;
+  --accent-soft: rgba(99, 102, 241, 0.14);
+  --accent-gradient: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #ec4899 100%);
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-input: rgba(255, 255, 255, 0.05);
+  --blue-soft: rgba(59, 130, 246, 0.14);
+  --green-soft: rgba(16, 185, 129, 0.14);
+  --yellow: #fbbf24;
+  --yellow-soft: rgba(251, 191, 36, 0.14);
+  --border-hover: var(--zinc-600);
+  --info-main: #60a5fa;
+  --success-main: #34d399;
+  --error-main: #f87171;
+  --warning-main: #fbbf24;
+  --purple-400: #c084fc;
+  --purple-500: #a855f7;
 
   /* Layout */
   --sidebar-width: 260px;
@@ -98,6 +114,22 @@
   --accent-primary: #4f46e5;
   --accent-secondary: #6366f1;
   --accent-glow: rgba(99, 102, 241, 0.12);
+  --accent: #4f46e5;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+  --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #ec4899 100%);
+  --bg-hover: rgba(15, 23, 42, 0.05);
+  --bg-input: rgba(15, 23, 42, 0.04);
+  --blue-soft: rgba(37, 99, 235, 0.1);
+  --green-soft: rgba(5, 150, 105, 0.1);
+  --yellow: #d97706;
+  --yellow-soft: rgba(217, 119, 6, 0.1);
+  --border-hover: rgba(99, 102, 241, 0.28);
+  --info-main: #2563eb;
+  --success-main: #059669;
+  --error-main: #dc2626;
+  --warning-main: #d97706;
+  --purple-400: #9333ea;
+  --purple-500: #7e22ce;
 
   /* Status */
   --success: #059669;

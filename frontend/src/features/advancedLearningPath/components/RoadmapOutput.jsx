@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, CheckCircle, Clock, Download, Calendar, BookOpen } from 'lucide-react';
 
-export default function RoadmapOutput({ weeks, aiTaskDone, onToggleTask, onExport, trackLabels }) {
+export default function RoadmapOutput({ weeks, aiTaskDone, onToggleTask, onExport, trackLabels, dailyBlockMin = 90 }) {
   const [expandedWeeks, setExpandedWeeks] = useState(() => {
     const s = {};
     if (weeks && weeks.length) s[0] = true;
@@ -38,6 +38,14 @@ export default function RoadmapOutput({ weeks, aiTaskDone, onToggleTask, onExpor
     mixed: { bg: 'rgba(168,85,247,0.08)', border: 'rgba(168,85,247,0.2)', dot: '#a855f7', label: '', },
   };
 
+  const allDays = weeks.flatMap(w => w.dayPlan || w.dailySchedule || []);
+  const totalStudyMinutes = allDays.reduce((sum, d) => {
+    if (typeof d.minutes === 'number' && d.minutes > 0) return sum + d.minutes;
+    const match = String(d.task || '').match(/(\d+)\s*min\b/i);
+    return sum + (match ? Number(match[1]) : (dailyBlockMin || 90));
+  }, 0);
+  const avgMinutesPerDay = allDays.length > 0 ? Math.round(totalStudyMinutes / allDays.length) : 0;
+
   return (
     <div className="alp-output" style={{ marginBottom: 40 }}>
       <div className="alp-summary-bar" style={{
@@ -55,13 +63,7 @@ export default function RoadmapOutput({ weeks, aiTaskDone, onToggleTask, onExpor
             <CheckCircle size={12} /> {doneTasks}/{totalTasks} done
           </span>
           <span className="alp-summary-pill">
-            <Clock size={12} /> ~{weeks.reduce((s, w) => {
-              if (!w.dayPlan) return s;
-              const totalMin = w.dayPlan.reduce((ms, d) => {
-                return ms + (aiTaskDone && aiTaskDone[d.dateISO] ? 0 : 1);
-              }, 0);
-              return s + Math.round(totalMin / weeks.length);
-            }, 0)} min/day
+            <Clock size={12} /> ~{avgMinutesPerDay} min/day
           </span>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

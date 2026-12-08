@@ -111,9 +111,13 @@ export function csrfProtection(req, res, next) {
     return next();
   }
   
-  // Skip if using Bearer token auth (naturally CSRF-resistant)
+  // Skip if using non-empty Bearer token auth (naturally CSRF-resistant)
   const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
+  const bearerToken =
+    typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+  if (bearerToken.length > 0) {
     return next();
   }
 

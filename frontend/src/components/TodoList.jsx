@@ -122,10 +122,17 @@ export default function TodoList() {
 
     const handleDrop = (e, targetId) => {
         e.preventDefault();
-        if (dragId === targetId) return;
+        if (!dragId || dragId === targetId) {
+            setDragId(null);
+            return;
+        }
         const items = [...todos];
         const dragIdx = items.findIndex(t => t.id === dragId);
         const targetIdx = items.findIndex(t => t.id === targetId);
+        if (dragIdx === -1 || targetIdx === -1) {
+            setDragId(null);
+            return;
+        }
         const [dragged] = items.splice(dragIdx, 1);
         items.splice(targetIdx, 0, dragged);
         reorderTodos(items);

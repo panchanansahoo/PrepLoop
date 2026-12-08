@@ -49,6 +49,7 @@ import {
   getActiveWeeklyContest,
   getWeeklyContestLeaderboard,
   gradeContestAnswers,
+  recordContestStart,
   submitWeeklyContest,
 } from '../../services/weeklyContestService.ts';
 
@@ -272,9 +273,20 @@ describe('G3-2 Referral & Coin Economy', () => {
 
 describe('G3-3 Weekly Contest System with Leaderboard', () => {
   it('grades 3 problems and ranks leaderboard by score DESC then time ASC', async () => {
-    const contest = getActiveWeeklyContest(new Date('2026-11-12T00:00:00Z'));
+    const contest = getActiveWeeklyContest();
     expect(contest.problems).toHaveLength(3);
     expect(contest.durationMinutes).toBe(90);
+
+    const validSolution = `function hasSubarraySum(nums, k) {
+      const seen = new Set([0]);
+      let sum = 0;
+      for (const n of nums) {
+        sum += n;
+        if (seen.has(sum - k)) return true;
+        seen.add(sum);
+      }
+      return false;
+    }`;
 
     const graded = gradeContestAnswers(contest.problems, {
       'p1-two-sum-window': 'function hasSubarraySum(nums, k) { const map = new Map(); let sum = 0; return map.has(sum - k); }',
@@ -282,29 +294,39 @@ describe('G3-3 Weekly Contest System with Leaderboard', () => {
     expect(graded.problemsSolved).toBe(1);
     expect(graded.score).toBe(100);
 
-    const contestId = `test-contest-${Date.now()}`;
+    const contestId = contest.id;
+    const slowerUser = `u-slower-${Date.now()}`;
+    const fasterUser = `u-faster-${Date.now()}`;
+
+    await recordContestStart(contestId, slowerUser);
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    await recordContestStart(contestId, fasterUser);
+
     await submitWeeklyContest({
       contestId,
-      userId: 'u-slower',
-      username: 'Slower',
-      answers: {
-        'p1-two-sum-window': 'const map = new Map(); let sum = 0; map.has(sum);',
-      },
-      timeTakenSeconds: 900,
-    });
-    await submitWeeklyContest({
-      contestId,
-      userId: 'u-faster',
+      userId: fasterUser,
       username: 'Faster',
       answers: {
-        'p1-two-sum-window': 'const map = new Map(); let sum = 0; map.has(sum);',
+        'p1-two-sum-window': validSolution,
       },
-      timeTakenSeconds: 450,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await submitWeeklyContest({
+      contestId,
+      userId: slowerUser,
+      username: 'Slower',
+      answers: {
+        'p1-two-sum-window': validSolution,
+      },
     });
 
     const lb = await getWeeklyContestLeaderboard(contestId);
-    expect(lb[0].username).toBe('Faster');
-    expect(lb[1].username).toBe('Slower');
+    const fasterIdx = lb.findIndex((entry) => entry.userId === fasterUser);
+    const slowerIdx = lb.findIndex((entry) => entry.userId === slowerUser);
+    expect(fasterIdx).toBeGreaterThanOrEqual(0);
+    expect(slowerIdx).toBeGreaterThan(fasterIdx);
+    expect(lb[fasterIdx].score).toBe(100);
+    expect(lb[slowerIdx].score).toBe(100);
   });
 
   it('skips email reminder if user_streaks.last_reminded_date is already today (even without push tokens)', async () => {

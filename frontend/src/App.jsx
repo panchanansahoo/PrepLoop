@@ -232,7 +232,7 @@ function AppContent() {
   }, [mobileSidebarOpen]);
 
   // Public pages that don't show sidebar
-  const PUBLIC_PATHS = new Set(['/', '/app', '/login', '/signup', '/pricing', '/blog', '/about', '/contact', '/verify-email', '/check-email', '/privacy', '/terms', '/library', '/payment', '/forgot-password', '/reset-password', '/copilot', '/job-updates']);
+  const PUBLIC_PATHS = new Set(['/', '/app', '/login', '/signup', '/pricing', '/blog', '/about', '/contact', '/verify-email', '/check-email', '/privacy', '/terms', '/refund', '/cookies', '/library', '/payment', '/forgot-password', '/reset-password', '/copilot', '/job-updates']);
   const isPublicPortfolioRoute = location.pathname.startsWith('/u/');
   const isCandidateFeedbackRoute = location.pathname.startsWith('/candidate-feedback');
   const isCodeEditorRoute = location.pathname.startsWith('/code-editor') || location.pathname.startsWith('/sql-editor') || location.pathname.startsWith('/dsa-editor');
@@ -295,7 +295,7 @@ function AppContent() {
 
         <div className={showSidebar && !isFullBleedRoute ? 'page-content' : ''} id="main-content">
 
-          <RouteErrorBoundary routeName="page">
+          <RouteErrorBoundary key={location.pathname} routeName="page">
             <Suspense fallback={<RouteLoadingSkeleton />}>
               <Routes>
                 <Route path="/" element={<Home />} />

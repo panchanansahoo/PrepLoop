@@ -9,12 +9,14 @@ export default function HRLogin() {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [form, setForm] = useState({ fullName: '', email: '', password: '', company: '', designation: '', experience: '' });
   const [error, setError] = useState('');
+  const [pendingMessage, setPendingMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPw, setShowPw] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setPendingMessage('');
     setLoading(true);
 
     try {
@@ -33,6 +35,13 @@ export default function HRLogin() {
       if (!res.ok) {
         setError(data.error || 'Something went wrong');
         setLoading(false);
+        return;
+      }
+
+      if (res.status === 202 || data.pendingApproval || !data.token) {
+        setPendingMessage(
+          data.message || 'Your HR account has been registered and is pending admin approval. You can sign in once approved.'
+        );
         return;
       }
 
@@ -95,7 +104,7 @@ export default function HRLogin() {
           {['login', 'register'].map(m => (
             <button
               key={m}
-              onClick={() => { setMode(m); setError(''); }}
+              onClick={() => { setMode(m); setError(''); setPendingMessage(''); }}
               style={{
                 flex: 1, padding: '8px 14px', borderRadius: 8,
                 border: 'none', cursor: 'pointer', fontWeight: 500, fontSize: 13,
@@ -117,6 +126,17 @@ export default function HRLogin() {
             color: '#f87171', fontSize: 13,
           }}>
             {error}
+          </div>
+        )}
+
+        {pendingMessage && (
+          <div style={{
+            padding: '12px 14px', borderRadius: 10, marginBottom: 16,
+            background: 'rgba(245, 158, 11, 0.12)',
+            border: '1px solid rgba(245, 158, 11, 0.28)',
+            color: '#fbbf24', fontSize: 13, lineHeight: 1.5,
+          }}>
+            {pendingMessage}
           </div>
         )}
 

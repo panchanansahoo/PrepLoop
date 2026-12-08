@@ -98,29 +98,32 @@ class HealthCheckSystem {
       };
     }, { critical: true, timeout: 1000 });
 
-    // Disk check
+    // Disk check (async statfs, non-blocking)
     this.registerCheck('disk', async () => {
       try {
-        const { execSync } = await import('child_process');
-        const output = execSync('df -h .', { encoding: 'utf8' });
-        const lines = output.trim().split('\n');
-        
-        if (lines.length < 2) {
-          return { healthy: true, message: 'Disk check skipped' };
+        const fsPromises = await import('fs/promises');
+        if (typeof fsPromises.statfs !== 'function') {
+          return { healthy: true, message: 'Disk check skipped (statfs unavailable)' };
         }
+        const stats = await fsPromises.statfs('.');
+        const totalBytes = Number(stats.blocks) * Number(stats.bsize);
+        const availBytes = Number(stats.bavail) * Number(stats.bsize);
+        if (!Number.isFinite(totalBytes) || totalBytes <= 0) {
+          return { healthy: true, message: 'Disk check skipped (invalid statfs totals)' };
+        }
+        const usedBytes = Math.max(0, totalBytes - availBytes);
+        const usagePercent = Math.round((usedBytes / totalBytes) * 100);
+        const formatGb = (bytes) => `${(bytes / (1024 ** 3)).toFixed(1)}G`;
 
-        const parts = lines[1].split(/\s+/);
-        const usagePercent = parseInt(parts[4]);
-        
         return {
           healthy: usagePercent < 90,
-          message: usagePercent > 90 
+          message: usagePercent > 90
             ? 'Disk usage critical'
             : 'Disk usage normal',
           details: {
-            used: parts[2],
-            available: parts[3],
-            utilization: parts[4],
+            used: formatGb(usedBytes),
+            available: formatGb(availBytes),
+            utilization: `${usagePercent}%`,
           },
         };
       } catch (_error) {
@@ -240,11 +243,12 @@ class HealthCheckSystem {
     }
 
     const startTime = Date.now();
-    
+    let timeoutId = null;
+
     try {
-      const timeoutPromise = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error('Health check timeout')), check.timeout)
-      );
+      const timeoutPromise = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('Health check timeout')), check.timeout);
+      });
 
       const result = await Promise.race([
         check.checkFn(),
@@ -269,6 +273,10 @@ class HealthCheckSystem {
       };
 
       return check.lastResult;
+    } finally {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
     }
   }
 
@@ -366,11 +374,9 @@ class HealthCheckSystem {
    * Comprehensive health report
    */
   async getHealthReport() {
-    const [liveness, readiness, checks] = await Promise.all([
-      this.liveness(),
-      this.readiness(),
-      this.runAllChecks(),
-    ]);
+    const liveness = this.liveness();
+    const readiness = await this.readiness();
+    const checks = readiness.checks || {};
 
     const criticalIssues = Object.entries(checks)
       .filter(([name, result]) => {

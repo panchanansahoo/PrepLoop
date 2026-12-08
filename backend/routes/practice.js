@@ -1,5 +1,4 @@
 import express from 'express';
-import { execFileSync } from 'child_process';
 import fs from 'fs';
 import vm from 'vm';
 import os from 'os';
@@ -14,8 +13,16 @@ import {
   getStatistics,
 } from '../data/allProblems.js';
 import { SQL_PROBLEMS, getSQLProblemById } from '@preploop/contracts/sql-problems';
+import { CodeRunRequestSchema, CodeSubmissionRequestSchema } from '@preploop/contracts/submission';
 import { getSchemaById } from '../data/sqlSchemas.js';
-import { executeCode, buildTestWrapper, parseTestResults } from '../utils/executeCode.js';
+import {
+  executeCode,
+  buildTestWrapper,
+  parseTestResults,
+  execFileAsync,
+  detectDangerousCode,
+  SANDBOX_ENV,
+} from '../utils/executeCode.js';
 import { applyCoinTransaction } from '../utils/coinTransactions.js';
 import { generateMissingTestCases } from '../services/aiService.js';
 import { createLogger } from '../utils/structuredLogger.js';
@@ -78,7 +85,7 @@ const awardFirstSolveCoins = async ({ userId, problemId, problemTitle }) => {
     .select('id')
     .eq('user_id', userId)
     .eq('type', 'earn')
-    .eq('description', description)
+    .eq('reference_key', referenceKey)
     .limit(1);
 
   if (existingReward?.length) {
@@ -99,23 +106,55 @@ const awardFirstSolveCoins = async ({ userId, problemId, problemTitle }) => {
 
   if (profileError) throw profileError;
 
-  const newBalance = (profile?.coins || 0) + PROBLEM_SOLVE_COIN_REWARD;
+  const currentCoins = profile?.coins || 0;
+  const newBalance = currentCoins + PROBLEM_SOLVE_COIN_REWARD;
 
-  const { error: updateError } = await supabaseAdmin
-    .from('profiles')
-    .update({ coins: newBalance })
-    .eq('id', userId);
-
-  if (updateError) throw updateError;
-
-  await supabaseAdmin.from('coin_transactions').insert({
+  // Record unique reference_key transaction first so concurrent callers hit unique violation cleanly
+  const { error: txInsertError } = await supabaseAdmin.from('coin_transactions').insert({
     user_id: userId,
     amount: PROBLEM_SOLVE_COIN_REWARD,
     type: 'earn',
     description,
+    reference_key: referenceKey,
   });
 
-  return { coinsAwarded: PROBLEM_SOLVE_COIN_REWARD, currentCoins: newBalance };
+  if (txInsertError) {
+    if (txInsertError.code === '23505') {
+      return { coinsAwarded: 0, currentCoins };
+    }
+    throw txInsertError;
+  }
+
+  // Optimistic CAS update on previous balance to prevent lost updates under fallback mode
+  const { data: casUpdated, error: updateError } = await supabaseAdmin
+    .from('profiles')
+    .update({ coins: newBalance })
+    .eq('id', userId)
+    .eq('coins', currentCoins)
+    .select('coins')
+    .maybeSingle();
+
+  if (updateError) throw updateError;
+  if (!casUpdated) {
+    // Re-read once and retry CAS if concurrent unrelated coin tx modified balance
+    const { data: freshProfile, error: refetchErr } = await supabaseAdmin
+      .from('profiles')
+      .select('coins')
+      .eq('id', userId)
+      .single();
+    if (refetchErr) throw refetchErr;
+    const retryBase = freshProfile?.coins || 0;
+    const retryTarget = retryBase + PROBLEM_SOLVE_COIN_REWARD;
+    const { error: retryErr } = await supabaseAdmin
+      .from('profiles')
+      .update({ coins: retryTarget })
+      .eq('id', userId)
+      .eq('coins', retryBase);
+    if (retryErr) throw retryErr;
+    return { coinsAwarded: PROBLEM_SOLVE_COIN_REWARD, currentCoins: retryTarget };
+  }
+
+  return { coinsAwarded: PROBLEM_SOLVE_COIN_REWARD, currentCoins: casUpdated.coins ?? newBalance };
 };
 
 const slugifyProblemTitle = (value = '') =>
@@ -406,11 +445,11 @@ const normalizeLintLanguage = (value = '') => {
   return aliases[raw] || raw;
 };
 
-const resolvePythonCommand = () => {
+const resolvePythonCommand = async () => {
   const candidates = ['python3', 'python', 'py'];
   for (const cmd of candidates) {
     try {
-      execFileSync(cmd, ['--version'], { stdio: 'pipe', timeout: 3000 });
+      await execFileAsync(cmd, ['--version'], { timeout: 3000, env: SANDBOX_ENV });
       return cmd;
     } catch {
       // try next command
@@ -419,10 +458,10 @@ const resolvePythonCommand = () => {
   return null;
 };
 
-const resolveCommand = (candidates = []) => {
+const resolveCommand = async (candidates = []) => {
   for (const cmd of candidates) {
     try {
-      execFileSync(cmd, ['--version'], { stdio: 'pipe', timeout: 3000 });
+      await execFileAsync(cmd, ['--version'], { timeout: 3000, env: SANDBOX_ENV });
       return cmd;
     } catch {
       // try next command
@@ -654,8 +693,8 @@ const buildRunTestPayload = ({ testResults, passed, total, executionTime }) => (
       : `${passed}/${total} test cases passed`,
 });
 
-router.post('/submit', authenticateToken, async (req, res) => {
-  const { problemId, code, language } = req.body;
+router.post('/submit', authenticateToken, codeExecutionLimiter, async (req, res) => {
+  const { problemId, code, language } = req.body || {};
 
   if (!problemId || code === undefined || code === null || !language) {
     return res.status(400).json({ error: 'Missing required fields' });
@@ -676,6 +715,16 @@ router.post('/submit', authenticateToken, async (req, res) => {
   if (code.length > MAX_SUBMIT_CODE_LENGTH) {
     return res.status(400).json({ error: `Code is too large. Limit is ${MAX_SUBMIT_CODE_LENGTH} characters.` });
   }
+
+  const parsedSubmit = CodeSubmissionRequestSchema.safeParse({
+    problemId,
+    code,
+    language: language.trim().toLowerCase(),
+  });
+  if (!parsedSubmit.success) {
+    return res.status(400).json({ error: parsedSubmit.error.issues[0]?.message || 'Invalid submission payload' });
+  }
+  const normalizedLanguage = parsedSubmit.data.language;
 
   try {
     const problem = await resolveProblemRecord(problemId);
@@ -710,19 +759,27 @@ router.post('/submit', authenticateToken, async (req, res) => {
       }
     }
 
+    if (!hasTestCases) {
+      return res.status(422).json({
+        success: false,
+        status: 'unverified',
+        error: 'No verification test cases are configured for this problem yet. Submission cannot be graded.',
+      });
+    }
+
     let testsPassed = 0;
     let testResults = [];
 
     // Try to detect function name from starter code
     const starterCode = problem.starter_code || {};
-    const starterForLang = starterCode[language] || starterCode.python || '';
-    const fnName = detectFunctionName(starterForLang, code, language);
+    const starterForLang = starterCode[normalizedLanguage] || starterCode.python || '';
+    const fnName = detectFunctionName(starterForLang, code, normalizedLanguage);
     const judgeProfile = getJudgeProfile(problem.title, fnName);
 
     // Build and execute test wrapper for Python and JavaScript
-    if ((language === 'python' || language === 'javascript') && hasTestCases) {
-      const wrappedCode = buildTestWrapper(code, language, testCases, fnName, starterForLang);
-      const result = await executeCode(wrappedCode, language);
+    if ((normalizedLanguage === 'python' || normalizedLanguage === 'javascript') && hasTestCases) {
+      const wrappedCode = buildTestWrapper(code, normalizedLanguage, testCases, fnName, starterForLang);
+      const result = await executeCode(wrappedCode, normalizedLanguage);
 
       if (result.success) {
         const parsed = parseTestResults(result.output);
@@ -743,7 +800,7 @@ router.post('/submit', authenticateToken, async (req, res) => {
           testsPassed = testResults.filter((r) => r.passed).length;
         } else {
           // Wrapper did not return structured marker, fallback to stdin-based evaluation.
-          const evaluated = await evaluateWithStdinCases(code, language, testCases, judgeProfile);
+          const evaluated = await evaluateWithStdinCases(code, normalizedLanguage, testCases, judgeProfile);
           testResults = evaluated.testResults;
           testsPassed = evaluated.testsPassed;
         }
@@ -760,22 +817,13 @@ router.post('/submit', authenticateToken, async (req, res) => {
           };
         });
       }
-    } else if (hasTestCases) {
-      const evaluated = await evaluateWithStdinCases(code, language, testCases, judgeProfile);
+    } else {
+      const evaluated = await evaluateWithStdinCases(code, normalizedLanguage, testCases, judgeProfile);
       testResults = evaluated.testResults;
       testsPassed = evaluated.testsPassed;
-    } else {
-      // No test cases configured: direct execution fallback.
-      const result = await executeCode(code, language);
-      if (result.success) {
-        testResults = [{ passed: true, actual: result.output }];
-        testsPassed = 1;
-      } else {
-        testResults = [{ passed: false, actual: result.error || 'Error' }];
-      }
     }
 
-    const totalTests = testCases.length || 1;
+    const totalTests = testCases.length;
     const status = testsPassed === totalTests ? 'accepted' : 'wrong_answer';
 
     const { data: submission, error: subError } = await supabaseAdmin
@@ -784,7 +832,7 @@ router.post('/submit', authenticateToken, async (req, res) => {
         user_id: req.user.id,
         problem_id: canonicalProblemId,
         code,
-        language,
+        language: normalizedLanguage,
         status,
         test_cases_passed: testsPassed,
         total_test_cases: totalTests,
@@ -794,7 +842,7 @@ router.post('/submit', authenticateToken, async (req, res) => {
 
     if (subError) throw subError;
 
-    // Upsert progress
+    // Upsert progress with concurrency-safe status transition so first-solve coins cannot double-fire
     const progressStatus = status === 'accepted' ? 'solved' : 'attempted';
     const { data: existingProgress } = await supabaseAdmin
       .from('user_progress')
@@ -807,44 +855,47 @@ router.post('/submit', authenticateToken, async (req, res) => {
     let coinsAwarded = 0;
     let coinBalance = null;
     let rewardDegraded = false;
-    if (existingProgress) {
-      const updateData = {
-        attempts: existingProgress.attempts + 1,
-        last_attempt: new Date().toISOString(),
-      };
-      if (progressStatus === 'solved' && existingProgress.status !== 'solved') {
-        updateData.status = 'solved';
-        updateData.solved_at = new Date().toISOString();
-      }
-      const { data, error: updateError } = await supabaseAdmin
-        .from('user_progress')
-        .update(updateData)
-        .eq('user_id', req.user.id)
-        .eq('problem_id', canonicalProblemId)
-        .select()
-        .single();
-      if (updateError) throw updateError;
-      progress = data;
+    let isFirstSolve = false;
 
-      const isFirstSolve = progressStatus === 'solved' && existingProgress.status !== 'solved';
-      if (isFirstSolve) {
-        try {
-          const rewardResult = await awardFirstSolveCoins({
-            userId: req.user.id,
-            problemId: canonicalProblemId,
-            problemTitle: problem.title,
-          });
-          coinsAwarded = rewardResult.coinsAwarded;
-          coinBalance = rewardResult.currentCoins;
-        } catch (rewardError) {
-          if (isProfilesAccessBlocked(rewardError)) {
-            rewardDegraded = true;
-          } else {
-            throw rewardError;
-          }
+    if (existingProgress) {
+      const nowIso = new Date().toISOString();
+      if (progressStatus === 'solved' && existingProgress.status !== 'solved') {
+        const { data: promoted, error: promoteErr } = await supabaseAdmin
+          .from('user_progress')
+          .update({
+            attempts: existingProgress.attempts + 1,
+            last_attempt: nowIso,
+            status: 'solved',
+            solved_at: nowIso,
+          })
+          .eq('user_id', req.user.id)
+          .eq('problem_id', canonicalProblemId)
+          .neq('status', 'solved')
+          .select()
+          .maybeSingle();
+        if (promoteErr) throw promoteErr;
+        if (promoted) {
+          progress = promoted;
+          isFirstSolve = true;
         }
       }
+
+      if (!progress) {
+        const { data, error: updateError } = await supabaseAdmin
+          .from('user_progress')
+          .update({
+            attempts: existingProgress.attempts + 1,
+            last_attempt: nowIso,
+          })
+          .eq('user_id', req.user.id)
+          .eq('problem_id', canonicalProblemId)
+          .select()
+          .single();
+        if (updateError) throw updateError;
+        progress = data;
+      }
     } else {
+      const nowIso = new Date().toISOString();
       const { data, error: insertError } = await supabaseAdmin
         .from('user_progress')
         .insert({
@@ -852,29 +903,64 @@ router.post('/submit', authenticateToken, async (req, res) => {
           problem_id: canonicalProblemId,
           status: progressStatus,
           attempts: 1,
-          last_attempt: new Date().toISOString(),
-          solved_at: progressStatus === 'solved' ? new Date().toISOString() : null,
+          last_attempt: nowIso,
+          solved_at: progressStatus === 'solved' ? nowIso : null,
         })
         .select()
         .single();
-      if (insertError) throw insertError;
-      progress = data;
 
-      if (progressStatus === 'solved') {
-        try {
-          const rewardResult = await awardFirstSolveCoins({
-            userId: req.user.id,
-            problemId: canonicalProblemId,
-            problemTitle: problem.title,
-          });
-          coinsAwarded = rewardResult.coinsAwarded;
-          coinBalance = rewardResult.currentCoins;
-        } catch (rewardError) {
-          if (isProfilesAccessBlocked(rewardError)) {
-            rewardDegraded = true;
+      if (insertError?.code === '23505') {
+        const { data: raceExisting } = await supabaseAdmin
+          .from('user_progress')
+          .select('*')
+          .eq('user_id', req.user.id)
+          .eq('problem_id', canonicalProblemId)
+          .maybeSingle();
+        if (progressStatus === 'solved' && raceExisting?.status !== 'solved') {
+          const { data: promoted, error: promoteErr } = await supabaseAdmin
+            .from('user_progress')
+            .update({
+              attempts: (raceExisting?.attempts || 1) + 1,
+              last_attempt: nowIso,
+              status: 'solved',
+              solved_at: nowIso,
+            })
+            .eq('user_id', req.user.id)
+            .eq('problem_id', canonicalProblemId)
+            .neq('status', 'solved')
+            .select()
+            .maybeSingle();
+          if (promoteErr) throw promoteErr;
+          if (promoted) {
+            progress = promoted;
+            isFirstSolve = true;
           } else {
-            throw rewardError;
+            progress = raceExisting;
           }
+        } else {
+          progress = raceExisting;
+        }
+      } else {
+        if (insertError) throw insertError;
+        progress = data;
+        isFirstSolve = progressStatus === 'solved';
+      }
+    }
+
+    if (isFirstSolve) {
+      try {
+        const rewardResult = await awardFirstSolveCoins({
+          userId: req.user.id,
+          problemId: canonicalProblemId,
+          problemTitle: problem.title,
+        });
+        coinsAwarded = rewardResult.coinsAwarded;
+        coinBalance = rewardResult.currentCoins;
+      } catch (rewardError) {
+        if (isProfilesAccessBlocked(rewardError)) {
+          rewardDegraded = true;
+        } else {
+          throw rewardError;
         }
       }
     }
@@ -946,8 +1032,8 @@ router.get('/submissions', authenticateToken, async (req, res) => {
   }
 });
 
-router.post('/run', authenticateToken, async (req, res) => {
-  const { code, language, problemId, testCases: customTestCases } = req.body;
+router.post('/run', authenticateToken, codeExecutionLimiter, async (req, res) => {
+  const { code, language, problemId, testCases: customTestCases } = req.body || {};
 
   if (!language || typeof language !== 'string') {
     return res.status(400).json({ success: false, error: 'Language is required' });
@@ -965,6 +1051,26 @@ router.post('/run', authenticateToken, async (req, res) => {
     return res.status(400).json({
       success: false,
       error: `Code is too large. Limit is ${MAX_SUBMIT_CODE_LENGTH} characters.`,
+    });
+  }
+
+  const parsedRun = CodeRunRequestSchema.safeParse({
+    code,
+    language: language.trim().toLowerCase(),
+    problemId,
+  });
+  if (!parsedRun.success) {
+    return res.status(400).json({
+      success: false,
+      error: parsedRun.error.issues[0]?.message || 'Invalid run payload',
+    });
+  }
+  const normalizedLanguage = parsedRun.data.language;
+
+  if (Array.isArray(customTestCases) && customTestCases.length > MAX_BATCH_INPUTS) {
+    return res.status(400).json({
+      success: false,
+      error: `Custom test cases limit is ${MAX_BATCH_INPUTS}`,
     });
   }
 
@@ -1003,14 +1109,14 @@ router.post('/run', authenticateToken, async (req, res) => {
 
       if (hasTestCases) {
         const starterCode = problem?.starter_code || {};
-        const starterForLang = starterCode[language] || starterCode.python || '';
+        const starterForLang = starterCode[normalizedLanguage] || starterCode.python || '';
         const problemTitle = problem?.title || problemId;
-        const fnName = detectFunctionName(starterForLang, code, language);
+        const fnName = detectFunctionName(starterForLang, code, normalizedLanguage);
         const judgeProfile = getJudgeProfile(problemTitle, fnName);
 
-        if (language === 'python' || language === 'javascript') {
-          const wrappedCode = buildTestWrapper(code, language, testCases, fnName, starterForLang);
-          const result = await executeCode(wrappedCode, language);
+        if (normalizedLanguage === 'python' || normalizedLanguage === 'javascript') {
+          const wrappedCode = buildTestWrapper(code, normalizedLanguage, testCases, fnName, starterForLang);
+          const result = await executeCode(wrappedCode, normalizedLanguage);
 
           if (result.success) {
             const parsed = parseTestResults(result.output);
@@ -1039,7 +1145,7 @@ router.post('/run', authenticateToken, async (req, res) => {
           }
 
           // Wrapper path failed or returned unstructured output: fallback to stdin evaluation.
-          const evaluated = await evaluateWithStdinCases(code, language, testCases, judgeProfile);
+          const evaluated = await evaluateWithStdinCases(code, normalizedLanguage, testCases, judgeProfile);
           return res.json(buildRunTestPayload({
             testResults: evaluated.testResults,
             passed: evaluated.testsPassed,
@@ -1049,7 +1155,7 @@ router.post('/run', authenticateToken, async (req, res) => {
         }
 
         // Non-wrapper languages: evaluate via stdin per test case.
-        const evaluated = await evaluateWithStdinCases(code, language, testCases, judgeProfile);
+        const evaluated = await evaluateWithStdinCases(code, normalizedLanguage, testCases, judgeProfile);
         return res.json(buildRunTestPayload({
           testResults: evaluated.testResults,
           passed: evaluated.testsPassed,
@@ -1060,7 +1166,7 @@ router.post('/run', authenticateToken, async (req, res) => {
     }
 
     // Fallback: just execute the code directly
-    const result = await executeCode(code, language);
+    const result = await executeCode(code, normalizedLanguage);
     res.json({
       ...result,
       status: result.success ? 'accepted' : 'error',
@@ -1152,8 +1258,8 @@ router.post('/execute', authenticateToken, codeExecutionLimiter, async (req, res
   }
 });
 
-router.post('/lint', optionalAuth, (req, res) => {
-  const { code, language } = req.body;
+router.post('/lint', authenticateToken, codeExecutionLimiter, async (req, res) => {
+  const { code, language } = req.body || {};
 
   if (!language || typeof language !== 'string') {
     return res.status(400).json({
@@ -1190,6 +1296,24 @@ router.post('/lint', optionalAuth, (req, res) => {
       return res.json({ success: true, errors: [], checkedWith: 'none' });
     }
 
+    const dangerousViolation = detectDangerousCode(code, normalizedLanguage);
+    if (dangerousViolation) {
+      return res.status(400).json({
+        success: false,
+        errors: [{ line: 1, col: 1, severity: 'error', message: dangerousViolation }],
+      });
+    }
+
+    if ((normalizedLanguage === 'c' || normalizedLanguage === 'cpp') && (
+      /(?:^|\n)\s*#\s*include\s*"/m.test(code) ||
+      /(?:^|\n)\s*#\s*include\s*<[^>]*[\\/.]{2}[^>]*>/m.test(code)
+    )) {
+      return res.status(400).json({
+        success: false,
+        errors: [{ line: 1, col: 1, severity: 'error', message: 'Local or relative #include paths are not permitted' }],
+      });
+    }
+
     if (normalizedLanguage === 'javascript') {
       try {
         new vm.Script(code);
@@ -1210,7 +1334,7 @@ router.post('/lint', optionalAuth, (req, res) => {
     }
 
     if (normalizedLanguage === 'python') {
-      const pythonCmd = resolvePythonCommand();
+      const pythonCmd = await resolvePythonCommand();
       if (!pythonCmd) {
         return res.json({
           success: true,
@@ -1226,14 +1350,14 @@ router.post('/lint', optionalAuth, (req, res) => {
         });
       }
 
-      const lintDir = fs.mkdtempSync(path.join(os.tmpdir(), 'preploop-lint-'));
+      const lintDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'preploop-lint-'));
       const lintFile = path.join(lintDir, 'lint.py');
       try {
-        fs.writeFileSync(lintFile, code, 'utf-8');
-        execFileSync(pythonCmd, ['-m', 'py_compile', lintFile], {
-          stdio: 'pipe',
+        await fs.promises.writeFile(lintFile, code, 'utf-8');
+        await execFileAsync(pythonCmd, ['-m', 'py_compile', lintFile], {
           timeout: 8000,
           cwd: lintDir,
+          env: SANDBOX_ENV,
         });
         return res.json({ success: true, errors: [], checkedWith: 'python-py-compile' });
       } catch (lintErr) {
@@ -1247,13 +1371,13 @@ router.post('/lint', optionalAuth, (req, res) => {
         });
       } finally {
         try {
-          fs.rmSync(lintDir, { recursive: true, force: true });
+          await fs.promises.rm(lintDir, { recursive: true, force: true });
         } catch {}
       }
     }
 
     if (normalizedLanguage === 'c') {
-      const cCmd = resolveCommand(['gcc', 'clang', 'C:\\Program Files\\LLVM\\bin\\clang.exe']);
+      const cCmd = await resolveCommand(['gcc', 'clang', 'C:\\Program Files\\LLVM\\bin\\clang.exe']);
       if (!cCmd) {
         return res.json({
           success: true,
@@ -1269,14 +1393,14 @@ router.post('/lint', optionalAuth, (req, res) => {
         });
       }
 
-      const lintDir = fs.mkdtempSync(path.join(os.tmpdir(), 'preploop-lint-'));
+      const lintDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'preploop-lint-'));
       const lintFile = path.join(lintDir, 'lint.c');
       try {
-        fs.writeFileSync(lintFile, code, 'utf-8');
-        execFileSync(cCmd, ['-fsyntax-only', lintFile], {
-          stdio: 'pipe',
+        await fs.promises.writeFile(lintFile, code, 'utf-8');
+        await execFileAsync(cCmd, ['-fsyntax-only', lintFile], {
           timeout: 8000,
           cwd: lintDir,
+          env: SANDBOX_ENV,
         });
         return res.json({ success: true, errors: [], checkedWith: 'c-compiler' });
       } catch (lintErr) {
@@ -1290,13 +1414,13 @@ router.post('/lint', optionalAuth, (req, res) => {
         });
       } finally {
         try {
-          fs.rmSync(lintDir, { recursive: true, force: true });
+          await fs.promises.rm(lintDir, { recursive: true, force: true });
         } catch {}
       }
     }
 
     if (normalizedLanguage === 'cpp') {
-      const cppCmd = resolveCommand([
+      const cppCmd = await resolveCommand([
         'g++',
         'clang++',
         'C:\\Program Files\\LLVM\\bin\\clang++.exe',
@@ -1316,14 +1440,14 @@ router.post('/lint', optionalAuth, (req, res) => {
         });
       }
 
-      const lintDir = fs.mkdtempSync(path.join(os.tmpdir(), 'preploop-lint-'));
+      const lintDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'preploop-lint-'));
       const lintFile = path.join(lintDir, 'lint.cpp');
       try {
-        fs.writeFileSync(lintFile, code, 'utf-8');
-        execFileSync(cppCmd, ['-fsyntax-only', lintFile], {
-          stdio: 'pipe',
+        await fs.promises.writeFile(lintFile, code, 'utf-8');
+        await execFileAsync(cppCmd, ['-fsyntax-only', lintFile], {
           timeout: 8000,
           cwd: lintDir,
+          env: SANDBOX_ENV,
         });
         return res.json({ success: true, errors: [], checkedWith: 'cpp-compiler' });
       } catch (lintErr) {
@@ -1337,13 +1461,13 @@ router.post('/lint', optionalAuth, (req, res) => {
         });
       } finally {
         try {
-          fs.rmSync(lintDir, { recursive: true, force: true });
+          await fs.promises.rm(lintDir, { recursive: true, force: true });
         } catch {}
       }
     }
 
     if (normalizedLanguage === 'java') {
-      const javacCmd = resolveCommand(['javac']);
+      const javacCmd = await resolveCommand(['javac']);
       if (!javacCmd) {
         return res.json({
           success: true,
@@ -1361,7 +1485,7 @@ router.post('/lint', optionalAuth, (req, res) => {
 
       const classMatch = code.match(/public\s+class\s+(\w+)/);
       const className = classMatch?.[1] || 'Main';
-      const lintDir = fs.mkdtempSync(path.join(os.tmpdir(), 'preploop-lint-'));
+      const lintDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'preploop-lint-'));
       const generatedClassName = `${className}_${Date.now()}`;
       const lintFile = path.join(lintDir, `${generatedClassName}.java`);
 
@@ -1371,8 +1495,12 @@ router.post('/lint', optionalAuth, (req, res) => {
         : code;
 
       try {
-        fs.writeFileSync(lintFile, adjustedCode, 'utf-8');
-        execFileSync(javacCmd, [lintFile], { stdio: 'pipe', timeout: 10000, cwd: lintDir });
+        await fs.promises.writeFile(lintFile, adjustedCode, 'utf-8');
+        await execFileAsync(javacCmd, [lintFile], {
+          timeout: 10000,
+          cwd: lintDir,
+          env: SANDBOX_ENV,
+        });
         return res.json({ success: true, errors: [], checkedWith: 'javac' });
       } catch (lintErr) {
         const stderr = lintErr?.stderr
@@ -1385,7 +1513,7 @@ router.post('/lint', optionalAuth, (req, res) => {
         });
       } finally {
         try {
-          fs.rmSync(lintDir, { recursive: true, force: true });
+          await fs.promises.rm(lintDir, { recursive: true, force: true });
         } catch {}
       }
     }

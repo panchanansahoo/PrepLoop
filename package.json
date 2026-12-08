@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "node scripts/devRunner.cjs",
-    "install:all": "npm install && npm install --prefix packages/contracts && npm run build --prefix packages/contracts && npm install --prefix backend && npm install --prefix frontend",
+    "install:all": "npm install && npm install --prefix packages/contracts && npm run build --prefix packages/contracts && npm install --prefix backend && npm install --prefix frontend && npm install --prefix mobile",
     "start": "npm run dev",
     "setup:env": "node scripts/bootstrapSetup.cjs",
     "setup": "node scripts/bootstrapSetup.cjs --verify",
@@ -26,6 +26,7 @@
     "lint:fix": "npm run lint:fix --prefix backend && npm run lint:fix --prefix frontend",
     "format": "npm run format --prefix backend && npm run format --prefix frontend",
     "scan:secrets": "node scripts/scan-secrets.mjs",
+    "security:compliance": "node scripts/security-compliance-check.cjs",
     "redis:guardrails": "node scripts/redis-azure-guardrails.mjs",
     "redis:guardrails:strict": "node scripts/redis-azure-guardrails.mjs --strict",
     "backup:db": "node backend/scripts/backup-db.js",
@@ -53,14 +54,11 @@
     "collaboration:test": "node backend/scripts/testCollaboration.js",
     "optimize:phase1": "node scripts/run-phase1-optimization.js",
     "optimize:db": "node backend/scripts/optimize-database.js",
-    "build:analyze": "cd frontend && npm run build && npx vite-bundle-visualizer dist/stats.html"
+    "build:analyze": "node -e \"const { execSync } = require('child_process'); execSync('npm run build --prefix frontend', { stdio: 'inherit', env: { ...process.env, ANALYZE: 'true' } });\""
   },
   "devDependencies": {
     "@types/react": "~19.2.10",
     "sharp": "^0.34.5",
     "typescript": "~5.9.2"
-  },
-  "dependencies": {
-    "expo": "^55.0.24"
   }
 }

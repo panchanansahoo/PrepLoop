@@ -830,7 +830,7 @@ router.get('/live', async (req, res) => {
       const lastUpdateTime = new Date(lastUpdate).getTime();
       const cacheTime = Date.now() - (10 * 60 * 1000); // Cache is 10 min old max
       
-      if (lastUpdateTime > cacheTime) {
+      if (!Number.isNaN(lastUpdateTime) && lastUpdateTime > cacheTime) {
         return res.json({
           jobs: [],
           hasUpdates: false,
@@ -1283,25 +1283,46 @@ router.post('/', authenticateToken, requireAdmin, async (req, res) => {
 });
 
 // ─── PUT /api/jobs/:id — Admin update job ────────────────────────
+const ALLOWED_ADMIN_JOB_UPDATE_FIELDS = [
+  'title', 'company', 'category', 'type', 'location',
+  'salary_range', 'description', 'requirements',
+  'apply_link', 'deadline', 'tags', 'is_active',
+];
+
 router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = { ...req.body };
-    // Map frontend field name to DB column
-    if (updates.job_type) {
-      updates.type = updates.job_type;
-      delete updates.job_type;
+    if (!/^\d+$/.test(String(id))) {
+      return res.status(400).json({ error: 'Invalid job listing ID' });
+    }
+    const jobId = parseInt(id, 10);
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const updates = {};
+    for (const field of ALLOWED_ADMIN_JOB_UPDATE_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(body, field)) {
+        updates[field] = body[field];
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'job_type') && !Object.prototype.hasOwnProperty.call(updates, 'type')) {
+      updates.type = body.job_type;
+    }
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ error: 'No valid updatable fields provided' });
     }
     updates.updated_at = new Date().toISOString();
 
     const { data, error } = await supabaseAdmin
       .from('job_listings')
       .update(updates)
-      .eq('id', parseInt(id))
+      .eq('id', jobId)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) throw error;
+    if (!data) {
+      return res.status(404).json({ error: 'Job listing not found' });
+    }
     res.json(data);
   } catch (error) {
     logger.error('Update job error', { error: error.message });
@@ -1313,13 +1334,22 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
 router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
+    if (!/^\d+$/.test(String(id))) {
+      return res.status(400).json({ error: 'Invalid job listing ID' });
+    }
+    const jobId = parseInt(id, 10);
 
-    const { error } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from('job_listings')
       .delete()
-      .eq('id', parseInt(id));
+      .eq('id', jobId)
+      .select('id')
+      .maybeSingle();
 
     if (error) throw error;
+    if (!data) {
+      return res.status(404).json({ error: 'Job listing not found' });
+    }
     res.json({ message: 'Job listing deleted successfully' });
   } catch (error) {
     logger.error('Delete job error', { error: error.message });
@@ -1331,24 +1361,34 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
 router.patch('/:id/toggle', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
+    if (!/^\d+$/.test(String(id))) {
+      return res.status(400).json({ error: 'Invalid job listing ID' });
+    }
+    const jobId = parseInt(id, 10);
 
     // Get current status
     const { data: current, error: fetchErr } = await supabaseAdmin
       .from('job_listings')
       .select('is_active')
-      .eq('id', parseInt(id))
-      .single();
+      .eq('id', jobId)
+      .maybeSingle();
 
     if (fetchErr) throw fetchErr;
+    if (!current) {
+      return res.status(404).json({ error: 'Job listing not found' });
+    }
 
     const { data, error } = await supabaseAdmin
       .from('job_listings')
       .update({ is_active: !current.is_active, updated_at: new Date().toISOString() })
-      .eq('id', parseInt(id))
+      .eq('id', jobId)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) throw error;
+    if (!data) {
+      return res.status(404).json({ error: 'Job listing not found' });
+    }
     res.json(data);
   } catch (error) {
     logger.error('Toggle job error', { error: error.message });

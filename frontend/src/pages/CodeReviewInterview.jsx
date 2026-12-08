@@ -1,4 +1,4 @@
-import React, { useState, _useMemo, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
 import { ArrowLeft, GitPullRequest, MessageSquare, Send, CheckCircle, AlertTriangle, ChevronRight, RotateCcw, Award, TrendingUp, Clock, Target, Star, ThumbsUp, ThumbsDown, Code2, Zap, Eye, Shield, Scale } from 'lucide-react';

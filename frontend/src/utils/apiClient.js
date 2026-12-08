@@ -77,6 +77,14 @@ apiClient.interceptors.request.use(
       }
     }
     
+    if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+      if (typeof config.headers?.delete === 'function') {
+        config.headers.delete('Content-Type');
+      } else if (config.headers) {
+        delete config.headers['Content-Type'];
+      }
+    }
+
     // Add request ID for tracing
     config.headers['X-Request-ID'] = generateRequestId();
     
@@ -112,21 +120,18 @@ apiClient.interceptors.response.use(
     // Handle network errors with retry
     // Auth requests opt out with skipRetry so a wrong password / offline backend
     // reports immediately instead of retrying with backoff.
-    if (!error.response && !originalRequest._retry && !originalRequest.skipRetry) {
-      originalRequest._retry = true;
-      originalRequest._retryCount = (originalRequest._retryCount || 0) + 1;
-
-      if (originalRequest._retryCount <= 3) {
-        await sleep(1000 * originalRequest._retryCount);
-        return apiClient(originalRequest);
-      }
+    const networkRetryCount = originalRequest._networkRetryCount || 0;
+    if (!error.response && networkRetryCount < 3 && !originalRequest.skipRetry) {
+      originalRequest._networkRetryCount = networkRetryCount + 1;
+      await sleep(1000 * originalRequest._networkRetryCount);
+      return apiClient(originalRequest);
     }
 
     // Handle 401 Unauthorized - Token refresh
     // Public endpoints (e.g. password reset with a recovery token) opt out with
     // skipAuthRefresh so an invalid token is shown to the user instead of
     // silently bouncing them to /login.
-    if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.skipAuthRefresh) {
+    if (error.response?.status === 401 && !originalRequest._authRetry && !originalRequest._retry && !originalRequest.skipAuthRefresh) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
@@ -138,6 +143,7 @@ apiClient.interceptors.response.use(
           .catch(err => Promise.reject(err));
       }
 
+      originalRequest._authRetry = true;
       originalRequest._retry = true;
       isRefreshing = true;
 
@@ -153,11 +159,16 @@ apiClient.interceptors.response.use(
           refreshToken ? { refreshToken } : {},
           {
             withCredentials: true,
+            _retry: true,
+            skipAuthRefresh: true,
             headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
           }
         );
 
-        const { token } = response.data;
+        const token = response?.data?.token;
+        if (!token) {
+          throw new Error('Refresh failed: missing token');
+        }
         localStorage.setItem('token', token);
         
         apiClient.defaults.headers.common.Authorization = `Bearer ${token}`;
@@ -169,6 +180,11 @@ apiClient.interceptors.response.use(
         processQueue(refreshError, null);
         localStorage.removeItem('token');
         localStorage.removeItem('refreshToken');
+        localStorage.removeItem('user');
+        delete apiClient.defaults.headers.common.Authorization;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('auth:session-expired'));
+        }
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;
@@ -199,16 +215,16 @@ apiClient.interceptors.response.use(
     }
 
     // Handle 429 Too Many Requests - Retry with backoff
-    if (error.response?.status === 429 && !originalRequest._retry && !originalRequest.skipRetry) {
-      originalRequest._retry = true;
+    if (error.response?.status === 429 && !originalRequest._rateLimitRetry && !originalRequest.skipRetry) {
+      originalRequest._rateLimitRetry = true;
       const retryAfter = error.response.headers['retry-after'] || 5;
       await sleep(retryAfter * 1000);
       return apiClient(originalRequest);
     }
 
     // Handle 503 Service Unavailable - Retry
-    if (error.response?.status === 503 && !originalRequest._retry && !originalRequest.skipRetry) {
-      originalRequest._retry = true;
+    if (error.response?.status === 503 && !originalRequest._serviceRetry && !originalRequest.skipRetry) {
+      originalRequest._serviceRetry = true;
       await sleep(2000);
       return apiClient(originalRequest);
     }

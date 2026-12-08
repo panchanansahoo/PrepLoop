@@ -373,12 +373,12 @@ function ExtraProblemsSection({
     isLight,
     search,
     selectedDifficulties,
-    _onSolveProblem,
+    onSolveProblem,
     _gc,
 }) {
     const extraKey = `${category.id}__extra`;
     const isExtraExpanded = !!expandedSubPatterns[extraKey];
-    const extraAttemptedCount = extraProblems.filter((p) => solvedSet.has(p.id)).length;
+    const extraAttemptedCount = extraProblems.filter((p) => solvedSet.has(String(p.id))).length;
 
     const filteredExtra = extraProblems.filter((p) => {
         if (
@@ -489,7 +489,7 @@ function ExtraProblemsSection({
                     }}
                 >
                     {filteredExtra.map((problem, probIdx) => {
-                        const isSolved = solvedSet.has(problem.id);
+                        const isSolved = solvedSet.has(String(problem.id));
                         const dc =
                             problem.difficulty === 'Easy'
                                 ? '#6ee7b7'
@@ -506,11 +506,13 @@ function ExtraProblemsSection({
                         return (
                             <div
                                 key={problem.id}
+                                onClick={() => onSolveProblem?.(problem.id)}
                                 style={{
                                     display: 'flex',
                                     alignItems: 'center',
                                     gap: 10,
                                     padding: '8px 20px 8px 72px',
+                                    cursor: 'pointer',
                                     borderBottom:
                                         probIdx < filteredExtra.length - 1
                                             ? isLight

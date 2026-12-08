@@ -73,7 +73,10 @@ router.post('/push-token', authenticateToken, asyncHandler(async (req, res) => {
 router.post('/activity', authenticateToken, asyncHandler(async (req, res) => {
   try {
     const userId = req.user.id;
-    const { activityType = 'practice' } = req.body;
+    const rawActivityType = (req.body || {}).activityType;
+    const activityType = typeof rawActivityType === 'string' && rawActivityType.trim()
+      ? rawActivityType.trim().slice(0, 50)
+      : 'practice';
     const result = await GamificationService.recordActivity(userId, activityType);
     return res.json({ success: true, ...result });
   } catch (err) {

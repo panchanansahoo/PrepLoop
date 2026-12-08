@@ -28,7 +28,7 @@ const computeCurrentStreak = (dateKeys = []) => {
 
   const todayKey = buildDateKey(new Date());
   const yesterdayDate = new Date();
-  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
   const yesterdayKey = buildDateKey(yesterdayDate);
 
   const mostRecent = uniqueSortedDates[0];
@@ -37,13 +37,13 @@ const computeCurrentStreak = (dateKeys = []) => {
   }
 
   let streak = 0;
-  const expectedDate = new Date(mostRecent);
+  const expectedDate = new Date(`${mostRecent}T00:00:00.000Z`);
 
   for (const dateKey of uniqueSortedDates) {
     const expectedKey = buildDateKey(expectedDate);
     if (dateKey === expectedKey) {
       streak += 1;
-      expectedDate.setDate(expectedDate.getDate() - 1);
+      expectedDate.setUTCDate(expectedDate.getUTCDate() - 1);
     } else {
       break;
     }
@@ -105,35 +105,16 @@ router.get('/problem-leaderboard', optionalAuth, async (req, res) => {
 
     const candidatesToEvaluate = Math.max(80, safeLimit * 8);
 
-    const { data: profiles, error: profilesError } = await supabaseAdmin
-      .from('profiles')
-      .select('id, full_name, avatar_url, coins, created_at')
-      .order('created_at', { ascending: false })
-      .limit(candidatesToEvaluate);
-
-    if (profilesError && (isProfilesAccessBlocked(profilesError) || isMissingRelationError(profilesError) || profilesError.code === '42703')) {
-      console.warn('Leaderboard profiles degraded:', profilesError);
-      return res.json({ leaderboard: [], currentUserRank: null, degraded: true });
-    }
-
-    if (profilesError) throw profilesError;
-
-    const profileRows = Array.isArray(profiles) ? profiles : [];
-    const userIds = profileRows.map((row) => row.id).filter(Boolean);
-
-    if (!userIds.length) {
-      return res.json({ leaderboard: [], currentUserRank: null });
-    }
-
     const { data: progressRows, error: progressError } = await supabaseAdmin
       .from('user_progress')
       .select('user_id, solved_at, last_attempt')
-      .in('user_id', userIds)
-      .eq('status', 'solved');
+      .eq('status', 'solved')
+      .order('solved_at', { ascending: false })
+      .limit(10000);
 
     if (progressError && (isMissingRelationError(progressError) || progressError.code === '42703')) {
       console.warn('Leaderboard user_progress degraded:', progressError);
-      // We can continue with empty progressRows
+      return res.json({ leaderboard: [], currentUserRank: null, degraded: true });
     } else if (progressError) {
       throw progressError;
     }
@@ -155,14 +136,43 @@ router.get('/problem-leaderboard', optionalAuth, async (req, res) => {
       solvedDatesByUser.set(userId, existing);
     });
 
-    const leaderboard = profileRows
-      .map((profile) => {
-        const solved = solvedByUser.get(profile.id) || 0;
-        const streak = computeCurrentStreak(solvedDatesByUser.get(profile.id) || []);
+    // Rank top solvers first so veteran users aren't excluded by profiles.created_at ordering
+    const topUserIds = Array.from(solvedByUser.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, candidatesToEvaluate)
+      .map(([userId]) => userId);
+
+    if (req.user?.id && solvedByUser.has(req.user.id) && !topUserIds.includes(req.user.id)) {
+      topUserIds.push(req.user.id);
+    }
+
+    if (!topUserIds.length) {
+      return res.json({ leaderboard: [], currentUserRank: null });
+    }
+
+    const { data: profiles, error: profilesError } = await supabaseAdmin
+      .from('profiles')
+      .select('id, full_name, avatar_url, coins')
+      .in('id', topUserIds);
+
+    if (profilesError && (isProfilesAccessBlocked(profilesError) || isMissingRelationError(profilesError) || profilesError.code === '42703')) {
+      console.warn('Leaderboard profiles degraded:', profilesError);
+      return res.json({ leaderboard: [], currentUserRank: null, degraded: true });
+    }
+
+    if (profilesError) throw profilesError;
+
+    const profileMap = new Map((profiles || []).map((profile) => [profile.id, profile]));
+
+    const leaderboard = topUserIds
+      .map((userId) => {
+        const profile = profileMap.get(userId) || { id: userId };
+        const solved = solvedByUser.get(userId) || 0;
+        const streak = computeCurrentStreak(solvedDatesByUser.get(userId) || []);
         const coins = Number(profile.coins || 0);
 
         return {
-          userId: profile.id,
+          userId,
           name: toDisplayName(profile),
           avatarUrl: profile.avatar_url || null,
           solved,

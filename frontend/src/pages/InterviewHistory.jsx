@@ -686,20 +686,23 @@ function InterviewHistoryContent({ user }) {
                                 {selectedSession.stage || 'Interview'} · {selectedSession.difficulty || 'medium'} · {new Date(selectedSession.completed_at || selectedSession.started_at || Date.now()).toLocaleString()}
                             </p>
                         </div>
-                        {selectedSession.overall_score !== null && selectedSession.overall_score !== undefined && (
+                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
                             <div style={{
-                                textAlign: 'right',
-                                flexShrink: 0
+                                fontSize: 32, fontWeight: 700,
+                                color: (selectedSession.overall_score === null || selectedSession.overall_score === undefined)
+                                    ? 'var(--text-muted)'
+                                    : selectedSession.overall_score >= 80 ? '#22c55e' : selectedSession.overall_score >= 60 ? '#f59e0b' : '#ef4444'
                             }}>
-                                <div style={{
-                                    fontSize: 32, fontWeight: 700,
-                                    color: selectedSession.overall_score >= 80 ? '#22c55e' : selectedSession.overall_score >= 60 ? '#f59e0b' : '#ef4444'
-                                }}>
-                                    {selectedSession.overall_score}%
-                                </div>
-                                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Overall Score</div>
+                                {selectedSession.overall_score !== null && selectedSession.overall_score !== undefined
+                                    ? `${selectedSession.overall_score}%`
+                                    : 'Not scored'}
                             </div>
-                        )}
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                {selectedSession.overall_score !== null && selectedSession.overall_score !== undefined
+                                    ? 'Confirmed Score'
+                                    : 'No Confirmed Score'}
+                            </div>
+                        </div>
                     </div>
 
                     {/* Performance Score Breakdown (if available) */}
@@ -829,7 +832,13 @@ function InterviewHistoryContent({ user }) {
                             <MessageSquare size={15} style={{ color: '#8b5cf6' }} /> Conversation Replay & Practice
                         </h3>
                         {(() => {
-                            const replay = (selectedSession.conversation || []).filter(c => c && c.role !== 'feedback');
+                            const rawConv = selectedSession.conversation || [];
+                            const feedbackByTurnId = new Map(
+                                rawConv
+                                    .filter(m => m && m.role === 'feedback' && m.turnId != null)
+                                    .map(m => [m.turnId, m])
+                            );
+                            const replay = rawConv.filter(c => c && c.role !== 'feedback');
                             if (replay.length === 0) {
                                 return (
                                     <div style={{ textAlign: 'center', padding: '30px 10px', color: 'var(--text-muted)', fontSize: 13 }}>
@@ -840,6 +849,18 @@ function InterviewHistoryContent({ user }) {
                             return replay.map((msg, i) => {
                                 const isAiMessage = msg.role === 'interviewer' || msg.role === 'clarification';
                                 const isCandidateMessage = msg.role === 'candidate' || msg.role === 'clarification-question';
+                                const turnFeedback = isCandidateMessage && msg.turnId != null
+                                    ? feedbackByTurnId.get(msg.turnId)
+                                    : null;
+                                const turnScoreLabel = turnFeedback
+                                    ? (turnFeedback.isSkipped || turnFeedback.status === 'skipped' || msg.isSkipped
+                                        ? 'Skipped'
+                                        : turnFeedback.isEstimated || turnFeedback.status === 'estimated'
+                                            ? `Estimated${typeof turnFeedback.score === 'number' ? `: ${turnFeedback.score}%` : ''}`
+                                            : turnFeedback.isUnscored || turnFeedback.status === 'not_scored' || turnFeedback.score == null
+                                                ? 'Not scored'
+                                                : `Score: ${turnFeedback.score}%`)
+                                    : (msg.isSkipped ? 'Skipped' : null);
 
                                 // Find previous candidate answer corresponding to this question
                                 const subsequentAnswer = isAiMessage && replay[i + 1]?.role === 'candidate'
@@ -886,6 +907,18 @@ function InterviewHistoryContent({ user }) {
                                                 }}>
                                                     {isAiMessage ? 'Interviewer' : 'You'}
                                                 </span>
+                                                {turnScoreLabel && (
+                                                    <span style={{
+                                                        fontSize: 11,
+                                                        fontWeight: 600,
+                                                        padding: '2px 7px',
+                                                        borderRadius: 6,
+                                                        background: 'rgba(148, 163, 184, 0.16)',
+                                                        color: '#cbd5e1',
+                                                    }}>
+                                                        {turnScoreLabel}
+                                                    </span>
+                                                )}
 
                                                 {/* Practice Button for Interviewer Questions (hidden on print) */}
                                                 {isAiMessage && (

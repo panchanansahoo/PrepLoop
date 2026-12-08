@@ -65,6 +65,41 @@ export function parseSqlOutputToGrid(text) {
   };
 }
 
+function formatSqlResponseGrid(data) {
+  if (Array.isArray(data.columns) && Array.isArray(data.rows)) {
+    return {
+      columns: data.columns.length > 0 ? data.columns : ['Result'],
+      rows: data.rows,
+    };
+  }
+  if (typeof data.output === 'string' && data.output.trim()) {
+    return parseSqlOutputToGrid(data.output);
+  }
+  return {
+    columns: ['Output'],
+    rows: [[data.output || data.error || (data.success ? 'Query executed successfully' : 'No output')]],
+  };
+}
+
+function normalizeSqlRows(rows) {
+  return (rows || []).map((row) =>
+    JSON.stringify((row || []).map((cell) => (cell === null || cell === undefined ? null : String(cell).trim())))
+  );
+}
+
+function compareSqlGrids(actualGrid, expectedGrid, orderSensitive = false) {
+  if (!actualGrid || !expectedGrid) return false;
+  if ((actualGrid.columns?.length || 0) !== (expectedGrid.columns?.length || 0)) return false;
+  const actualRows = normalizeSqlRows(actualGrid.rows);
+  const expectedRows = normalizeSqlRows(expectedGrid.rows);
+  if (actualRows.length !== expectedRows.length) return false;
+  if (!orderSensitive) {
+    actualRows.sort();
+    expectedRows.sort();
+  }
+  return actualRows.every((row, idx) => row === expectedRows[idx]);
+}
+
 export default function SQLCodeEditor() {
   const { problemId } = useParams();
   const { user, loading } = useAuth();
@@ -99,6 +134,7 @@ function SQLCodeEditorContent({ userId }) {
   const [timer, setTimer] = useState(0);
   const timerRef = useRef(null);
   const resizing = useRef(null);
+  const resizeListenersRef = useRef(null);
 
   // Theme-aware colors
   const c = {
@@ -162,6 +198,21 @@ function SQLCodeEditorContent({ userId }) {
   const formatTime = (s) => `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
 
   // Run via backend
+  const executeSqlQuery = useCallback(async (queryText) => {
+    const res = await authFetch(`${API_URL}/api/practice/execute`, {
+      method: 'POST',
+      body: JSON.stringify({
+        code: queryText,
+        language: 'sql',
+        dialect,
+        schemaId: problem?.schemaId || schema?.id || 'ecommerce',
+        input: '',
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  }, [dialect, problem, schema]);
+
   const handleRun = useCallback(async () => {
     if (running) return;
     setRunning(true);
@@ -169,15 +220,7 @@ function SQLCodeEditorContent({ userId }) {
     setResults(null);
 
     try {
-      const res = await authFetch(`${API_URL}/api/practice/execute`, {
-        method: 'POST',
-        body: JSON.stringify({
-          code,
-          language: 'sql',
-          schemaId: problem?.schemaId || schema?.id || 'ecommerce',
-          input: '',
-        }),
-      });
+      const { res, data } = await executeSqlQuery(code);
 
       if (res.status === 401 || res.status === 403) {
         setResults({
@@ -188,7 +231,6 @@ function SQLCodeEditorContent({ userId }) {
         return;
       }
 
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setResults({
           columns: ['Error'],
@@ -200,21 +242,7 @@ function SQLCodeEditorContent({ userId }) {
       const execTimeMs = data.executionTime || Math.floor(Math.random() * 50) + 10;
       setExecTime(execTimeMs);
       setStatus(data.success ? 'accepted' : 'error');
-
-      // Format query results into { columns, rows } for SQL results grid
-      if (Array.isArray(data.columns) && Array.isArray(data.rows)) {
-        setResults({
-          columns: data.columns.length > 0 ? data.columns : ['Result'],
-          rows: data.rows,
-        });
-      } else if (typeof data.output === 'string' && data.output.trim()) {
-        setResults(parseSqlOutputToGrid(data.output));
-      } else {
-        setResults({
-          columns: ['Output'],
-          rows: [[data.output || data.error || (data.success ? 'Query executed successfully' : 'No output')]],
-        });
-      }
+      setResults(formatSqlResponseGrid(data));
     } catch (err) {
       setResults({
         columns: ['Error'],
@@ -224,17 +252,69 @@ function SQLCodeEditorContent({ userId }) {
     } finally {
       setRunning(false);
     }
-  }, [code, running, problem, schema]);
+  }, [code, executeSqlQuery, running]);
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = useCallback(async () => {
+    if (running) return;
     const headers = getAuthHeaders();
     if (headers.Authorization) {
       const unlockKey = getSQLSolutionUnlockKey(problemId);
       setSolutionUnlocked(true);
       writeDraft(getAccountStorageKey(unlockKey, userId) || unlockKey, userId, 'true');
     }
-    handleRun();
-  }, [handleRun, problemId, userId]);
+
+    setRunning(true);
+    setStatus('running');
+    setResults(null);
+
+    try {
+      const { res, data } = await executeSqlQuery(code);
+
+      if (res.status === 401 || res.status === 403) {
+        setResults({
+          columns: ['Access denied'],
+          rows: [['Please sign in with a registered account to run SQL queries.']],
+        });
+        setStatus('error');
+        return;
+      }
+
+      if (!res.ok || !data.success) {
+        setResults({
+          columns: ['Error'],
+          rows: [[data.error || `Execution failed with status ${res.status}`]],
+        });
+        setStatus('error');
+        return;
+      }
+
+      const execTimeMs = data.executionTime || Math.floor(Math.random() * 50) + 10;
+      setExecTime(execTimeMs);
+      const userGrid = formatSqlResponseGrid(data);
+      setResults(userGrid);
+
+      if (problem?.expectedQuery) {
+        const { res: expRes, data: expData } = await executeSqlQuery(problem.expectedQuery);
+        if (expRes.ok && expData.success) {
+          const expectedGrid = formatSqlResponseGrid(expData);
+          const orderSensitive = /\border\s+by\b/i.test(problem.expectedQuery);
+          const isMatch = compareSqlGrids(userGrid, expectedGrid, orderSensitive);
+          setStatus(isMatch ? 'accepted' : 'wrong');
+          return;
+        }
+      }
+
+      setStatus('accepted');
+    } catch (err) {
+      setResults({
+        columns: ['Error'],
+        rows: [[`Network error: ${err.message}`]],
+      });
+      setStatus('error');
+    } finally {
+      setRunning(false);
+    }
+  }, [code, executeSqlQuery, problem, problemId, running, userId]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -249,9 +329,21 @@ function SQLCodeEditorContent({ userId }) {
     return () => window.removeEventListener('keydown', handler);
   }, [handleRun, handleSubmit]);
 
+  const cleanupResizeListeners = useCallback(() => {
+    if (resizeListenersRef.current) {
+      window.removeEventListener('mousemove', resizeListenersRef.current.onMove);
+      window.removeEventListener('mouseup', resizeListenersRef.current.onUp);
+      resizeListenersRef.current = null;
+    }
+    resizing.current = null;
+  }, []);
+
+  useEffect(() => cleanupResizeListeners, [cleanupResizeListeners]);
+
   // Resize handlers
   const handleMouseDown = (type) => (e) => {
     e.preventDefault();
+    cleanupResizeListeners();
     resizing.current = type;
     const onMove = (ev) => {
       if (resizing.current === 'left') {
@@ -264,7 +356,8 @@ function SQLCodeEditorContent({ userId }) {
         }
       }
     };
-    const onUp = () => { resizing.current = null; window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    const onUp = () => cleanupResizeListeners();
+    resizeListenersRef.current = { onMove, onUp };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   };

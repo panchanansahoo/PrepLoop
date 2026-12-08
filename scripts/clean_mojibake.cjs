@@ -9,11 +9,23 @@ const patterns = [
   /ÃƒÆ’[^\n]*/g,
 ];
 
+const EXCLUDED_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  'coverage',
+  '.expo',
+  '.vite',
+  '.deployment-backups',
+]);
+
 function walk(dir) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   for (const e of entries) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) {
+      if (EXCLUDED_DIRS.has(e.name)) continue;
       walk(p);
     } else if (/\.(js|jsx|ts|tsx|css|md)$/.test(e.name)) {
       try {

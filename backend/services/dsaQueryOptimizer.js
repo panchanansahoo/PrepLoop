@@ -154,15 +154,25 @@ export async function getProblemById(problemId, userId = null) {
     if (error) throw error;
     if (!problem) return null;
 
+    const isVisibleCase = (tc) => !tc?.hidden && !tc?.is_hidden && !tc?.isHidden;
+    const sanitizedTestCases = Array.isArray(problem.test_cases)
+      ? problem.test_cases.filter(isVisibleCase).slice(0, 5)
+      : problem.test_cases;
+    const sanitizedExtendedCases = Array.isArray(problem.extended_test_cases)
+      ? problem.extended_test_cases.filter(isVisibleCase).slice(0, 5)
+      : (problem.extended_test_cases || []);
+
     // Transform pattern data
     const transformed = {
       ...problem,
+      test_cases: sanitizedTestCases,
+      extended_test_cases: sanitizedExtendedCases,
       pattern_name: problem.patterns?.name,
       pattern_category: problem.patterns?.category,
       patterns: undefined,
       exploration: {
         exploreQuestions: problem.explore_questions || [],
-        extendedTestCases: problem.extended_test_cases || [],
+        extendedTestCases: sanitizedExtendedCases,
         metadata: problem.exploration_metadata || {},
       },
     };
@@ -307,12 +317,15 @@ export async function updateUserProgress(userId, problemId, status, code = null)
     const now = new Date().toISOString();
     const { data: existing, error: fetchError } = await supabaseAdmin
       .from('user_progress')
-      .select('attempts')
+      .select('status, attempts')
       .eq('user_id', userId)
       .eq('problem_id', problemId)
       .maybeSingle();
 
     if (fetchError) throw fetchError;
+
+    // Preserve solved status so later failed attempts do not downgrade solved -> attempted
+    const nextStatus = existing?.status === 'solved' ? 'solved' : status;
 
     // Upsert with conflict resolution
     const { data, error } = await supabaseAdmin
@@ -320,7 +333,7 @@ export async function updateUserProgress(userId, problemId, status, code = null)
       .upsert({
         user_id: userId,
         problem_id: problemId,
-        status,
+        status: nextStatus,
         last_attempt: now,
         last_code: code,
         attempts: (existing?.attempts || 0) + 1,
@@ -333,7 +346,7 @@ export async function updateUserProgress(userId, problemId, status, code = null)
 
     if (error) throw error;
 
-    logger.info('User progress updated', { userId, problemId, status });
+    logger.info('User progress updated', { userId, problemId, status: nextStatus });
     return data;
   } catch (error) {
     logger.error('Failed to update user progress', { userId, problemId, error: error.message });
@@ -422,7 +435,7 @@ setInterval(() => {
   if (cleaned > 0) {
     logger.info('DSA cache cleanup completed', { cleaned });
   }
-}, 10 * 60 * 1000);
+}, 10 * 60 * 1000).unref();
 
 export default {
   getPatternsWithCounts,

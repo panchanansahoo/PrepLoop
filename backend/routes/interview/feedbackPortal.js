@@ -186,15 +186,15 @@ export function generateAvailableSlotWindows(startDate = new Date(), daysAhead =
 
   for (let d = 1; d <= daysAhead; d++) {
     const day = new Date(start.getTime() + d * 24 * 60 * 60 * 1000);
-    // Skip weekends (0 = Sunday, 6 = Saturday)
-    if (day.getDay() === 0 || day.getDay() === 6) continue;
+    // Skip weekends using UTC consistently (0 = Sunday, 6 = Saturday)
+    if (day.getUTCDay() === 0 || day.getUTCDay() === 6) continue;
 
     const dateIso = day.toISOString().split('T')[0];
     const times = ['09:30', '11:00', '14:00', '15:30', '17:00'];
 
     for (const time of times) {
       const [hours, minutes] = time.split(':');
-      const slotDate = new Date(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate(), Number(hours), Number(minutes)));
+      const slotDate = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), Number(hours), Number(minutes)));
       slots.push({
         slotId: `slot_${dateIso}_${hours}${minutes}`,
         date: dateIso,
@@ -286,19 +286,20 @@ router.get(['/feedback-portal/:token', '/feedback-portal'], customInterviewLimit
       logger.warn('Direct submission lookup by token failed', { token, error: dbErr.message });
     }
 
-    // 2. Query question set candidateInvites matching token
+    // 2. Query question set candidateInvites matching token via DB filter
     if (!submission && token.startsWith('inv_')) {
       try {
-        const { data: allSets } = await supabaseAdmin
+        const { data: matchingSet } = await supabaseAdmin
           .from('admin_question_sets')
           .select('id, title, description, settings, role')
-          .not('settings', 'is', null);
+          .contains('settings', { candidateInvites: { [token]: {} } })
+          .limit(1)
+          .maybeSingle();
 
-        if (Array.isArray(allSets)) {
-          const matchingSet = allSets.find(s => s.settings?.candidateInvites?.[token]);
-          if (matchingSet) {
-            questionSet = matchingSet;
-            const invite = matchingSet.settings.candidateInvites[token];
+        if (matchingSet) {
+          questionSet = matchingSet;
+          const invite = matchingSet.settings?.candidateInvites?.[token];
+          if (invite?.email) {
             const { data: subByEmail } = await supabaseAdmin
               .from('admin_interview_submissions')
               .select('*')
@@ -368,29 +369,38 @@ router.get('/feedback-portal/schedule/:token', customInterviewLimiter, async (re
       });
     }
 
-    // Lookup in database
-    try {
-      const { data: allSets } = await supabaseAdmin
-        .from('admin_question_sets')
-        .select('*')
-        .not('settings', 'is', null);
+    // Lookup in database using targeted filters instead of scanning the table
+    let matchingSet = null;
+    const { data: byShareCode } = await supabaseAdmin
+      .from('admin_question_sets')
+      .select('id, title, share_code, role, scheduled_duration_minutes, settings')
+      .eq('share_code', token)
+      .maybeSingle();
 
-      if (Array.isArray(allSets)) {
-        const matchingSet = allSets.find(s => s.settings?.candidateInvites?.[token] || s.share_code === token);
-        if (matchingSet) {
-          questionSetTitle = matchingSet.title || questionSetTitle;
-          durationMinutes = matchingSet.scheduled_duration_minutes || matchingSet.settings?.scheduledDurationMinutes || 45;
-          companyName = matchingSet.settings?.companyName || companyName;
-          roleName = matchingSet.settings?.roleName || matchingSet.role || roleName;
-          const invite = matchingSet.settings?.candidateInvites?.[token];
-          if (invite) {
-            candidateEmail = invite.email;
-            currentScheduledAt = invite.scheduledAt || null;
-          }
-        }
-      }
-    } catch (err) {
-      logger.warn('Failed to query schedule info for token', { token, error: err.message });
+    if (byShareCode) {
+      matchingSet = byShareCode;
+    } else {
+      const { data: byInvite } = await supabaseAdmin
+        .from('admin_question_sets')
+        .select('id, title, share_code, role, scheduled_duration_minutes, settings')
+        .contains('settings', { candidateInvites: { [token]: {} } })
+        .limit(1)
+        .maybeSingle();
+      if (byInvite) matchingSet = byInvite;
+    }
+
+    if (!matchingSet) {
+      return res.status(404).json({ error: 'Interview scheduling token not found' });
+    }
+
+    questionSetTitle = matchingSet.title || questionSetTitle;
+    durationMinutes = matchingSet.scheduled_duration_minutes || matchingSet.settings?.scheduledDurationMinutes || 45;
+    companyName = matchingSet.settings?.companyName || companyName;
+    roleName = matchingSet.settings?.roleName || matchingSet.role || roleName;
+    const invite = matchingSet.settings?.candidateInvites?.[token];
+    if (invite) {
+      candidateEmail = invite.email || null;
+      currentScheduledAt = invite.scheduledAt || null;
     }
 
     const availableSlots = generateAvailableSlotWindows(new Date(), 7);
@@ -414,7 +424,7 @@ router.get('/feedback-portal/schedule/:token', customInterviewLimiter, async (re
 });
 
 // ─── POST /feedback-portal/schedule/:token/book (Confirm Self-Scheduled Slot) ───
-router.post('/feedback-portal/schedule/:token/book', customInterviewLimiter, (req, res) => {
+router.post('/feedback-portal/schedule/:token/book', customInterviewLimiter, async (req, res) => {
   try {
     const rawToken = req.params.token;
     const { slotTimestamp, candidateTimezone = 'UTC' } = req.body || {};
@@ -439,12 +449,76 @@ router.post('/feedback-portal/schedule/:token/book', customInterviewLimiter, (re
       return res.status(400).json({ error: 'Cannot book a slot in the past' });
     }
 
+    const isDemoToken = token.startsWith('demo_') || token.startsWith('cfb_test_');
+    let questionSetTitle = 'Confirmed AI Technical Interview - PrepLoop';
+    let durationMinutes = 45;
+
+    if (!isDemoToken) {
+      let matchingSet = null;
+      const { data: byShareCode } = await supabaseAdmin
+        .from('admin_question_sets')
+        .select('id, title, share_code, scheduled_duration_minutes, settings')
+        .eq('share_code', token)
+        .maybeSingle();
+
+      if (byShareCode) {
+        matchingSet = byShareCode;
+      } else {
+        const { data: byInvite } = await supabaseAdmin
+          .from('admin_question_sets')
+          .select('id, title, share_code, scheduled_duration_minutes, settings')
+          .contains('settings', { candidateInvites: { [token]: {} } })
+          .limit(1)
+          .maybeSingle();
+        if (byInvite) matchingSet = byInvite;
+      }
+
+      if (!matchingSet) {
+        return res.status(404).json({ error: 'Interview scheduling token not found' });
+      }
+
+      questionSetTitle = matchingSet.title || questionSetTitle;
+      durationMinutes = matchingSet.scheduled_duration_minutes || matchingSet.settings?.scheduledDurationMinutes || 45;
+
+      const existingSettings = matchingSet.settings && typeof matchingSet.settings === 'object' ? matchingSet.settings : {};
+      const confirmedAt = new Date().toISOString();
+      const updatedSettings = existingSettings.candidateInvites?.[token]
+        ? {
+            ...existingSettings,
+            candidateInvites: {
+              ...existingSettings.candidateInvites,
+              [token]: {
+                ...existingSettings.candidateInvites[token],
+                scheduledAt: slotDate.toISOString(),
+                confirmedAt,
+                candidateTimezone: String(candidateTimezone).slice(0, 64),
+              },
+            },
+          }
+        : {
+            ...existingSettings,
+            scheduledAt: slotDate.toISOString(),
+            confirmedAt,
+            candidateTimezone: String(candidateTimezone).slice(0, 64),
+          };
+
+      const { error: updateErr } = await supabaseAdmin
+        .from('admin_question_sets')
+        .update({ settings: updatedSettings })
+        .eq('id', matchingSet.id);
+
+      if (updateErr) {
+        logger.error('Failed to persist self-scheduled slot', { token, error: updateErr.message });
+        return res.status(500).json({ error: 'Failed to persist interview booking' });
+      }
+    }
+
     const joinUrl = `https://preploop.com/ai-interview?token=${token}`;
     const icsContent = generateCalendarIcs({
-      title: 'Confirmed AI Technical Interview - PrepLoop',
+      title: questionSetTitle,
       description: `Your self-scheduled technical interview session.\\nTimezone: ${candidateTimezone}\\nJoin link: ${joinUrl}`,
       scheduledAt: slotDate.toISOString(),
-      durationMinutes: 45,
+      durationMinutes,
       joinUrl,
     });
 

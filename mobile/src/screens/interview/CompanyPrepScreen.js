@@ -22,7 +22,8 @@ export default function CompanyPrepScreen({ navigation }) {
     const loadData = async () => {
         try {
             const data = await companyApi.getCompanies();
-            setCompanies(data || []);
+            const list = Array.isArray(data) ? data : data?.companies || [];
+            setCompanies(list);
         } catch (error) {
             console.error("Failed to load companies:", error);
         } finally {
@@ -83,7 +84,16 @@ export default function CompanyPrepScreen({ navigation }) {
                     {companies.length === 0 && (
                         <>
                             {DEFAULT_MOCK_COMPANIES.map((c, i) => (
-                                <TouchableOpacity key={i} style={styles.card}>
+                                <TouchableOpacity
+                                    key={i}
+                                    style={styles.card}
+                                    onPress={() =>
+                                        navigation.navigate("CompanyDetails", {
+                                            companyId: c.name.toLowerCase(),
+                                            name: c.name,
+                                        })
+                                    }
+                                >
                                     <View style={styles.iconContainer}>
                                         <Text style={styles.iconText}>{c.name.charAt(0)}</Text>
                                     </View>

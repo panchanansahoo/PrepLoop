@@ -380,6 +380,12 @@ function createFBO(gl, w, h, internalFormat, format, type, filter) {
   };
 }
 
+function deleteFBO(gl, target) {
+  if (!target) return;
+  if (target.texture) gl.deleteTexture(target.texture);
+  if (target.fbo) gl.deleteFramebuffer(target.fbo);
+}
+
 function createDoubleFBO(gl, w, h, internalFormat, format, type, filter) {
   let fbo1 = createFBO(gl, w, h, internalFormat, format, type, filter);
   let fbo2 = createFBO(gl, w, h, internalFormat, format, type, filter);
@@ -388,7 +394,9 @@ function createDoubleFBO(gl, w, h, internalFormat, format, type, filter) {
     texelSizeX: fbo1.texelSizeX,
     texelSizeY: fbo1.texelSizeY,
     get read() { return fbo1; },
+    set read(value) { fbo1 = value; },
     get write() { return fbo2; },
+    set write(value) { fbo2 = value; },
     swap() { const t = fbo1; fbo1 = fbo2; fbo2 = t; },
   };
 }
@@ -399,6 +407,8 @@ function resizeDoubleFBO(gl, target, w, h, internalFormat, format, type, filter,
   copyProg.bind();
   if (copyProg.uniforms.uTexture) gl.uniform1i(copyProg.uniforms.uTexture, target.read.attach(0));
   blit(newFBO, false);
+  deleteFBO(gl, target.read);
+  deleteFBO(gl, target.write);
   target.read = newFBO;
   target.write = createFBO(gl, w, h, internalFormat, format, type, filter);
   target.width = w;
@@ -534,28 +544,40 @@ export default function CursorGlow() {
 
     // ── Compile programs ──
     const baseVS = compileShader(gl, gl.VERTEX_SHADER, baseVertexShader);
+    const fragmentShaders = [
+      compileShader(gl, gl.FRAGMENT_SHADER, copyShader),
+      compileShader(gl, gl.FRAGMENT_SHADER, clearShader),
+      compileShader(gl, gl.FRAGMENT_SHADER, splatShader),
+      compileShader(gl, gl.FRAGMENT_SHADER, curlShader),
+      compileShader(gl, gl.FRAGMENT_SHADER, vorticityShader),
+      compileShader(gl, gl.FRAGMENT_SHADER, divergenceShader),
+      compileShader(gl, gl.FRAGMENT_SHADER, pressureShader),
+      compileShader(gl, gl.FRAGMENT_SHADER, gradientSubtractShader),
+      compileShader(gl, gl.FRAGMENT_SHADER, advectionShaderSource, supportLinearFiltering ? null : ['MANUAL_FILTERING']),
+      compileShader(gl, gl.FRAGMENT_SHADER, displayShaderSource, S.SHADING ? ['SHADING'] : []),
+    ];
 
-    const copyProg = new Program(gl, baseVS, compileShader(gl, gl.FRAGMENT_SHADER, copyShader));
-    const clearProg = new Program(gl, baseVS, compileShader(gl, gl.FRAGMENT_SHADER, clearShader));
-    const splatProg = new Program(gl, baseVS, compileShader(gl, gl.FRAGMENT_SHADER, splatShader));
-    const curlProg = new Program(gl, baseVS, compileShader(gl, gl.FRAGMENT_SHADER, curlShader));
-    const vorticityProg = new Program(gl, baseVS, compileShader(gl, gl.FRAGMENT_SHADER, vorticityShader));
-    const divergenceProg = new Program(gl, baseVS, compileShader(gl, gl.FRAGMENT_SHADER, divergenceShader));
-    const pressureProg = new Program(gl, baseVS, compileShader(gl, gl.FRAGMENT_SHADER, pressureShader));
-    const gradientSubtractProg = new Program(gl, baseVS, compileShader(gl, gl.FRAGMENT_SHADER, gradientSubtractShader));
-
-    // Advection with optional MANUAL_FILTERING for devices that don't support linear filtering
-    const advectionKeywords = supportLinearFiltering ? null : ['MANUAL_FILTERING'];
-    const advectionProg = new Program(gl, baseVS, compileShader(gl, gl.FRAGMENT_SHADER, advectionShaderSource, advectionKeywords));
-
-    // Display shader with SHADING keyword
-    const displayKeywords = S.SHADING ? ['SHADING'] : [];
-    const displayProg = new Program(gl, baseVS, compileShader(gl, gl.FRAGMENT_SHADER, displayShaderSource, displayKeywords));
+    const copyProg = new Program(gl, baseVS, fragmentShaders[0]);
+    const clearProg = new Program(gl, baseVS, fragmentShaders[1]);
+    const splatProg = new Program(gl, baseVS, fragmentShaders[2]);
+    const curlProg = new Program(gl, baseVS, fragmentShaders[3]);
+    const vorticityProg = new Program(gl, baseVS, fragmentShaders[4]);
+    const divergenceProg = new Program(gl, baseVS, fragmentShaders[5]);
+    const pressureProg = new Program(gl, baseVS, fragmentShaders[6]);
+    const gradientSubtractProg = new Program(gl, baseVS, fragmentShaders[7]);
+    const advectionProg = new Program(gl, baseVS, fragmentShaders[8]);
+    const displayProg = new Program(gl, baseVS, fragmentShaders[9]);
+    const programs = [
+      copyProg, clearProg, splatProg, curlProg, vorticityProg,
+      divergenceProg, pressureProg, gradientSubtractProg, advectionProg, displayProg,
+    ];
 
     // ── Full-screen quad ──
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    const vertexBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, -1, 1, 1, 1, 1, -1]), gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    const indexBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 0, 2, 3]), gl.STATIC_DRAW);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.enableVertexAttribArray(0);
@@ -598,6 +620,12 @@ export default function CursorGlow() {
         velocity = createDoubleFBO(gl, simRes.width, simRes.height, formatRG.internalFormat, formatRG.format, texType, filtering);
       }
 
+      deleteFBO(gl, curlFBO);
+      deleteFBO(gl, divergenceFBO);
+      if (pressure) {
+        deleteFBO(gl, pressure.read);
+        deleteFBO(gl, pressure.write);
+      }
       curlFBO = createFBO(gl, simRes.width, simRes.height, formatR.internalFormat, formatR.format, texType, gl.NEAREST);
       divergenceFBO = createFBO(gl, simRes.width, simRes.height, formatR.internalFormat, formatR.format, texType, gl.NEAREST);
       pressure = createDoubleFBO(gl, simRes.width, simRes.height, formatR.internalFormat, formatR.format, texType, gl.NEAREST);
@@ -805,6 +833,7 @@ export default function CursorGlow() {
     // ── Animation loop ──
     let lastTime = Date.now();
     let colorUpdateTimer = 0;
+    let rafId = null;
 
     function update() {
       const now = Date.now();
@@ -836,18 +865,37 @@ export default function CursorGlow() {
 
       step(dt);
       render();
-      requestAnimationFrame(update);
+      rafId = requestAnimationFrame(update);
     }
 
-    requestAnimationFrame(update);
+    rafId = requestAnimationFrame(update);
 
     // ── Cleanup ──
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('touchstart', handleTouchStart);
       window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('touchend', handleTouchEnd);
+
+      [dye, velocity, pressure].forEach((dfbo) => {
+        if (dfbo) {
+          deleteFBO(gl, dfbo.read);
+          deleteFBO(gl, dfbo.write);
+        }
+      });
+      deleteFBO(gl, curlFBO);
+      deleteFBO(gl, divergenceFBO);
+      if (vertexBuffer) gl.deleteBuffer(vertexBuffer);
+      if (indexBuffer) gl.deleteBuffer(indexBuffer);
+      programs.forEach((p) => {
+        if (p?.program) gl.deleteProgram(p.program);
+      });
+      if (baseVS) gl.deleteShader(baseVS);
+      fragmentShaders.forEach((fs) => {
+        if (fs) gl.deleteShader(fs);
+      });
     };
   }, []);
 

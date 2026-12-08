@@ -72,13 +72,11 @@ function WhiteboardPanel({ onSnapshotChange, stage = 'System Design' }) {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Restore previous drawing
+    // Always paint dark architectural background before compositing saved drawing
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, width, height);
     if (tempCanvas.width > 0 && tempCanvas.height > 0) {
       ctx.drawImage(tempCanvas, 0, 0, width, height);
-    } else {
-      // Draw dark architectural background
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 0, width, height);
     }
   }, []);
 

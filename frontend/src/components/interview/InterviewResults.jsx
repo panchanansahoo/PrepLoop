@@ -24,10 +24,12 @@ function InterviewResults({
     interviewer = {},
     interviewType,
     conversation,
+    focusArea = '',
     submissionStatus,
     realismScore,
     onRetrySubmission,
     onRetryAnalysis,
+    onPracticeFocus,
     onStartNew,
 }) {
     const navigate = useNavigate();
@@ -90,14 +92,38 @@ function InterviewResults({
     const timingAnalysis = a?.timing_analysis || a?.timingAnalysis;
     const perQBreakdown = a?.per_question_breakdown || a?.perQuestionBreakdown;
     const categories = ensureArray(a?.categories)
-        .filter(category => category && Number.isFinite(Number(category.score)))
+        .filter(category => category && category.score !== null && category.score !== undefined && Number.isFinite(Number(category.score)))
         .map(category => ({ ...category, score: Number(category.score) }));
     const weakestCategory = categories.length > 0
         ? categories.reduce((weakest, category) => category.score < weakest.score ? category : weakest)
         : null;
     const firstImprovement = ensureArray(a?.improvements)[0];
+    const hasConfirmedOverall =
+        a?.overallScore !== null &&
+        a?.overallScore !== undefined &&
+        Number.isFinite(Number(a.overallScore));
+
+    const firstCandidateAnswer = ensureArray(conversation).find(
+        (m) => m && m.role === 'candidate' && !m.isSkipped && String(m.content || '').trim().length > 0
+    );
+    const practiceFocus = a?.practiceFocus || (
+        (weakestCategory || firstCandidateAnswer)
+            ? {
+                skill: a?.focusEvaluation?.skill || focusArea || 'Explain trade-offs',
+                reason: firstImprovement || (weakestCategory
+                    ? `Strengthen ${weakestCategory.name.toLowerCase()} by comparing options and explicit trade-offs.`
+                    : 'Compare alternatives and explain trade-offs clearly in your next practice round.'),
+                exampleQuestion: firstCandidateAnswer?.question || '',
+                answerExcerpt: firstCandidateAnswer ? String(firstCandidateAnswer.content || '').slice(0, 180) : '',
+            }
+            : null
+    );
 
     const startFocusedPractice = (focus) => {
+        if (typeof onPracticeFocus === 'function') {
+            onPracticeFocus(focus);
+            return;
+        }
         const params = new URLSearchParams();
         if (focus) params.set('focus', focus);
         const query = params.toString();
@@ -322,7 +348,7 @@ function InterviewResults({
                                     stroke={a?.performanceColor || '#8b5cf6'}
                                     strokeWidth="8"
                                     strokeLinecap="round"
-                                    strokeDasharray={`${(a?.overallScore || 0) / 10 * 327} 327`}
+                                    strokeDasharray={`${(hasConfirmedOverall ? Number(a.overallScore) : 0) / 10 * 327} 327`}
                                     transform="rotate(-90 60 60)"
                                     className="ai-result-score-circle"
                                 />
@@ -331,16 +357,16 @@ function InterviewResults({
                                 <span className="ai-result-score-num" style={{ color: a?.performanceColor }}>
                                     {a?.isDeferred || a?.reportStatus === 'pending'
                                         ? '...'
-                                        : (a?.isEstimated || a?.overallScore == null)
+                                        : (a?.isEstimated || !hasConfirmedOverall)
                                         ? '—'
-                                        : (a?.overallScore || '—')}
+                                        : Number(a.overallScore)}
                                 </span>
                                 <span className="ai-result-score-of">
                                     {a?.isDeferred || a?.reportStatus === 'pending'
                                         ? 'Pending'
                                         : a?.isEstimated
                                         ? 'Estimated'
-                                        : a?.analysisUnavailable || a?.overallScore == null
+                                        : a?.analysisUnavailable || !hasConfirmedOverall
                                         ? 'Not scored'
                                         : a?.status === 'partially_scored' || a?.verdict === 'Partially Scored'
                                         ? '/10 (Partially scored)'
@@ -349,7 +375,7 @@ function InterviewResults({
                             </div>
                         </div>
                         <div className="ai-result-verdict" style={{ background: `${a?.performanceColor}18`, color: a?.performanceColor, borderColor: `${a?.performanceColor}40` }}>
-                            {a?.isDeferred || a?.reportStatus === 'pending' ? <Timer size={14} /> : a?.overallScore >= 7 ? <Trophy size={14} /> : a?.overallScore >= 5 ? <TrendingUp size={14} /> : <AlertTriangle size={14} />}
+                            {a?.isDeferred || a?.reportStatus === 'pending' ? <Timer size={14} /> : (hasConfirmedOverall && Number(a.overallScore) >= 7) ? <Trophy size={14} /> : (hasConfirmedOverall && Number(a.overallScore) >= 5) ? <TrendingUp size={14} /> : <AlertTriangle size={14} />}
                             {a?.isDeferred || a?.reportStatus === 'pending' ? 'Report Pending' : a?.isEstimated ? 'Estimated Assessment' : a?.status === 'partially_scored' || a?.verdict === 'Partially Scored' ? '⚖️ Partially Scored' : benchmarkTier ? `${benchmarkTier.emoji || ''} ${benchmarkTier.label}` : (a?.performanceLabel || 'Analyzing...')}
                         </div>
                         {benchmarkTier?.description && (
@@ -413,23 +439,45 @@ function InterviewResults({
                     </div>
                 )}
 
-                {weakestCategory && (
-                    <div className="ai-results-focus-card">
+                {practiceFocus && (
+                    <div className="ai-results-focus-card" data-testid="practice-focus-card">
                         <div className="ai-results-focus-icon"><Target size={18} /></div>
                         <div className="ai-results-focus-content">
                             <div className="ai-results-focus-label">Your next practice focus</div>
-                            <h2>{weakestCategory.name} <span>{weakestCategory.score}/10</span></h2>
-                            <p>
-                                {firstImprovement || `Build confidence in ${weakestCategory.name.toLowerCase()} with one focused practice round.`}
-                            </p>
+                            <h2>{practiceFocus.skill}{weakestCategory ? <span> {weakestCategory.score}/10</span> : null}</h2>
+                            <p>{practiceFocus.reason}</p>
+                            {practiceFocus.answerExcerpt && (
+                                <blockquote className="ai-results-focus-example" style={{ margin: '8px 0 0', padding: '8px 12px', borderLeft: '2px solid rgba(139,92,246,0.5)', fontSize: 12, opacity: 0.9 }}>
+                                    <strong>From your answer:</strong> &ldquo;{practiceFocus.answerExcerpt}&rdquo;
+                                </blockquote>
+                            )}
                         </div>
                         <button
                             type="button"
                             className="ai-result-focus-btn"
-                            onClick={() => navigate(`/ai-interview?focus=${encodeURIComponent(weakestCategory.name)}`)}
+                            onClick={() => startFocusedPractice(practiceFocus.skill)}
                         >
                             Practice this next <ChevronRight size={14} />
                         </button>
+                    </div>
+                )}
+
+                {a?.focusEvaluation && (
+                    <div className="ai-results-summary-card" data-testid="focus-evaluation-card" style={{ marginTop: 12 }}>
+                        <div className="ai-results-summary-header">
+                            <Target size={14} className="ai-results-summary-icon" /> Skill Focus Review · {a.focusEvaluation.skill}
+                        </div>
+                        {a.focusEvaluation.summary && <p style={{ margin: '4px 0 8px' }}>{a.focusEvaluation.summary}</p>}
+                        {ensureArray(a.focusEvaluation.explained).length > 0 && (
+                            <div style={{ fontSize: 12, color: '#86efac', marginBottom: 4 }}>
+                                <strong>Explained:</strong> {ensureArray(a.focusEvaluation.explained).join(', ')}
+                            </div>
+                        )}
+                        {ensureArray(a.focusEvaluation.missed).length > 0 && (
+                            <div style={{ fontSize: 12, color: '#fcd34d' }}>
+                                <strong>Missed:</strong> {ensureArray(a.focusEvaluation.missed).join(', ')}
+                            </div>
+                        )}
                     </div>
                 )}
 
@@ -798,7 +846,7 @@ function InterviewResults({
                                 <p className="ai-result-analysis-text">
                                     {a.analysisUnavailable
                                         ? `AI feedback is unavailable. You completed ${a.stats?.questionsAnswered || 0} answers across ${a.stats?.duration || '—'} of interview time; no competency score was assigned.`
-                                        : <>Based on your {a.stats.questionsAnswered} questions answered across {a.stats.duration} of interview time, here is a detailed breakdown of your performance across each competency area. Your strongest area was <strong>{categories.length > 0 ? categories.reduce((acc, curr) => acc.score > curr.score ? acc : curr).name : 'General'}</strong> with a score of {categories.length > 0 ? categories.reduce((acc, curr) => acc.score > curr.score ? acc : curr).score : (a.overallScore || 0)}/10.</>}
+                                        : <>Based on your {a.stats?.questionsAnswered ?? 0} questions answered across {a.stats?.duration || '—'} of interview time, here is a detailed breakdown of your performance across each competency area. Your strongest area was <strong>{categories.length > 0 ? categories.reduce((acc, curr) => acc.score > curr.score ? acc : curr).name : 'General'}</strong> with a score of {categories.length > 0 ? categories.reduce((acc, curr) => acc.score > curr.score ? acc : curr).score : (a.overallScore || 0)}/10.</>}
                                 </p>
                             </div>
                             {categories.map((cat, i) => (
@@ -858,17 +906,24 @@ function InterviewResults({
                                                     </div>
                                                 </div>
                                                 <div className="ai-result-analysis-score" style={{
-                                                    color: (q.isSkipped || q.status === 'unanswered' || q.status === 'estimated' || q.isEstimated || (q.scoreEstimate == null && q.score == null))
-                                                        ? '#a1a1aa'
-                                                        : (q.scoreEstimate || q.score || 0) >= 7 ? '#22c55e' : (q.scoreEstimate || q.score || 0) >= 5 ? '#f59e0b' : '#ef4444'
+                                                    color: (() => {
+                                                        const rawQScore = q.scoreEstimate != null ? q.scoreEstimate : q.score;
+                                                        const hasNum = rawQScore !== null && rawQScore !== undefined && Number.isFinite(Number(rawQScore));
+                                                        if (q.isSkipped || q.status === 'skipped' || q.status === 'unanswered' || q.status === 'estimated' || q.isEstimated || q.isUnscored || q.status === 'not_scored' || !hasNum) {
+                                                            return '#a1a1aa';
+                                                        }
+                                                        const s = Number(rawQScore);
+                                                        return s >= 7 ? '#22c55e' : s >= 5 ? '#f59e0b' : '#ef4444';
+                                                    })()
                                                 }}>
-                                                    {(q.isSkipped || q.status === 'unanswered')
-                                                        ? 'Skipped'
-                                                        : (q.status === 'estimated' || q.isEstimated)
-                                                        ? 'Estimated'
-                                                        : (q.status === 'not_scored' || (q.scoreEstimate == null && q.score == null))
-                                                        ? 'Not scored'
-                                                        : `${q.scoreEstimate || q.score || '—'}/10`}
+                                                    {(() => {
+                                                        const rawQScore = q.scoreEstimate != null ? q.scoreEstimate : q.score;
+                                                        const hasNum = rawQScore !== null && rawQScore !== undefined && Number.isFinite(Number(rawQScore));
+                                                        if (q.isSkipped || q.status === 'skipped' || q.status === 'unanswered') return 'Skipped';
+                                                        if (q.status === 'estimated' || q.isEstimated) return hasNum ? `Estimated (${rawQScore})` : 'Estimated';
+                                                        if (q.isUnscored || q.status === 'not_scored' || !hasNum) return 'Not scored';
+                                                        return `${Number(rawQScore)}/10`;
+                                                    })()}
                                                 </div>
                                             </div>
                                         ))}
@@ -929,28 +984,28 @@ function InterviewResults({
                                         <Clock size={16} />
                                         <div>
                                             <div className="ai-result-session-label">Duration</div>
-                                            <div className="ai-result-session-value">{a.stats.duration}</div>
+                                            <div className="ai-result-session-value">{a.stats?.duration || '—'}</div>
                                         </div>
                                     </div>
                                     <div className="ai-result-session-item">
                                         <MessageSquare size={16} />
                                         <div>
                                             <div className="ai-result-session-label">Questions</div>
-                                            <div className="ai-result-session-value">{a.stats.questionsAnswered}</div>
+                                            <div className="ai-result-session-value">{a.stats?.questionsAnswered ?? 0}</div>
                                         </div>
                                     </div>
                                     <div className="ai-result-session-item">
                                         <Code2 size={16} />
                                         <div>
                                             <div className="ai-result-session-label">Lines of Code</div>
-                                            <div className="ai-result-session-value">{a.stats.linesOfCode}</div>
+                                            <div className="ai-result-session-value">{a.stats?.linesOfCode ?? 0}</div>
                                         </div>
                                     </div>
                                     <div className="ai-result-session-item">
                                         <Zap size={16} />
                                         <div>
                                             <div className="ai-result-session-label">Language</div>
-                                            <div className="ai-result-session-value">{a.stats.language}</div>
+                                            <div className="ai-result-session-value">{a.stats?.language || '—'}</div>
                                         </div>
                                     </div>
                                     <div className="ai-result-session-item">
@@ -967,7 +1022,7 @@ function InterviewResults({
                                             <div className="ai-result-session-value">{interviewer.company}</div>
                                         </div>
                                     </div>
-                                    {a.stats.pauseTime && (
+                                    {a.stats?.pauseTime && (
                                         <div className="ai-result-session-item">
                                             <Pause size={16} />
                                             <div>
@@ -993,7 +1048,7 @@ function InterviewResults({
                                             const roleLabel = isInterviewerMsg
                                                 ? interviewer.name
                                                 : isFeedbackMsg
-                                                    ? `Feedback${(msg.isEstimated || msg.status === 'estimated') ? ' · estimated' : msg.score != null ? ` · ${msg.score}%` : ' · not scored'}`
+                                                    ? `Feedback${(msg.isSkipped || msg.status === 'skipped') ? ' · skipped' : (msg.isEstimated || msg.status === 'estimated') ? ' · estimated' : (msg.isUnscored || msg.status === 'not_scored' || msg.score == null) ? ' · not scored' : ` · ${msg.score}%`}`
                                                     : 'You';
 
                                             const prevMsg = i > 0 ? ensureArray(conversation)[i - 1] : null;

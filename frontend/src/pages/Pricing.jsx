@@ -37,7 +37,6 @@ const plans = [
       'System design practice',
       'Priority support',
     ],
-    addon: { label: 'Include GPT-4', price: '+ ₹49 / month' },
     btnText: 'Get Started',
     btnStyle: 'pricing-btn-primary',
     popular: true,
@@ -186,8 +185,8 @@ export default function Pricing() {
                 <span className="pricing-price-period">
                   {plan.price === '₹0' ? '' : isAnnual ? 'for 1 year' : 'for 1 month'}
                 </span>
-                {plan.discount && (
-                  <span className="pricing-price-discount">{isAnnual ? '-20% applied' : plan.discount}</span>
+                {isAnnual && plan.discount && (
+                  <span className="pricing-price-discount">-20% applied</span>
                 )}
               </div>
 
@@ -203,14 +202,6 @@ export default function Pricing() {
                   </li>
                 ))}
               </ul>
-
-              {plan.addon && (
-                <label className="pricing-addon-row">
-                  <input type="checkbox" className="pricing-addon-checkbox" />
-                  <span className="pricing-addon-label">{plan.addon.label}</span>
-                  <span className="pricing-addon-price">{plan.addon.price}</span>
-                </label>
-              )}
 
               <Link
                 to={resolveLink(plan)}

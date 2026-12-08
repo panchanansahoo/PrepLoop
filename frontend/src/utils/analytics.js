@@ -58,6 +58,39 @@ function sanitizeProperties(props) {
   return sanitized;
 }
 
+const BACKEND_ALLOWED_EVENTS = new Set([
+  'page_view',
+  'feature_started',
+  'feature_completed',
+  'practice_submitted',
+  'interview_completed',
+]);
+
+function normalizeBackendEvent(event) {
+  if (!event || !BACKEND_ALLOWED_EVENTS.has(event.name)) {
+    return null;
+  }
+
+  const rawProps = event.properties && typeof event.properties === 'object' ? event.properties : {};
+  const properties = {};
+  for (const [key, value] of Object.entries(rawProps)) {
+    if (!/^[a-zA-Z0-9_.-]{1,40}$/.test(key)) continue;
+    if (typeof value === 'string') {
+      properties[key] = value.slice(0, 200);
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
+      properties[key] = value;
+    } else {
+      continue;
+    }
+    if (Object.keys(properties).length >= 20) break;
+  }
+
+  return {
+    name: event.name,
+    properties,
+  };
+}
+
 class AnalyticsService {
   constructor() {
     this.events = [];
@@ -448,11 +481,13 @@ class AnalyticsService {
   }
 
   sendToBackend(event) {
+    const payload = normalizeBackendEvent(event);
+    if (!payload) return;
     if (typeof fetch !== 'undefined') {
       fetch('/api/analytics/track', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(event),
+        body: JSON.stringify(payload),
       }).catch(() => {});
     }
   }

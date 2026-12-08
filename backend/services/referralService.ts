@@ -146,7 +146,8 @@ export async function claimReferral({
       throw new Error(error.message || 'Failed to claim referral');
     }
   } catch (err: any) {
-    if (/already claimed/i.test(err?.message || '')) {
+    const msg = String(err?.message || '');
+    if (/already claimed|Failed to claim/i.test(msg) && !/does not exist|offline/i.test(msg)) {
       throw err;
     }
     // Fallback to memory store only when schema/table is unavailable
@@ -169,6 +170,38 @@ export async function claimReferral({
   };
   memoryReferrals.push(memRow);
   return { referral: memRow, storage: 'memory' as const };
+}
+
+async function hasRefereeQualified(refereeId: string): Promise<boolean> {
+  try {
+    const [subRes, mockRes, sessionRes] = await Promise.all([
+      supabaseAdmin
+        .from('submissions')
+        .select('id')
+        .eq('user_id', refereeId)
+        .eq('status', 'accepted')
+        .limit(1)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('mock_interviews')
+        .select('id')
+        .eq('user_id', refereeId)
+        .not('completed_at', 'is', null)
+        .limit(1)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('interview_sessions')
+        .select('id')
+        .eq('user_id', refereeId)
+        .not('completed_at', 'is', null)
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    return Boolean(subRes?.data || mockRes?.data || sessionRes?.data);
+  } catch {
+    return false;
+  }
 }
 
 export async function completeReferralReward(refereeId: string) {
@@ -202,8 +235,16 @@ export async function completeReferralReward(refereeId: string) {
     return { rewarded: false, reason: 'already_rewarded' };
   }
 
+  // Enforce qualification check before awarding referral bonus
+  if (referral.status !== 'qualified') {
+    const qualified = await hasRefereeQualified(refereeId);
+    if (!qualified) {
+      return { rewarded: false, reason: 'referee_not_qualified' };
+    }
+  }
+
   const rewardAmount = Number(referral.reward_coins || REFERRAL_REWARD_COINS);
-  await applyCoinTransaction({
+  const coinResult = await applyCoinTransaction({
     userId: referral.referrer_id,
     amount: rewardAmount,
     type: 'earn',
@@ -211,12 +252,30 @@ export async function completeReferralReward(refereeId: string) {
     referenceKey: `referral-reward:${refereeId}`,
   });
 
+  if (!coinResult?.handled || !coinResult.success) {
+    return { rewarded: false, reason: coinResult?.error || 'coin_transaction_failed' };
+  }
+  if (coinResult.applied === false) {
+    return { rewarded: false, reason: 'already_rewarded' };
+  }
+
   const rewardedAt = new Date().toISOString();
   if (fromDb) {
-    await supabaseAdmin
+    const { data: updatedRow, error: updateError } = await supabaseAdmin
       .from('referrals')
       .update({ status: 'rewarded', rewarded_at: rewardedAt })
-      .eq('id', referral.id);
+      .eq('id', referral.id)
+      .eq('status', referral.status === 'qualified' ? 'qualified' : 'pending')
+      .select('id')
+      .maybeSingle();
+
+    if (updateError) {
+      logger.error('Failed to mark referral as rewarded', { referralId: referral.id, error: updateError.message });
+      return { rewarded: false, reason: 'failed_to_update_referral_status' };
+    }
+    if (!updatedRow) {
+      return { rewarded: false, reason: 'already_rewarded' };
+    }
   } else {
     referral.status = 'rewarded';
     referral.rewarded_at = rewardedAt;

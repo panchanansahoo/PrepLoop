@@ -109,8 +109,8 @@ export default function DSAToolbar({
                       color: 'rgba(255,255,255,0.7)', fontSize: 11, fontWeight: 600,
                       transition: 'background 0.15s',
                     }}
-                      onMouseEnter={e => e.target.style.background = 'rgba(255,255,255,0.04)'}
-                      onMouseLeave={e => e.target.style.background = 'transparent'}
+                      onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.04)'}
+                      onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                     >
                       <span style={{ fontSize: 14 }}>{item.icon}</span>
                       <div>

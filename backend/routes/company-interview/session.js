@@ -144,10 +144,30 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
       });
     }
   };
+  const isTradeOffFocusArea = (area = '') => /trade[-\s]?off|compare|comparison|alternative|pros?\s*(?:&|and)\s*cons?/i.test(String(area || ''));
+  const buildFocusAwareOpening = (baseQuestion, focus) => {
+    if (!focus || typeof focus !== 'string' || !focus.trim()) return baseQuestion;
+    const cleanFocus = focus.trim();
+    if (isTradeOffFocusArea(cleanFocus)) {
+      if (stage === 'DSA / Coding' || stage === 'OA') {
+        return `Let's focus on ${cleanFocus}. Compare two approaches to finding two numbers in an array that sum to a target—for example, brute force versus a hash map—and explain the time and space trade-offs.`;
+      }
+      if (stage === 'System Design') {
+        return `Let's focus on ${cleanFocus}. If you were designing a URL shortener, compare SQL versus NoSQL for storing short links and explain the key trade-offs.`;
+      }
+      if (stage === 'Behavioral' || stage === 'HR') {
+        return `Let's focus on ${cleanFocus}. Tell me about a project or decision where you had to compare two competing options—what trade-offs did you weigh and why did you pick your path?`;
+      }
+      return `Let's focus on ${cleanFocus}. Walk me through a recent technical decision where you compared two options—such as SQL vs NoSQL or caching vs direct reads—and explain the trade-offs.`;
+    }
+    if (!baseQuestion) return `Let's focus on ${cleanFocus}. Walk me through a relevant example from your experience.`;
+    return `${baseQuestion.replace(/[?\s]+$/, '')}, specifically focusing on ${cleanFocus}?`;
+  };
   const withRuntime = (payload) => {
     recordInterviewUsage();
     return {
       ...buildCanonicalStartPayload(payload),
+      focusArea: focusArea ? String(focusArea).trim() : null,
       interviewRuntimeMode: resolvedRuntimeMode,
       runtime,
     };
@@ -409,9 +429,10 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
   // Fresher-HR Fixed Mode: Q1-Q10 fixed behavioral, Q11 wrap-up, Q12 conclusion
   if (isFresherHR) {
     const interviewerName = await generateInterviewerName(company);
-    const openingQuestion = getFresherHRQuestion(1);
+    const openingQuestion = buildFocusAwareOpening(getFresherHRQuestion(1), focusArea);
     return res.json(withRuntime({
       question: openingQuestion,
+      focusArea: focusArea || null,
       context: {
         company,
         role,
@@ -420,6 +441,7 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
         totalQuestions: FRESHER_INTERVIEW_TOTAL_QUESTIONS,
         advancedOptions: { ...normalizedAdvanced, questionCount: FRESHER_INTERVIEW_TOTAL_QUESTIONS },
         interviewRuntimeMode: resolvedRuntimeMode,
+        focusArea: focusArea || null,
       },
       tips: ['Introduce your background clearly and keep your answer structured.', 'Use one concrete example when possible.'],
       interviewerReaction: 'greeting',
@@ -432,9 +454,10 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
   // Fresher-Technical Hybrid Mode: Q1 fixed, Q2-Q10 AI-generated, Q11-Q12 fixed
   if (isFresherTechnical) {
     const interviewerName = await generateInterviewerName(company);
-    const openingQuestion = getFresherTechnicalQuestion(1);
+    const openingQuestion = buildFocusAwareOpening(getFresherTechnicalQuestion(1), focusArea);
     return res.json(withRuntime({
       question: openingQuestion,
+      focusArea: focusArea || null,
       context: {
         company,
         role,
@@ -443,6 +466,7 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
         totalQuestions: FRESHER_INTERVIEW_TOTAL_QUESTIONS,
         advancedOptions: { ...normalizedAdvanced, questionCount: FRESHER_INTERVIEW_TOTAL_QUESTIONS },
         interviewRuntimeMode: resolvedRuntimeMode,
+        focusArea: focusArea || null,
       },
       tips: ['Introduce your background, core strengths, and one project highlight.', 'Keep your response clear and structured.'],
       interviewerReaction: 'greeting',
@@ -454,7 +478,7 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
 
   if (!groq && staticQuestions.length > 0) {
     const interviewerName = await generateInterviewerName(company);
-    const openingQuestion = getStaticInterviewQuestion(stage, 1);
+    const openingQuestion = buildFocusAwareOpening(getStaticInterviewQuestion(stage, 1), focusArea);
     return res.json(withRuntime({
       question: openingQuestion,
       context: {
@@ -465,6 +489,7 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
         totalQuestions: staticQuestions.length,
         advancedOptions: { ...normalizedAdvanced, questionCount: staticQuestions.length },
         interviewRuntimeMode: resolvedRuntimeMode,
+        focusArea: focusArea || null,
       },
       tips: stage === 'HR'
         ? ['Introduce yourself clearly and keep your answer structured.', 'Use one concrete example when possible.']
@@ -488,7 +513,8 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
   if (fresherScriptMode) {
       const interviewerName = await generateInterviewerName(company);
       return res.json(withRuntime({
-        question: `Good afternoon, my name is ${interviewerName}, I work as an HR executive with ${company}, and I'll be conducting your HR discussion today. We'll mainly talk about your background, your interests, and see how you fit with our organisation. To begin with, could you introduce yourself and walk me through your background?`,
+        question: buildFocusAwareOpening(`Good afternoon, my name is ${interviewerName}, I work as an HR executive with ${company}, and I'll be conducting your HR discussion today. We'll mainly talk about your background, your interests, and see how you fit with our organisation. To begin with, could you introduce yourself and walk me through your background?`, focusArea),
+        focusArea: focusArea || null,
         context: {
           company,
           role,
@@ -497,6 +523,7 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
           totalQuestions: interviewTotalQuestions,
           advancedOptions: { ...normalizedAdvanced, questionCount: FRESHER_INTERVIEW_TOTAL_QUESTIONS },
           interviewRuntimeMode: resolvedRuntimeMode,
+          focusArea: focusArea || null,
         },
         tips: ['Introduce your background, core strengths, and one project highlight.', 'Keep your response clear and structured.'],
         interviewerReaction: 'greeting',
@@ -509,7 +536,8 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
     if (questionSource === 'database' && questionBank.length > 0) {
       const firstQ = questionBank[0];
       return res.json(withRuntime({
-        question: `Hi! Welcome to your ${stage} interview at ${company}. Here's your first question: ${firstQ.question}`,
+        question: buildFocusAwareOpening(`Hi! Welcome to your ${stage} interview at ${company}. Here's your first question: ${firstQ.question}`, focusArea),
+        focusArea: focusArea || null,
         context: {
           company,
           role,
@@ -518,6 +546,7 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
           totalQuestions: interviewTotalQuestions,
           advancedOptions: normalizedAdvanced,
           interviewRuntimeMode: resolvedRuntimeMode,
+          focusArea: focusArea || null,
         },
         tips: firstQ.hints?.length > 0 ? firstQ.hints : ['Take a moment to collect your thoughts', 'Structure your answer clearly'],
         interviewerReaction: 'greeting',
@@ -538,9 +567,10 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
         OA: 'Given a string, find the length of the longest substring without repeating characters.',
         Managerial: 'Tell me about a time you coordinated a team project.',
       };
+      const baseFallback = fallbackQuestions[stage] || `Welcome! Tell me about a project you're proud of.`;
 
       return res.json(withRuntime({
-        question: fallbackQuestions[stage] || `Welcome! Tell me about a project you're proud of.`,
+        question: buildFocusAwareOpening(baseFallback, focusArea),
         context: {
           company,
           role,
@@ -549,6 +579,7 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
           totalQuestions: interviewTotalQuestions,
           advancedOptions: normalizedAdvanced,
           interviewRuntimeMode: resolvedRuntimeMode,
+          focusArea: focusArea || null,
         },
         tips: ['Take a moment to collect your thoughts', 'Structure your answer clearly'],
         interviewerReaction: 'greeting',
@@ -570,17 +601,19 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
               role: 'system',
               content: getInterviewerPersona(company, role, stage, difficulty, 1, interviewTotalQuestions, normalizedAdvanced, resumeContext, experienceLevel) +
                 (focusArea && typeof focusArea === 'string'
-                  ? `\n\nTARGETED PRACTICE FOCUS: Prioritize questions that assess "${focusArea.trim().slice(0, 100)}" and give the candidate opportunities to improve in this area.`
+                  ? `\n\nTARGETED PRACTICE FOCUS ("${focusArea.trim().slice(0, 100)}"): Prioritize questions that directly exercise "${focusArea.trim().slice(0, 100)}".${isTradeOffFocusArea(focusArea) ? ' Specifically, ask the candidate to compare two options or approaches and explain the trade-offs (e.g. pros, cons, latency vs memory, consistency vs availability).' : ''}`
                   : '') + `
 
 CRITICAL INSTRUCTIONS FOR OPENING QUESTION (Turn 1):
 - Your name is ${interviewerName}.
 - Greet briefly and warmly (e.g. "Hi${candidateGreeting}, I'm ${interviewerName} from ${company}. Welcome to your ${stage} interview!").
 - MANDATORY: Immediately ask the opening interview question without any agenda, time breakdown, or format questions.
-- IMMEDIATELY ask the first interview question:
+${isTradeOffFocusArea(focusArea)
+  ? `- MANDATORY FOCUS ("${focusArea.trim()}"): Do NOT ask for a generic self-introduction or generic project walkthrough. Instead, immediately ask a question requiring the candidate to compare two concrete technical options or architectures and explain the trade-offs (pros, cons, latency, memory, consistency, or scalability).`
+  : `- IMMEDIATELY ask the first interview question:
   * For Behavioral or HR: "Please introduce yourself in a minute or two, focusing on your background and what brings you to this opportunity." (or an equivalent direct self-introduction question).
   * For Technical: Greet and ask them to introduce themselves and walk through a recent technical project.
-  * For DSA / System Design: Greet and present the problem scenario immediately.
+  * For DSA / System Design: Greet and present the problem scenario immediately.`}
 
 Respond as JSON:
 {
@@ -592,7 +625,9 @@ Respond as JSON:
             },
             {
               role: 'user',
-              content: `Start the ${stage} interview for ${role} at ${company}. Your name is ${interviewerName}.${candidateName ? ` The candidate's name is ${candidateName}.` : ''} Greet warmly and immediately ask the opening interview question (for Behavioral/HR, ask them to introduce themselves in a minute or two, focusing on their background and what brings them to this opportunity).`,
+              content: isTradeOffFocusArea(focusArea)
+                ? `Start the ${stage} interview for ${role} at ${company} with targeted practice focus "${focusArea.trim()}". Your name is ${interviewerName}.${candidateName ? ` The candidate's name is ${candidateName}.` : ''} Greet briefly and immediately ask a concrete comparison question that asks the candidate to weigh trade-offs between two options.`
+                : `Start the ${stage} interview for ${role} at ${company}. Your name is ${interviewerName}.${candidateName ? ` The candidate's name is ${candidateName}.` : ''} Greet warmly and immediately ask the opening interview question (for Behavioral/HR, ask them to introduce themselves in a minute or two, focusing on their background and what brings them to this opportunity).`,
             },
           ],
           response_format: { type: 'json_object' },
@@ -606,9 +641,11 @@ Respond as JSON:
 
     const parsedResult = safeJsonParse(completion.choices?.[0]?.message?.content || '');
     if (!parsedResult) throw new Error('Failed to parse AI start response');
+    const sanitizedOpening = sanitizeOpeningQuestion(parsedResult.question, stage, candidateName, interviewerName);
     const result = {
       ...parsedResult,
-      question: sanitizeOpeningQuestion(parsedResult.question, stage, candidateName, interviewerName),
+      question: buildFocusAwareOpening(sanitizedOpening, focusArea),
+      focusArea: focusArea || null,
       questionMeta: {
         ...(parsedResult.questionMeta || {}),
         interviewerName,
@@ -616,6 +653,7 @@ Respond as JSON:
     };
     return res.json(withRuntime({
       ...result,
+      focusArea: focusArea || null,
       context: {
         company,
         role,
@@ -624,11 +662,11 @@ Respond as JSON:
         totalQuestions: interviewTotalQuestions,
         advancedOptions: normalizedAdvanced,
         interviewRuntimeMode: resolvedRuntimeMode,
+        focusArea: focusArea || null,
       },
       thinkTime: result.thinkTime || 30,
       interviewerReaction: result.interviewerReaction || 'greeting',
       questionSource: personalizedQuestionSource,
-      questionMeta: null,
     }));
   } catch (error) {
     console.error('Interview start error:', error.message?.substring(0, 200));
@@ -816,7 +854,7 @@ router.post('/save-session', optionalAuth, async (req, res) => {
     conversation, scores, overallScore, summaryData,
     speechMetrics, emotionData, proctoringViolations,
     rounds, completedAt,
-    questionSetId, attemptId, userName, userEmail, duration
+    questionSetId, attemptId, duration
   } = req.body || {};
   const sessionId = String(attemptId || req.body.sessionId || req.body.id || ('sess_' + _crypto.randomUUID()));
 
@@ -865,9 +903,9 @@ router.post('/save-session', optionalAuth, async (req, res) => {
       }
     }
 
-    let customAttempt = null;
     if (questionSetId) {
-      if (!attemptId) {
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (!attemptId || typeof attemptId !== 'string' || !UUID_REGEX.test(attemptId)) {
         return res.status(400).json({ error: 'A valid custom interview attempt is required' });
       }
       const { data: attempt, error: attemptError } = await supabaseAdmin
@@ -879,16 +917,38 @@ router.post('/save-session', optionalAuth, async (req, res) => {
       if (attemptError || !attempt) {
         return res.status(404).json({ error: 'Interview attempt not found' });
       }
-      if (attempt.user_id !== userId || !attempt.completed_at || attempt.submitted_at) {
-        return res.status(409).json({ error: 'Interview attempt is not eligible for saving' });
+      if (attempt.user_id !== userId) {
+        return res.status(403).json({ error: 'Interview attempt belongs to another user' });
+      }
+      if (!attempt.completed_at) {
+        return res.status(409).json({ error: 'Interview attempt must be completed before saving' });
       }
       if (new Date(attempt.expires_at).getTime() <= Date.now()) {
         return res.status(410).json({ error: 'This interview attempt has expired' });
       }
-      customAttempt = attempt;
+
+      // Disallow client-controlled self-submission bypass: admin_interview_submissions must
+      // already exist via the server-graded custom-sets submit endpoint.
+      const { data: verifiedSubmission, error: submissionLookupError } = await supabaseAdmin
+        .from('admin_interview_submissions')
+        .select('id, overall_score')
+        .eq('attempt_id', attempt.id)
+        .eq('question_set_id', questionSetId)
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (submissionLookupError) {
+        throw submissionLookupError;
+      }
+      if (!verifiedSubmission || !attempt.submitted_at) {
+        return res.status(403).json({
+          error: 'Direct admin assessment submission via save-session is not allowed; submit through the verified assessment endpoint',
+        });
+      }
     }
     const sessionId = String(attemptId || req.body.sessionId || req.body.id || reservedSessionId || ('sess_' + _crypto.randomUUID()));
-    const numericScore = Math.round(Number(overallScore) || 0);
+    const hasNumericOverall = overallScore !== null && overallScore !== undefined && Number.isFinite(Number(overallScore));
+    const numericScore = hasNumericOverall ? Math.round(Number(overallScore)) : null;
     const durationMinutes = duration ? Math.max(1, Math.round(duration / 60)) : null;
     const safeConversation = Array.isArray(conversation) ? conversation : [];
     const recommendationsText = typeof summaryData === 'string'
@@ -898,6 +958,8 @@ router.post('/save-session', optionalAuth, async (req, res) => {
     const metricsPayload = {
       scores: scores || [],
       overallScore: numericScore,
+      isEstimated: Boolean(summaryData?.isEstimated),
+      status: summaryData?.status || (numericScore === null ? 'not_scored' : 'completed'),
       summaryData: summaryData || {},
       speechMetrics: speechMetrics || null,
       emotionData: emotionData || null,
@@ -923,7 +985,7 @@ router.post('/save-session', optionalAuth, async (req, res) => {
       transcript: redactTranscriptTurns(safeConversation),
       performance_metrics: metricsPayload,
       interview_score: numericScore,
-      status: 'completed',
+      status: summaryData?.status || 'completed',
       recommendations: recommendationsText,
       completed_at: completedAt || new Date().toISOString(),
       ai_model_version: getSessionScorer(sessionId)
@@ -972,25 +1034,6 @@ router.post('/save-session', optionalAuth, async (req, res) => {
       if (mirrorError) throw mirrorError;
     } catch (mockErr) {
       console.warn('Failed to mirror to mock_interviews (non-critical):', mockErr.message);
-    }
-
-    if (questionSetId) {
-      try {
-        await supabaseAdmin.from('admin_interview_submissions').insert({
-          question_set_id: questionSetId,
-          attempt_id: customAttempt.id,
-          user_id: userId || null,
-          user_name: userName || req.user?.user_metadata?.full_name || req.user?.email || null,
-          user_email: userEmail || req.user?.email || null,
-          responses: conversation || [],
-          scores: scores || {},
-          overall_score: overallScore || 0,
-          duration: duration || 0,
-          completed_at: completedAt || new Date().toISOString()
-        });
-      } catch (subErr) {
-        console.error('Failed to record admin interview submission:', subErr);
-      }
     }
 
     res.json({ success: true, sessionId: data.id });
@@ -1088,6 +1131,8 @@ router.delete('/checkpoints/:sessionId', authenticateToken, async (req, res) => 
 router.get('/sessions', optionalAuth, async (req, res) => {
   const userId = req.user?.id;
   const { limit = 20, offset = 0, company, stage } = req.query;
+  const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+  const parsedOffset = Math.max(0, parseInt(offset, 10) || 0);
 
   if (!userId) {
     return res.json([]);
@@ -1099,7 +1144,7 @@ router.get('/sessions', optionalAuth, async (req, res) => {
       .select('id, session_id, interview_type, company_focus, difficulty_level, interview_score, performance_metrics, transcript, recommendations, completed_at, created_at')
       .eq('user_id', userId)
       .order('completed_at', { ascending: false })
-      .range(parseInt(offset), parseInt(offset) + parseInt(limit) - 1);
+      .range(parsedOffset, parsedOffset + parsedLimit - 1);
 
     if (company) query = query.ilike('company_focus', `%${company}%`);
 
@@ -1116,8 +1161,10 @@ router.get('/sessions', optionalAuth, async (req, res) => {
         role: pm.role || 'Software Engineer',
         stage: pm.stage || s.interview_type || 'Technical',
         difficulty: s.difficulty_level || pm.difficulty || 'medium',
-        overall_score: s.interview_score ?? pm.overallScore ?? 0,
-        score: s.interview_score ?? pm.overallScore ?? 0,
+        overall_score: s.interview_score ?? pm.overallScore ?? null,
+        score: s.interview_score ?? pm.overallScore ?? null,
+        is_estimated: Boolean(pm.isEstimated || pm.summaryData?.isEstimated),
+        status: pm.status || pm.summaryData?.status || 'completed',
         conversation: s.transcript || [],
         summary: s.recommendations || pm.summaryData?.summary || pm.summaryData?.feedback || '',
         summary_data: pm.summaryData || {},
@@ -1138,7 +1185,7 @@ router.get('/sessions', optionalAuth, async (req, res) => {
         .eq('user_id', userId)
         .is('source_interview_session_id', null)
         .order('completed_at', { ascending: false })
-        .range(parseInt(offset), parseInt(offset) + parseInt(limit) - 1);
+        .range(parsedOffset, parsedOffset + parsedLimit - 1);
 
       if (company) mockQuery = mockQuery.ilike('company', `%${company}%`);
 
@@ -1213,8 +1260,10 @@ router.get('/sessions/:id', optionalAuth, async (req, res) => {
         role: pm.role || 'Software Engineer',
         stage: pm.stage || data.interview_type || 'Technical',
         difficulty: data.difficulty_level || pm.difficulty || 'medium',
-        overall_score: data.interview_score ?? pm.overallScore ?? 0,
-        score: data.interview_score ?? pm.overallScore ?? 0,
+        overall_score: data.interview_score ?? pm.overallScore ?? null,
+        score: data.interview_score ?? pm.overallScore ?? null,
+        is_estimated: Boolean(pm.isEstimated || pm.summaryData?.isEstimated),
+        status: pm.status || pm.summaryData?.status || 'completed',
         conversation: data.transcript || [],
         summary: data.recommendations || pm.summaryData?.summary || pm.summaryData?.feedback || '',
         summary_data: pm.summaryData || {},
@@ -1226,16 +1275,11 @@ router.get('/sessions/:id', optionalAuth, async (req, res) => {
         completed_at: data.completed_at || data.created_at,
         created_at: data.created_at || data.completed_at
       };
-    } else {
-      // Fallback to mock_interviews
+    } else if (/^\d+$/.test(cleanId)) {
+      // Fallback to mock_interviews only for numeric IDs
       let mockQuery = supabaseAdmin.from('mock_interviews').select('*');
       if (userId) mockQuery = mockQuery.eq('user_id', userId);
-      const isNum = !isNaN(Number(cleanId));
-      if (isNum) {
-        mockQuery = mockQuery.eq('id', Number(cleanId));
-      } else {
-        mockQuery = mockQuery.eq('id', cleanId);
-      }
+      mockQuery = mockQuery.eq('id', Number(cleanId));
 
       const { data: mockData } = await mockQuery.maybeSingle();
 

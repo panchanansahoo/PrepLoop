@@ -129,19 +129,25 @@ export default function LiveCodingCopilot() {
   useEffect(() => {
     if (!timerActive) return;
     const interval = setInterval(() => {
-      setTimer(prev => {
-        if (prev >= totalTime) {
-          setTimerActive(false);
-          if (handleSubmitRef.current) {
-            handleSubmitRef.current();
-          }
-          return prev;
-        }
-        return prev + 1;
-      });
+      setTimer(prev => (prev >= totalTime ? prev : prev + 1));
     }, 1000);
     return () => clearInterval(interval);
   }, [timerActive, totalTime]);
+
+  useEffect(() => {
+    if (timerActive && timer >= totalTime) {
+      setTimerActive(false);
+      if (handleSubmitRef.current) {
+        handleSubmitRef.current();
+      }
+    }
+  }, [timer, totalTime, timerActive]);
+
+  useEffect(() => {
+    return () => {
+      if (analyzerTimer.current) clearTimeout(analyzerTimer.current);
+    };
+  }, []);
 
   // Problem selection
   const availableProblems = useMemo(() => {
@@ -317,7 +323,14 @@ export default function LiveCodingCopilot() {
               <div className="lcc-editor-header">
                 <select
                   value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
+                  onChange={(e) => {
+                    const nextLang = e.target.value;
+                    const currentStarter = STARTER_CODE[language] || '';
+                    if (!code.trim() || code === currentStarter) {
+                      setCode(STARTER_CODE[nextLang] || '');
+                    }
+                    setLanguage(nextLang);
+                  }}
                   className="lcc-lang-select"
                 >
                   {LANGUAGES.map(l => (

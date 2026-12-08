@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Clock, Building2, Tag, BarChart3, ArrowUpDown, CheckCircle2, Circle, AlertCircle, ExternalLink, SlidersHorizontal, Bookmark, Shuffle, Zap, Star, Sparkles, ChevronRight, Trophy, ChevronLeft, ListFilter, BookOpen, TrendingUp, Lock, MessageSquare, Play, Code2, List, Target, BarChart2, History, Layout } from 'lucide-react';
 import { PROBLEMS, COMPANIES, TOPICS, PATTERNS, getDifficultyCounts } from '../data/problemsDatabase';
@@ -70,7 +70,10 @@ function useProblemExplorerState() {
     const [expandedSubPatterns, setExpandedSubPatterns] = useState({});
     const [solvedSet, setSolvedSet] = useState(new Set());
     const [bookmarks, setBookmarks] = useState(new Set());
-    const [notes, setNotes] = useState({});
+    const [notes, setNotes] = useState(() => {
+        try { return JSON.parse(localStorage.getItem('cl_notes') || '{}'); } catch { return {}; }
+    });
+    const bookmarkIdsRef = useRef({});
     const [recentlyViewed] = useState(() => {
         try { return JSON.parse(localStorage.getItem('cl_recent') || '[]'); } catch { return []; }
     });
@@ -110,13 +113,16 @@ function useProblemExplorerState() {
                             if (b.question_id) {
                                 const qid = String(b.question_id);
                                 bms.add(qid);
+                                if (b.id) {
+                                    bookmarkIdsRef.current[qid] = b.id;
+                                }
                                 if (b.note) {
                                     nts[qid] = b.note;
                                 }
                             }
                         });
                         setBookmarks(bms);
-                        setNotes(nts);
+                        setNotes(prev => ({ ...prev, ...nts }));
                     }
                 }
             } catch (error) {
@@ -185,6 +191,7 @@ function useProblemExplorerState() {
         setBookmarks,
         notes,
         setNotes,
+        bookmarkIdsRef,
         recentlyViewed,
         streak,
         weekSolved,
@@ -254,6 +261,7 @@ export default function ProblemExplorer() {
         setBookmarks,
         notes,
         setNotes,
+        bookmarkIdsRef,
         recentlyViewed,
         streak,
         weekSolved,
@@ -275,10 +283,11 @@ export default function ProblemExplorer() {
 
     const _toggleBookmark = useCallback((e, problemId) => {
         e.stopPropagation();
+        const qid = String(problemId);
         setBookmarks(prev => {
             const next = new Set(prev);
-            if (next.has(problemId)) next.delete(problemId);
-            else next.add(problemId);
+            if (next.has(qid)) next.delete(qid);
+            else next.add(qid);
             localStorage.setItem('cl_bookmarks', JSON.stringify([...next]));
             return next;
         });
@@ -288,21 +297,66 @@ export default function ProblemExplorer() {
 
 
 
-    const saveNote = useCallback((problemId, text) => {
+    const saveNote = useCallback(async (problemId, text) => {
+        const qid = String(problemId);
+        const trimmed = text.trim();
         setNotes(prev => {
             const next = { ...prev };
-            if (text.trim()) next[problemId] = text.trim();
-            else delete next[problemId];
+            if (trimmed) next[qid] = trimmed;
+            else delete next[qid];
             localStorage.setItem('cl_notes', JSON.stringify(next));
             return next;
         });
         setActiveNote(null);
-    }, []);
+
+        try {
+            const bookmarkId = bookmarkIdsRef.current[qid];
+            if (bookmarkId) {
+                await authFetch(`/api/notes/bookmark/${bookmarkId}/note`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ note: trimmed }),
+                });
+            } else if (trimmed) {
+                const prob = PROBLEMS.find(p => String(p.id) === qid);
+                const res = await authFetch('/api/notes/bookmark', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        questionId: qid,
+                        questionTitle: prob?.title || 'Untitled',
+                        questionType: 'dsa',
+                        note: trimmed,
+                    }),
+                });
+                if (res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    if (data?.bookmark?.id) {
+                        bookmarkIdsRef.current[qid] = data.bookmark.id;
+                        setBookmarks(prev => new Set(prev).add(qid));
+                    }
+                } else if (res.status === 400) {
+                    const lookupRes = await authFetch(`/api/notes/bookmarks?type=dsa&questionId=${encodeURIComponent(qid)}`);
+                    if (lookupRes.ok) {
+                        const lookupData = await lookupRes.json().catch(() => ({}));
+                        const existing = lookupData?.bookmarks?.[0];
+                        if (existing?.id) {
+                            bookmarkIdsRef.current[qid] = existing.id;
+                            await authFetch(`/api/notes/bookmark/${existing.id}/note`, {
+                                method: 'PUT',
+                                body: JSON.stringify({ note: trimmed }),
+                            });
+                        }
+                    }
+                }
+            }
+        } catch (err) {
+            console.error('Failed to persist note to server', err);
+        }
+    }, [bookmarkIdsRef, setBookmarks, setNotes]);
 
     const _openNote = useCallback((e, problemId) => {
         e.stopPropagation();
         setActiveNote(problemId);
-        setNoteText(notes[problemId] || '');
+        setNoteText(notes[String(problemId)] || notes[problemId] || '');
     }, [notes]);
 
     // Track recently viewed when navigating
@@ -401,7 +455,7 @@ export default function ProblemExplorer() {
     const topicMastery = useMemo(() => {
         return TOPICS.map(topic => {
             const topicProblems = PROBLEMS.filter(p => p.topics.includes(topic));
-            const solved = topicProblems.filter(p => solvedSet.has(p.id)).length;
+            const solved = topicProblems.filter(p => solvedSet.has(String(p.id))).length;
             return { topic, total: topicProblems.length, solved, percent: topicProblems.length > 0 ? Math.round((solved / topicProblems.length) * 100) : 0 };
         }).sort((a, b) => b.total - a.total);
     }, [solvedSet]);
@@ -415,15 +469,15 @@ export default function ProblemExplorer() {
     const solvedByDifficulty = useMemo(() => {
         const counts = { Easy: 0, Medium: 0, Hard: 0 };
         PROBLEMS.forEach(p => {
-            if (solvedSet.has(p.id)) counts[p.difficulty]++;
+            if (solvedSet.has(String(p.id))) counts[p.difficulty]++;
         });
         return counts;
     }, [solvedSet]);
-    const solvedInFiltered = filteredProblems.filter(p => solvedSet.has(p.id)).length;
+    const solvedInFiltered = filteredProblems.filter(p => solvedSet.has(String(p.id))).length;
 
     // Recently viewed problems
     const recentProblems = useMemo(() => {
-        return recentlyViewed.map(id => PROBLEMS.find(p => p.id === id)).filter(Boolean).slice(0, 5);
+        return recentlyViewed.map(id => PROBLEMS.find(p => String(p.id) === String(id))).filter(Boolean).slice(0, 5);
     }, [recentlyViewed]);
 
     return (
@@ -688,7 +742,7 @@ export default function ProblemExplorer() {
                                 padding: '2px 7px', borderRadius: 5, background: `${diffColor(dailyChallenge.difficulty)}12`,
                                 textTransform: 'uppercase', letterSpacing: 0.3,
                             }}>{dailyChallenge.difficulty}</span>
-                            {solvedSet.has(dailyChallenge.id) && (
+                            {solvedSet.has(String(dailyChallenge.id)) && (
                                 <span style={{ fontSize: 9, color: '#34d399', display: 'flex', alignItems: 'center', gap: 3, fontWeight: 700, padding: '2px 8px', borderRadius: 5, background: 'rgba(52,211,153,0.1)' }}>
                                     <CheckCircle2 size={10} /> Completed
                                 </span>

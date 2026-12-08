@@ -1,7 +1,19 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Building2, Clock, Target, CheckCircle2, ArrowRight, BookOpen, Star, ChevronRight, Award, Lightbulb, Users } from 'lucide-react';
-import {getTrackById, getTracksByCategory} from '../data/companyTracks';
+import { Building2, Clock, Target, CheckCircle2, BookOpen, Star, ChevronRight, Lightbulb, Users } from 'lucide-react';
+import { getTrackById, getTracksByCategory } from '../data/companyTracks';
+import './CompanyTrack.css';
+
+function readTrackProgress(trackId) {
+    try {
+        const raw = localStorage.getItem(`ct_progress_${trackId}`);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+        return {};
+    }
+}
 
 function TrackList() {
     const grouped = getTracksByCategory();
@@ -27,8 +39,8 @@ function TrackList() {
                                     <h3>{track.name}</h3>
                                     <p>{track.fullName}</p>
                                     <div className="ct-track-meta">
-                                        <span className={`ct-diff ct-diff-${track.difficulty.toLowerCase().replace('-', '')}`}>
-                                            {track.difficulty}
+                                        <span className={`ct-diff ct-diff-${(track.difficulty || 'medium').toLowerCase().replace('-', '')}`}>
+                                            {track.difficulty || 'Medium'}
                                         </span>
                                         <span className="ct-prep-time">
                                             <Clock size={12} /> {track.prepTime}
@@ -48,16 +60,20 @@ function TrackList() {
 
 function TrackDetail({ trackId }) {
     const track = getTrackById(trackId);
-    const [completedSections, setCompletedSections] = useState(
-        () => JSON.parse(localStorage.getItem(`ct_progress_${trackId}`) || '{}')
-    );
+    const [completedSections, setCompletedSections] = useState(() => readTrackProgress(trackId));
+
+    useEffect(() => {
+        setCompletedSections(readTrackProgress(trackId));
+    }, [trackId]);
 
     if (!track) return <div className="ct-container"><p>Track not found</p></div>;
 
     const toggleSection = (sectionIndex) => {
         const updated = { ...completedSections, [sectionIndex]: !completedSections[sectionIndex] };
         setCompletedSections(updated);
-        localStorage.setItem(`ct_progress_${trackId}`, JSON.stringify(updated));
+        try {
+            localStorage.setItem(`ct_progress_${trackId}`, JSON.stringify(updated));
+        } catch { /* ignore storage quota errors */ }
     };
 
     const totalSections = track.syllabus.length;
@@ -75,8 +91,8 @@ function TrackDetail({ trackId }) {
                     <h1>{track.name}</h1>
                     <p className="ct-detail-full">{track.fullName}</p>
                     <div className="ct-track-meta">
-                        <span className={`ct-diff ct-diff-${track.difficulty.toLowerCase().replace('-', '')}`}>
-                            {track.difficulty}
+                        <span className={`ct-diff ct-diff-${(track.difficulty || 'medium').toLowerCase().replace('-', '')}`}>
+                            {track.difficulty || 'Medium'}
                         </span>
                         <span className="ct-prep-time"><Clock size={12} /> {track.prepTime}</span>
                         <span className="ct-salary">{track.salary}</span>

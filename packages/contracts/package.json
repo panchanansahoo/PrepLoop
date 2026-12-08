@@ -30,6 +30,14 @@
     "./spaced-repetition": {
       "types": "./dist/spacedRepetition.schema.d.ts",
       "default": "./dist/spacedRepetition.schema.js"
+    },
+    "./roadmap": {
+      "types": "./dist/roadmap.schema.d.ts",
+      "default": "./dist/roadmap.schema.js"
+    },
+    "./api-response": {
+      "types": "./dist/apiResponse.schema.d.ts",
+      "default": "./dist/apiResponse.schema.js"
     }
   },
   "scripts": {

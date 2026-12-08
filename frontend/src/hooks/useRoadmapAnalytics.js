@@ -11,13 +11,17 @@ export default function useRoadmapAnalytics(enrichedRoots, guideProgressById = {
         const collectGuides = (nodes) => {
             nodes.forEach((node) => {
                 if (node.guide) {
-                    const progress = guideProgressById[node.guide.id] || {};
+                    const progress =
+                        (guideProgressById instanceof Map
+                            ? guideProgressById.get(node.guide.id)
+                            : guideProgressById?.[node.guide.id]) || {};
+                    const remainingCount = progress.remainingCount || 0;
                     allGuides.push({
                         ...node.guide,
                         nodeId: node.id,
                         completed: progress.isComplete || false,
                         solvedCount: progress.solvedCount || 0,
-                        totalCount: progress.solvedCount ? progress.solvedCount + progress.remainingCount : node.guide.problemCount || 0,
+                        totalCount: progress.totalCount || (progress.solvedCount ? progress.solvedCount + remainingCount : node.guide.problemCount || 0),
                         difficulty: node.difficulty || 'Medium',
                         completedAt: progress.completedAt || null,
                         lineage: node.lineage || [],
@@ -151,7 +155,9 @@ function calculateCompletionTrend(completedGuides) {
     return weeks.map((week, idx) => ({
         week,
         completed: Math.min(guidesPerWeek * (idx + 1), completedGuides.length),
-        percentage: Math.min(Math.round((guidesPerWeek * (idx + 1) / completedGuides.length) * 100), 100),
+        percentage: completedGuides.length > 0
+            ? Math.min(Math.round((guidesPerWeek * (idx + 1) / completedGuides.length) * 100), 100)
+            : 0,
     }));
 }
 

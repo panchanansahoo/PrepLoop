@@ -5,7 +5,7 @@ import { authFetch } from '../utils/authFetch';
 import { API_URL } from '../config/api.js';
 import { buildApiUrl } from '../utils/safeApiUrl';
 
-export default function InterviewSession({ _interview, config = {}, onComplete }) {
+export default function InterviewSession({ interview, config = {}, onComplete }) {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState({});
   const [currentAnswer, setCurrentAnswer] = useState('');
@@ -20,6 +20,7 @@ export default function InterviewSession({ _interview, config = {}, onComplete }
   const currentQuestionIndexRef = useRef(currentQuestionIndex);
   currentQuestionIndexRef.current = currentQuestionIndex;
 
+  const interviewId = interview?.id || config?.interviewId || 0;
   const questions = config?.questions || [];
   const currentQuestion = questions[currentQuestionIndex];
   const progress = questions.length > 0 ? ((currentQuestionIndex + 1) / questions.length) * 100 : 0;
@@ -43,7 +44,8 @@ export default function InterviewSession({ _interview, config = {}, onComplete }
           // Could send this to transcription API
           const reader = new FileReader();
           reader.onloadend = () => {
-            const audioBase64 = reader.result.split(',')[1];
+            const rawResult = typeof reader.result === 'string' ? reader.result : '';
+            const audioBase64 = rawResult.includes(',') ? rawResult.split(',')[1] : '';
             // Store for potential transcription
             setAnswers(prev => ({
               ...prev,
@@ -63,6 +65,14 @@ export default function InterviewSession({ _interview, config = {}, onComplete }
     initRecording();
 
     return () => {
+      if (mediaRecorderRef.current?.state === 'recording') {
+        try {
+          mediaRecorderRef.current.onstop = null;
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
       if (mediaRecorderRef.current?.stream) {
         mediaRecorderRef.current.stream.getTracks().forEach(track => track.stop());
       }
@@ -118,7 +128,7 @@ export default function InterviewSession({ _interview, config = {}, onComplete }
 
     try {
       const response = await authFetch(
-        buildApiUrl('/interview/0/feedback', { rawBaseUrl: API_URL, apiPrefix: '/api' }),
+        buildApiUrl(`/interview/${encodeURIComponent(interviewId)}/feedback`, { rawBaseUrl: API_URL, apiPrefix: '/api' }),
         {
         method: 'POST',
         body: JSON.stringify({
@@ -140,15 +150,33 @@ export default function InterviewSession({ _interview, config = {}, onComplete }
   };
 
   const handleNext = () => {
+    if (isRecording && mediaRecorderRef.current?.state === 'recording') {
+      mediaRecorderRef.current.stop();
+      setIsRecording(false);
+      if (recordingIntervalRef.current) {
+        clearInterval(recordingIntervalRef.current);
+      }
+      setRecordingTime(0);
+    }
+
+    const updatedAnswers = currentAnswer.trim()
+      ? { ...answers, [currentQuestionIndex]: currentAnswer }
+      : answers;
+    if (currentAnswer.trim()) {
+      setAnswers(updatedAnswers);
+    }
+
     if (currentQuestionIndex < questions.length - 1) {
-      setCurrentQuestionIndex(currentQuestionIndex + 1);
-      setCurrentAnswer(answers[currentQuestionIndex + 1] || '');
+      const nextIdx = currentQuestionIndex + 1;
+      setCurrentQuestionIndex(nextIdx);
+      setCurrentAnswer(updatedAnswers[nextIdx] || '');
+      setValidationMessage('');
       setFeedback(null);
     } else {
       // Complete interview
       const responses = questions.map((q, idx) => ({
         question: q,
-        answer: answers[idx] || ''
+        answer: updatedAnswers[idx] || ''
       }));
       onComplete(responses, { overall: 75, communication: 80, technical: 70, problemSolving: 75 });
     }

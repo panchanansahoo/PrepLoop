@@ -96,8 +96,8 @@ export default function ProctoringManager({
         if (now - lastFaceCheckRef.current < 5000) return;
         lastFaceCheckRef.current = now;
 
-        // If engagement score is 0 or gaze is off-screen for extended time
-        if (emotionMetrics.engagementScore === 0 && emotionMetrics.gazeDirection === 'off-screen') {
+        // If engagement score is 0 and not looking at camera for extended time
+        if (emotionMetrics.engagementScore === 0 && !emotionMetrics.lookingAtCamera) {
             logViolation('face_not_detected', 'Face not detected — please face the camera');
         }
     }, [enabled, isActive, emotionMetrics, logViolation]);

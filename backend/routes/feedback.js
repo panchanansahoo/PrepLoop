@@ -18,8 +18,9 @@ export const feedbackLimiter = rateLimit({
 
 router.post('/', optionalAuth, feedbackLimiter, async (req, res) => {
   try {
-    const rawType = typeof req.body.feedback_type === 'string' ? req.body.feedback_type.trim() : '';
-    const rawMessage = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+    const body = req.body || {};
+    const rawType = typeof body.feedback_type === 'string' ? body.feedback_type.trim() : '';
+    const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
 
     if (!rawType || !rawMessage) {
       return res.status(400).json({ error: 'Feedback type and message are required' });
@@ -74,40 +75,7 @@ router.post('/', optionalAuth, feedbackLimiter, async (req, res) => {
             newBalance = atomicResult.balance;
           }
         } else {
-          // Fallback when atomic function is missing: prevent duplicate awards today
-          const { data: existingTx } = await supabaseAdmin
-            .from('coin_transactions')
-            .select('id')
-            .eq('user_id', userId)
-            .eq('description', 'Feedback submitted')
-            .gte('created_at', `${today}T00:00:00.000Z`)
-            .limit(1)
-            .maybeSingle();
-
-          if (!existingTx) {
-            const { data: profile } = await supabaseAdmin
-              .from('profiles')
-              .select('coins')
-              .eq('id', userId)
-              .maybeSingle();
-
-            const balance = (profile?.coins || 0) + 10;
-
-            await supabaseAdmin
-              .from('profiles')
-              .update({ coins: balance })
-              .eq('id', userId);
-
-            await supabaseAdmin.from('coin_transactions').insert({
-              user_id: userId,
-              amount: 10,
-              type: 'earn',
-              description: 'Feedback submitted',
-            });
-
-            coinsAwarded = true;
-            newBalance = balance;
-          }
+          console.warn('Atomic coin transaction RPC unavailable; skipping non-atomic feedback coin fallback');
         }
       } catch (coinError) {
         console.error('Error awarding coins for feedback:', coinError);

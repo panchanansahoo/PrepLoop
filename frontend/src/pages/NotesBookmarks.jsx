@@ -4,7 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { getAccountStorageKey, readDraft, writeDraft } from '../utils/accountStorage';
 import { authFetch } from '../utils/authFetch';
 import { buildApiUrl } from '../utils/safeApiUrl';
-import { Bookmark, Search, Tag, Filter, Plus, Trash2, Edit3, Save, X, Hash, ListFilter, StickyNote } from 'lucide-react';
+import { Bookmark, Search, Tag, Plus, Trash2, Edit3, Save, X, StickyNote } from 'lucide-react';
+import './NotesBookmarks.css';
 
 const TYPES = [
     { id: 'all', label: 'All' },

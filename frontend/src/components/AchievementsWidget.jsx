@@ -20,6 +20,7 @@ export default function AchievementsWidget({ data }) {
         muted: isLight ? '#64748b' : '#94a3b8',
         cardBg: isLight ? 'rgba(15, 23, 42, 0.03)' : 'rgba(255, 255, 255, 0.03)',
         cardBorder: isLight ? '1px solid rgba(15, 23, 42, 0.06)' : '1px solid rgba(255, 255, 255, 0.06)',
+        cardBorderColor: isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.06)',
     };
 
     return (
@@ -95,7 +96,7 @@ export default function AchievementsWidget({ data }) {
                     onMouseLeave={(e) => {
                         e.currentTarget.style.transform = 'translateY(0)';
                         e.currentTarget.style.boxShadow = 'none';
-                        e.currentTarget.style.borderColor = c.cardBorder.split(' ')[2];
+                        e.currentTarget.style.borderColor = c.cardBorderColor;
                     }}>
                         {/* New Badge */}
                         {ach.isNew && (

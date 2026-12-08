@@ -30,7 +30,33 @@ export interface PlaybackTurn {
   createdAt: string;
 }
 
+const MAX_MEMORY_TRANSCRIPT_SESSIONS = 200;
+const MAX_MEMORY_TURNS_PER_SESSION = 500;
 const memoryTranscriptStore = new Map<string, PlaybackTurn[]>();
+
+async function verifySessionOwnershipIfPersisted(userId: string, sessionId: string): Promise<void> {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId);
+  try {
+    const { data: sessionRow } = isUuid
+      ? await supabaseAdmin.from('interview_sessions').select('user_id').eq('id', sessionId).maybeSingle()
+      : await supabaseAdmin.from('interview_sessions').select('user_id').eq('session_id', sessionId).maybeSingle();
+    if (sessionRow && sessionRow.user_id && sessionRow.user_id !== userId) {
+      throw Object.assign(new Error('Unauthorized access to interview session'), { statusCode: 403 });
+    }
+    if (!sessionRow && /^\d+$/.test(sessionId)) {
+      const { data: mockRow } = await supabaseAdmin
+        .from('mock_interviews')
+        .select('user_id')
+        .eq('id', Number(sessionId))
+        .maybeSingle();
+      if (mockRow && mockRow.user_id && mockRow.user_id !== userId) {
+        throw Object.assign(new Error('Unauthorized access to interview session'), { statusCode: 403 });
+      }
+    }
+  } catch (err: any) {
+    if (err?.statusCode === 403) throw err;
+  }
+}
 
 function sanitizeAudioUrl(rawUrl: string | null | undefined): string | null {
   if (!rawUrl) return null;
@@ -61,6 +87,8 @@ export async function saveTranscriptTurns(
   if (!cleanSessionId) {
     throw new Error('sessionId is required');
   }
+
+  await verifySessionOwnershipIfPersisted(userId, cleanSessionId);
 
   const normalized = (Array.isArray(turns) ? turns : []).map((t, idx) => ({
     session_id: cleanSessionId,
@@ -140,7 +168,13 @@ export async function saveTranscriptTurns(
     audioConsent: n.audio_consent,
     createdAt: new Date().toISOString(),
   }));
-  memoryTranscriptStore.set(key, [...existing, ...memRows]);
+  if (!memoryTranscriptStore.has(key) && memoryTranscriptStore.size >= MAX_MEMORY_TRANSCRIPT_SESSIONS) {
+    const oldestKey = memoryTranscriptStore.keys().next().value;
+    if (oldestKey) memoryTranscriptStore.delete(oldestKey);
+  }
+  const merged = [...existing, ...memRows].slice(-MAX_MEMORY_TURNS_PER_SESSION);
+  memoryTranscriptStore.delete(key);
+  memoryTranscriptStore.set(key, merged);
   return { saved: memRows, storage: 'memory' };
 }
 

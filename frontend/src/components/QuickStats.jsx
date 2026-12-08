@@ -5,27 +5,51 @@ import { useTheme } from '../context/ThemeContext';
 function AnimatedCounter({ end, duration = 1200, suffix = '' }) {
     const [count, setCount] = useState(0);
     const ref = useRef(null);
-    const started = useRef(false);
+    const inViewRef = useRef(false);
+    const rafRef = useRef(null);
+    const countRef = useRef(0);
 
     useEffect(() => {
+        const startAnimation = () => {
+            if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+            const from = countRef.current;
+            const startTime = performance.now();
+            const animate = (now) => {
+                const elapsed = now - startTime;
+                const progress = Math.min(elapsed / duration, 1);
+                const eased = 1 - Math.pow(1 - progress, 3);
+                const nextVal = Math.round(from + (end - from) * eased);
+                countRef.current = nextVal;
+                setCount(nextVal);
+                if (progress < 1) {
+                    rafRef.current = requestAnimationFrame(animate);
+                } else {
+                    rafRef.current = null;
+                }
+            };
+            rafRef.current = requestAnimationFrame(animate);
+        };
+
+        if (inViewRef.current) {
+            startAnimation();
+        }
+
         const observer = new IntersectionObserver(([entry]) => {
-            if (entry.isIntersecting && !started.current) {
-                started.current = true;
-                const start = 0;
-                const startTime = performance.now();
-                const animate = (now) => {
-                    const elapsed = now - startTime;
-                    const progress = Math.min(elapsed / duration, 1);
-                    const eased = 1 - Math.pow(1 - progress, 3);
-                    setCount(Math.round(start + (end - start) * eased));
-                    if (progress < 1) requestAnimationFrame(animate);
-                };
-                requestAnimationFrame(animate);
+            if (entry.isIntersecting) {
+                inViewRef.current = true;
+                startAnimation();
+                observer.disconnect();
             }
         }, { threshold: 0.3 });
 
-        if (ref.current) observer.observe(ref.current);
-        return () => observer.disconnect();
+        if (ref.current && !inViewRef.current) observer.observe(ref.current);
+        return () => {
+            observer.disconnect();
+            if (rafRef.current !== null) {
+                cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+            }
+        };
     }, [end, duration]);
 
     return <span ref={ref}>{count}{suffix}</span>;

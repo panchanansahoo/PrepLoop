@@ -1,7 +1,9 @@
 import { Briefcase, Building2, ChevronRight, Target } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 
 export default function TargetCompaniesWidget({ data }) {
+    const navigate = useNavigate();
     const { theme } = useTheme();
     const isLight = theme === 'light';
 
@@ -20,6 +22,7 @@ export default function TargetCompaniesWidget({ data }) {
         muted: isLight ? '#64748b' : '#94a3b8',
         cardBg: isLight ? 'rgba(15, 23, 42, 0.03)' : 'rgba(255, 255, 255, 0.03)',
         cardBorder: isLight ? '1px solid rgba(15, 23, 42, 0.06)' : '1px solid rgba(255, 255, 255, 0.06)',
+        cardBorderColor: isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.06)',
     };
 
     return (
@@ -53,7 +56,12 @@ export default function TargetCompaniesWidget({ data }) {
                         <p style={{ margin: '2px 0 0', fontSize: '13px', color: c.muted, fontWeight: 500 }}>Track your readiness</p>
                     </div>
                 </div>
-                <button style={{
+                <button
+                    type="button"
+                    onClick={() => navigate('/company-track')}
+                    aria-label="Browse company tracks"
+                    title="Browse company tracks"
+                    style={{
                     background: 'transparent',
                     border: 'none',
                     color: c.muted,
@@ -86,6 +94,7 @@ export default function TargetCompaniesWidget({ data }) {
                         transition: 'all 0.3s ease',
                         cursor: 'pointer'
                     }}
+                    onClick={() => navigate('/company-prep')}
                     onMouseEnter={e => {
                         e.currentTarget.style.transform = 'translateY(-2px)';
                         e.currentTarget.style.borderColor = isLight ? 'rgba(15,23,42,0.1)' : 'rgba(255,255,255,0.1)';
@@ -93,7 +102,7 @@ export default function TargetCompaniesWidget({ data }) {
                     }}
                     onMouseLeave={e => {
                         e.currentTarget.style.transform = 'translateY(0)';
-                        e.currentTarget.style.borderColor = c.cardBorder.split(' ')[2]; // restore
+                        e.currentTarget.style.borderColor = c.cardBorderColor;
                         e.currentTarget.style.boxShadow = 'none';
                     }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -133,7 +142,10 @@ export default function TargetCompaniesWidget({ data }) {
                 ))}
             </div>
             
-            <button style={{
+            <button
+                type="button"
+                onClick={() => navigate('/company-track')}
+                style={{
                 background: 'transparent',
                 border: 'none',
                 color: '#3b82f6',

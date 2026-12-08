@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import './AdminDashboard.css';
 import { buildApiUrl } from '../utils/safeApiUrl';
 import { QUESTION_SET_TEMPLATES } from '../data/questionSetTemplates.js';
@@ -14,7 +14,27 @@ import {
   Mail, Send, Camera
 } from 'lucide-react';
 
+function getSubmissionDecision(sub) {
+  if (sub?.scores?.decision) return sub.scores.decision;
+  const score = sub?.overall_score ?? 0;
+  if (score >= 70) return 'qualified';
+  if (score >= 55) return 'review_needed';
+  return 'rejected';
+}
+
 export default function AdminDashboard() {
+  const timersRef = useRef({});
+  const scheduleTimer = useCallback((key, fn, delay) => {
+    clearTimeout(timersRef.current[key]);
+    timersRef.current[key] = setTimeout(fn, delay);
+  }, []);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      Object.values(timers).forEach(clearTimeout);
+    };
+  }, []);
   const API_BASE_URL = import.meta.env.VITE_API_URL || '';
   const buildAdminApiUrl = useCallback(
     (path) => buildApiUrl(path, { rawBaseUrl: API_BASE_URL, apiPrefix: '/api' }),
@@ -172,8 +192,8 @@ export default function AdminDashboard() {
           role: userRoleFilter || undefined
         }
       });
-      setUsers(res.data.users);
-      setUserTotal(res.data.total);
+      setUsers(res.data.users || []);
+      setUserTotal(res.data.total || 0);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load users');
     } finally {
@@ -189,8 +209,8 @@ export default function AdminDashboard() {
       const res = await adminApi.get(buildAdminApiUrl('/admin/content'), {
         params: { type: contentType, page: contentPage, limit: LIMIT }
       });
-      setContent(res.data.items);
-      setContentTotal(res.data.total);
+      setContent(res.data.items || []);
+      setContentTotal(res.data.total || 0);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load content');
     } finally {
@@ -1151,7 +1171,7 @@ export default function AdminDashboard() {
     const link = `${window.location.origin}/ai-interview?token=${code}`;
     navigator.clipboard.writeText(link).then(() => {
       setCopiedCode(code);
-      setTimeout(() => setCopiedCode(null), 2500);
+      scheduleTimer('copiedCode', () => setCopiedCode(null), 2500);
     });
   };
 
@@ -1180,7 +1200,7 @@ export default function AdminDashboard() {
     navigator.clipboard.writeText(inviteText).then(() => {
       setCopiedInviteCode(qs.share_code);
       setSuccess('Candidate invitation template copied to clipboard!');
-      setTimeout(() => setCopiedInviteCode(null), 3000);
+      scheduleTimer('copiedInviteCode', () => setCopiedInviteCode(null), 3000);
     });
   };
 
@@ -1211,7 +1231,7 @@ export default function AdminDashboard() {
 
   const handlePrintReport = (sub) => {
     setPrintingSubmission(sub);
-    setTimeout(() => {
+    scheduleTimer('printReport', () => {
       window.print();
     }, 200);
   };
@@ -3224,10 +3244,10 @@ export default function AdminDashboard() {
                                   }}
                                 >
                                   {isInProgress && <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#22c55e' }}></span>}
-                                  {att.status.replace('_', ' ')}
+                                  {(att.status || 'unknown').replace(/_/g, ' ')}
                                 </span>
                                 <span style={{ fontSize: '13px', fontWeight: '700', color: '#fff' }}>
-                                  Session <code>{att.id.slice(0, 8)}...</code>
+                                  Session <code>{(att.id || '').slice(0, 8)}...</code>
                                 </span>
                               </div>
 
@@ -3488,7 +3508,7 @@ export default function AdminDashboard() {
                         border: '1px solid rgba(34,197,94,0.3)',
                       }}
                     >
-                      ✓ Qualified ({submissionsList.filter(s => (s.scores?.decision || (s.overall_score >= 70 ? 'qualified' : '')) === 'qualified').length})
+                      ✓ Qualified ({submissionsList.filter(s => getSubmissionDecision(s) === 'qualified').length})
                     </button>
                     <button
                       type="button"
@@ -3504,7 +3524,7 @@ export default function AdminDashboard() {
                         border: '1px solid rgba(245,158,11,0.3)',
                       }}
                     >
-                      Review Needed ({submissionsList.filter(s => (s.scores?.decision || '') === 'review_needed').length})
+                      Review Needed ({submissionsList.filter(s => getSubmissionDecision(s) === 'review_needed').length})
                     </button>
                     <button
                       type="button"
@@ -3520,21 +3540,20 @@ export default function AdminDashboard() {
                         border: '1px solid rgba(239,68,68,0.3)',
                       }}
                     >
-                      Rejected ({submissionsList.filter(s => (s.scores?.decision || (s.overall_score < 55 ? 'rejected' : '')) === 'rejected').length})
+                      Rejected ({submissionsList.filter(s => getSubmissionDecision(s) === 'rejected').length})
                     </button>
                   </div>
 
                   {submissionsList
                     .filter(sub => {
                       if (submissionDecisionFilter === 'all') return true;
-                      const decision = sub.scores?.decision || (sub.overall_score >= 70 ? 'qualified' : 'review_needed');
-                      return decision === submissionDecisionFilter;
+                      return getSubmissionDecision(sub) === submissionDecisionFilter;
                     })
                     .map(sub => {
                     const isExpanded = expandedSubmissionId === sub.id;
                     const score = sub.overall_score || 0;
                     const scoreColor = score >= 70 ? '#22c55e' : score >= 50 ? '#f59e0b' : '#ef4444';
-                    const decision = sub.scores?.decision || (score >= 70 ? 'qualified' : score >= 55 ? 'review_needed' : 'rejected');
+                    const decision = getSubmissionDecision(sub);
 
                     return (
                       <div
@@ -3695,7 +3714,7 @@ export default function AdminDashboard() {
                                         style={{ width: '120px', height: '90px', objectFit: 'cover', borderRadius: '4px', display: 'block' }}
                                       />
                                       <div style={{ fontSize: '10px', fontWeight: '700', color: '#38bdf8', marginTop: '4px', textTransform: 'capitalize' }}>
-                                        {snap.trigger.replace(/_/g, ' ')}
+                                        {(snap.trigger || 'checkpoint').replace(/_/g, ' ')}
                                       </div>
                                       <div style={{ fontSize: '9px', color: 'rgba(255,255,255,0.4)' }}>
                                         {new Date(snap.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
@@ -3868,7 +3887,7 @@ export default function AdminDashboard() {
       {/* Printable Evaluation Report Dialog */}
       {printingSubmission && (
         <div
-          className="admin-modal-backdrop"
+          className="admin-modal-overlay"
           onClick={() => setPrintingSubmission(null)}
           style={{ zIndex: 1200 }}
         >
@@ -4011,7 +4030,7 @@ export default function AdminDashboard() {
                         style={{ width: '120px', height: '90px', objectFit: 'cover', borderRadius: '4px', display: 'block' }}
                       />
                       <div style={{ fontSize: '10px', fontWeight: '700', color: '#38bdf8', marginTop: '4px', textTransform: 'capitalize' }}>
-                        {snap.trigger.replace(/_/g, ' ')}
+                        {(snap.trigger || 'checkpoint').replace(/_/g, ' ')}
                       </div>
                       <div style={{ fontSize: '9px', color: 'rgba(255,255,255,0.4)' }}>
                         {new Date(snap.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
@@ -4096,7 +4115,7 @@ export default function AdminDashboard() {
 
       {/* Personalized Candidate Invites Modal */}
       {showPersonalizedInvitesModal && activeSetForInvites && (
-        <div className="admin-modal-backdrop" onClick={() => setShowPersonalizedInvitesModal(false)}>
+        <div className="admin-modal-overlay" onClick={() => setShowPersonalizedInvitesModal(false)}>
           <div
             className="admin-modal"
             style={{ maxWidth: '680px', width: '92%', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '16px', padding: '28px' }}
@@ -4270,7 +4289,7 @@ export default function AdminDashboard() {
                           onClick={() => {
                             navigator.clipboard.writeText(candidateUrl);
                             setCopiedIndividualLink(email);
-                            setTimeout(() => setCopiedIndividualLink(null), 2500);
+                            scheduleTimer('copiedIndividualLink', () => setCopiedIndividualLink(null), 2500);
                           }}
                           style={{
                             background: isCopied ? 'rgba(34,197,94,0.15)' : 'rgba(99,102,241,0.15)',
@@ -4364,7 +4383,7 @@ export default function AdminDashboard() {
                       }).join('\n');
                       navigator.clipboard.writeText(allLinksText);
                       setSuccess('All candidate join links copied to clipboard!');
-                      setTimeout(() => setShowPersonalizedInvitesModal(false), 800);
+                      scheduleTimer('closeInvitesModal', () => setShowPersonalizedInvitesModal(false), 800);
                     }}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                   >

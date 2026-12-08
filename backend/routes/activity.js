@@ -12,7 +12,7 @@ router.post('/update', authenticateToken, async (req, res) => {
     try {
         const userId = req.user.id;
 
-        const { date, seconds } = req.body;
+        const { date, seconds } = req.body || {};
         if (!date || seconds === undefined) {
             return res.status(400).json({ error: 'Missing date or seconds' });
         }
@@ -74,7 +74,7 @@ router.get('/weekly', authenticateToken, async (req, res) => {
 
         const today = new Date();
         const sevenDaysAgo = new Date(today);
-        sevenDaysAgo.setDate(today.getDate() - 7);
+        sevenDaysAgo.setUTCDate(today.getUTCDate() - 7);
 
         const dateStr = sevenDaysAgo.toISOString().split('T')[0];
 

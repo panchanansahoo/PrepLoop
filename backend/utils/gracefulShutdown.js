@@ -99,25 +99,53 @@ class GracefulShutdownManager {
       shutdownTimeoutMs: this.shutdownTimeout,
     });
 
+    // Guarantee eventual process termination even if connections or cleanup hang
+    const totalBudgetMs = this.shutdownTimeout + this.forceExitTimeout;
+    const hardExitTimer = setTimeout(() => {
+      logger.error('Forcing process exit after shutdown deadline exceeded', { totalBudgetMs });
+      process.exit(1);
+    }, totalBudgetMs);
+    if (typeof hardExitTimer.unref === 'function') {
+      hardExitTimer.unref();
+    }
+
     try {
       // 1. Signal all operations to stop accepting new work
       this.abortController.abort();
 
-      // 2. Stop accepting new connections
-      await this.stopAcceptingConnections();
+      // 2. Stop accepting new HTTP connections without waiting for active sockets yet
+      const serverClosedPromise = this.stopAcceptingConnections();
 
-      // 3. Wait for in-flight requests to complete (with timeout)
+      // 3. Close WebSocket servers & idle keep-alive sockets so server.close() cannot deadlock
+      await this.closeWebSocketServices();
+      if (typeof this.server.closeIdleConnections === 'function') {
+        this.server.closeIdleConnections();
+      }
+
+      // 4. Wait for in-flight HTTP requests to complete (with timeout)
       await this.waitForInflightRequests();
 
-      // 4. Close database pools and other resources
+      if (typeof this.server.closeAllConnections === 'function') {
+        this.server.closeAllConnections();
+      }
+
+      // Wait briefly for server.close callback after draining connections
+      await Promise.race([
+        serverClosedPromise,
+        new Promise((resolve) => setTimeout(resolve, this.forceExitTimeout)),
+      ]);
+
+      // 5. Close database pools and remaining resources after HTTP requests have drained
       await this.closeResources();
 
+      clearTimeout(hardExitTimer);
       logger.info('Graceful shutdown completed', {
         durationMs: Date.now() - this.shutdownStartTime,
       });
 
       process.exit(0);
     } catch (err) {
+      clearTimeout(hardExitTimer);
       logger.error('Error during graceful shutdown', {
         error: err.message,
         stack: err.stack,
@@ -126,6 +154,37 @@ class GracefulShutdownManager {
 
       // Force exit after timeout
       this.scheduleForceExit();
+    }
+  }
+
+  /**
+   * Close WebSocket servers early so upgraded connections do not block server.close()
+   */
+  async closeWebSocketServices(resources = {}) {
+    const hasCustomResources = resources && Object.keys(resources).length > 0;
+    if (!hasCustomResources && this._wsServicesClosed) {
+      return;
+    }
+    if (!hasCustomResources) {
+      this._wsServicesClosed = true;
+    }
+    const mergedResources = { ...this.resources, ...resources };
+    if (mergedResources.realtimeInterviewService?.close) {
+      try {
+        logger.debug('Closing realtime interview WebSocket service');
+        await mergedResources.realtimeInterviewService.close();
+      } catch (wsErr) {
+        logger.warn('Error closing realtime interview service', { error: wsErr?.message });
+      }
+    }
+
+    if (mergedResources.collaborationService?.close) {
+      try {
+        logger.debug('Closing collaboration WebSocket service');
+        await mergedResources.collaborationService.close();
+      } catch (collabErr) {
+        logger.warn('Error closing collaboration service', { error: collabErr?.message });
+      }
     }
   }
 
@@ -195,24 +254,8 @@ class GracefulShutdownManager {
         }
       }
 
-      // 2. Close active WebSocket services
-      if (mergedResources.realtimeInterviewService?.close) {
-        try {
-          logger.debug('Closing realtime interview WebSocket service');
-          mergedResources.realtimeInterviewService.close();
-        } catch (wsErr) {
-          logger.warn('Error closing realtime interview service', { error: wsErr?.message });
-        }
-      }
-
-      if (mergedResources.collaborationService?.close) {
-        try {
-          logger.debug('Closing collaboration WebSocket service');
-          mergedResources.collaborationService.close();
-        } catch (collabErr) {
-          logger.warn('Error closing collaboration service', { error: collabErr?.message });
-        }
-      }
+      // 2. Ensure WebSocket services are closed (idempotent if already closed)
+      await this.closeWebSocketServices(resources);
 
       // 3. Stop background workers and queue intervals
       if (mergedResources.deferredJobQueue?.destroy) {
@@ -221,6 +264,23 @@ class GracefulShutdownManager {
           mergedResources.deferredJobQueue.destroy();
         } catch (queueErr) {
           logger.warn('Error destroying deferred job queue', { error: queueErr?.message });
+        }
+      }
+
+      // 4. Close PostgreSQL pool if available
+      if (typeof mergedResources.closePool === 'function') {
+        try {
+          logger.debug('Closing PostgreSQL pool');
+          await mergedResources.closePool();
+        } catch (poolErr) {
+          logger.warn('Error closing PostgreSQL pool', { error: poolErr?.message });
+        }
+      } else if (typeof mergedResources.db?.closePool === 'function') {
+        try {
+          logger.debug('Closing PostgreSQL pool');
+          await mergedResources.db.closePool();
+        } catch (poolErr) {
+          logger.warn('Error closing PostgreSQL pool', { error: poolErr?.message });
         }
       }
 

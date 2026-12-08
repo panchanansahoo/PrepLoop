@@ -63,21 +63,30 @@ export default function HRDashboard() {
   const loadSlots = async () => {
     try {
       const res = await authFetch(buildHrApiUrl('/hr/my-slots'), { headers: getHeaders() });
-      if (res.ok) setSlots(await res.json());
+      if (res.ok) {
+        const data = await res.json();
+        setSlots(Array.isArray(data) ? data : []);
+      }
     } catch (err) { console.error(err); }
   };
 
   const loadBookings = async () => {
     try {
       const res = await authFetch(buildHrApiUrl('/hr/my-bookings'), { headers: getHeaders() });
-      if (res.ok) setBookings(await res.json());
+      if (res.ok) {
+        const data = await res.json();
+        setBookings(Array.isArray(data) ? data : []);
+      }
     } catch (err) { console.error(err); }
   };
 
   const loadJobs = async () => {
     try {
       const res = await authFetch(buildHrApiUrl('/hr/my-jobs'), { headers: getHeaders() });
-      if (res.ok) setJobs(await res.json());
+      if (res.ok) {
+        const data = await res.json();
+        setJobs(Array.isArray(data) ? data : []);
+      }
     } catch (err) { console.error(err); }
   };
 
@@ -114,14 +123,19 @@ export default function HRDashboard() {
   };
 
   const completeInterview = async (bookingId) => {
-    const rating = prompt('Rate the interview (1-5):');
-    if (!rating) return;
+    const ratingInput = prompt('Rate the interview (1-5):');
+    if (!ratingInput) return;
+    const parsedRating = Number.parseInt(ratingInput.trim(), 10);
+    if (!Number.isInteger(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+      alert('Please enter a valid rating between 1 and 5.');
+      return;
+    }
     const feedback = prompt('Any feedback for the student?') || '';
     try {
       const res = await authFetch(buildHrApiUrl(`/hr/complete/${bookingId}`), {
         method: 'PUT',
         headers: getHeaders(),
-        body: JSON.stringify({ rating: parseInt(rating), feedback }),
+        body: JSON.stringify({ rating: parsedRating, feedback }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -172,9 +186,11 @@ export default function HRDashboard() {
 
   const formatDate = (d) => new Date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const formatTime = (t) => {
+    if (!t || typeof t !== 'string' || !t.includes(':')) return t || '—';
     const [h, m] = t.split(':');
-    const hr = parseInt(h);
-    return `${hr > 12 ? hr - 12 : hr || 12}:${m} ${hr >= 12 ? 'PM' : 'AM'}`;
+    const hr = Number.parseInt(h, 10);
+    if (Number.isNaN(hr)) return t;
+    return `${hr > 12 ? hr - 12 : hr || 12}:${m ?? '00'} ${hr >= 12 ? 'PM' : 'AM'}`;
   };
 
   const cardStyle = {

@@ -288,10 +288,18 @@ export default function JobTracker() {
   const [matchedLoading, setMatchedLoading] = useState(false);
   const [matchedError, setMatchedError] = useState(null);
   const [lastRefreshed, setLastRefreshed] = useState(null);
+  const toastTimerRef = useRef(null);
+  const copiedTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    clearTimeout(toastTimerRef.current);
+    clearTimeout(copiedTimerRef.current);
+  }, []);
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type });
-    setTimeout(() => {
+    clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
       setToast((current) => (current?.message === message ? null : current));
     }, 4000);
   }, []);
@@ -689,7 +697,8 @@ export default function JobTracker() {
       await navigator.clipboard.writeText(emailText);
       setCopiedId(card.id);
       showToast(`Follow-up email template for ${card.company} copied to clipboard!`);
-      setTimeout(() => setCopiedId(null), 2500);
+      clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopiedId(null), 2500);
     } catch {
       showToast('Could not copy to clipboard. Please allow clipboard permissions.', 'error');
     }

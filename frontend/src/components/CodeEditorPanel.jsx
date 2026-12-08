@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Editor from '@monaco-editor/react';
 import { Code2, X, Play, RotateCcw, Loader2, CheckCircle } from 'lucide-react';
 import './CodeEditorPanel.css';
@@ -34,10 +34,18 @@ export default function CodeEditorPanel({
 }) {
     const [lineCount, setLineCount] = useState(1);
     const activeTemplate = BOILERPLATE[language] || BOILERPLATE.python;
+    const hasAppliedInitialTemplateRef = useRef(false);
 
     useEffect(() => {
-        if (isOpen && !code) {
-            onCodeChange(activeTemplate);
+        if (!isOpen) {
+            hasAppliedInitialTemplateRef.current = false;
+            return;
+        }
+        if (!hasAppliedInitialTemplateRef.current) {
+            hasAppliedInitialTemplateRef.current = true;
+            if (!code) {
+                onCodeChange(activeTemplate);
+            }
         }
     }, [activeTemplate, code, isOpen, onCodeChange]);
 

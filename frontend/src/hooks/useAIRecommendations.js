@@ -11,13 +11,17 @@ export default function useAIRecommendations(enrichedRoots, guideProgressById = 
         const collectGuides = (nodes) => {
             nodes.forEach((node) => {
                 if (node.guide) {
-                    const progress = guideProgressById[node.guide.id] || {};
+                    const progress =
+                        (guideProgressById instanceof Map
+                            ? guideProgressById.get(node.guide.id)
+                            : guideProgressById?.[node.guide.id]) || {};
+                    const remainingCount = progress.remainingCount || 0;
                     allGuides.push({
                         ...node.guide,
                         nodeId: node.id,
                         completed: progress.isComplete || false,
                         solvedCount: progress.solvedCount || 0,
-                        totalCount: progress.solvedCount ? progress.solvedCount + progress.remainingCount : node.guide.problemCount || 0,
+                        totalCount: progress.totalCount || (progress.solvedCount ? progress.solvedCount + remainingCount : node.guide.problemCount || 0),
                         difficulty: node.difficulty || 'Medium',
                         lineage: node.lineage || [],
                         parent: node.parent,
@@ -167,7 +171,8 @@ export default function useAIRecommendations(enrichedRoots, guideProgressById = 
             if (guide.completed) completionByBranch[branch].completed += 1;
         });
 
-        const maxCompletion = Math.max(...Object.values(completionByBranch).map((b) => (b.total > 0 ? b.completed / b.total : 0)));
+        const branchRates = Object.values(completionByBranch).map((b) => (b.total > 0 ? b.completed / b.total : 0));
+        const maxCompletion = branchRates.length > 0 ? Math.max(...branchRates) : 0;
         const underdevelopedBranches = Object.entries(completionByBranch)
             .filter(([, data]) => data.total > 0 && data.completed / data.total < maxCompletion - 0.2)
             .map(([branch]) => branch);

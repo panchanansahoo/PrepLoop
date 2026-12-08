@@ -322,6 +322,7 @@ function DesignCanvas({ problem, onBack }) {
     const [simElapsed, setSimElapsed] = useState(0);
     const simTickRef = useRef(null);
     const packetIdRef = useRef(0);
+    const chaosTimersRef = useRef([]);
 
     // Simulation engine
     useEffect(() => {
@@ -358,13 +359,29 @@ function DesignCanvas({ problem, onBack }) {
         return () => { if (simTickRef.current) clearInterval(simTickRef.current); };
     }, [simRunning, simPaused, simSpeed, simTraffic, nodes, connections, nodeConfigs, simChaosEvents, simChaosTargets]);
 
-    const stopSimulation = useCallback(() => {
-        setSimRunning(false); setSimPaused(false); setSimNodeStatus({}); setSimPackets([]); setSimElapsed(0);
-        setSimChaosEvents(new Set()); setSimChaosTargets(new Set()); setSimMetrics({ rps: 0, avgLatency: 0, errorRate: 0, cost: 0 });
+    const clearChaosTimers = useCallback(() => {
+        chaosTimersRef.current.forEach(clearTimeout);
+        chaosTimersRef.current = [];
     }, []);
 
+    useEffect(() => clearChaosTimers, [clearChaosTimers]);
+
+    const stopSimulation = useCallback(() => {
+        clearChaosTimers();
+        setSimRunning(false); setSimPaused(false); setSimNodeStatus({}); setSimPackets([]); setSimElapsed(0);
+        setSimChaosEvents(new Set()); setSimChaosTargets(new Set()); setSimMetrics({ rps: 0, avgLatency: 0, errorRate: 0, cost: 0 });
+    }, [clearChaosTimers]);
+
     const triggerChaos = useCallback((chaosId) => {
-        setSimChaosEvents(prev => { const n = new Set(prev); if (n.has(chaosId)) { n.delete(chaosId); return n; } n.add(chaosId); return n; });
+        const isEnabling = !simChaosEvents.has(chaosId);
+        setSimChaosEvents(prev => {
+            const n = new Set(prev);
+            if (n.has(chaosId)) n.delete(chaosId);
+            else n.add(chaosId);
+            return n;
+        });
+        if (!isEnabling) return;
+
         if (chaosId === 'server-crash') {
             const compute = nodes.filter(n => ['app-server','worker','serverless','scheduler'].includes(n.componentId));
             if (compute.length > 0) { const t = compute[Math.floor(Math.random() * compute.length)]; setSimChaosTargets(prev => { const n = new Set(prev); n.add(t.id); return n; }); }
@@ -373,8 +390,14 @@ function DesignCanvas({ problem, onBack }) {
             const ncs = nodes.filter(n => !['web-client','mobile-client','iot-device'].includes(n.componentId));
             if (ncs.length > 0) { const t = ncs[Math.floor(Math.random() * ncs.length)]; setSimChaosTargets(prev => { const n = new Set(prev); n.add(t.id); return n; }); }
         }
-        if (chaosId === 'traffic-spike') { setTimeout(() => { setSimChaosEvents(prev => { const n = new Set(prev); n.delete('traffic-spike'); return n; }); }, 10000); }
-    }, [nodes]);
+        if (chaosId === 'traffic-spike') {
+            const timerId = setTimeout(() => {
+                chaosTimersRef.current = chaosTimersRef.current.filter(id => id !== timerId);
+                setSimChaosEvents(prev => { const n = new Set(prev); n.delete('traffic-spike'); return n; });
+            }, 10000);
+            chaosTimersRef.current.push(timerId);
+        }
+    }, [nodes, simChaosEvents]);
 
     const fixNode = useCallback((nodeId) => {
         setSimChaosTargets(prev => { const n = new Set(prev); n.delete(nodeId); return n; });
@@ -395,20 +418,6 @@ function DesignCanvas({ problem, onBack }) {
         const s = hist.history[Math.min(hist.history.length - 1, hist.index + 1)];
         if (s) { setNodes(s.nodes); setConnections(s.connections); }
     }, [hist]);
-
-    // Keyboard shortcuts
-    useEffect(() => {
-        const handler = (e) => {
-            if (e.ctrlKey && e.key === 'z') { e.preventDefault(); undo(); }
-            if (e.ctrlKey && e.key === 'y') { e.preventDefault(); redo(); }
-            if (e.key === 'Delete' && selectedNode) {
-                deleteNode(selectedNode);
-            }
-            if (e.key === 'Escape') { setConnectingFrom(null); setSelectedNode(null); setSelectedConn(null); }
-        };
-        window.addEventListener('keydown', handler);
-        return () => window.removeEventListener('keydown', handler);
-    }, [undo, redo, selectedNode]);
 
     const findOpenPosition = useCallback((existingNodes) => {
         const W = 160, H = 96, PAD = 20;
@@ -456,6 +465,22 @@ function DesignCanvas({ problem, onBack }) {
         pushHistory(un, uc);
     }, [nodes, connections, selectedNode, pushHistory]);
 
+    // Keyboard shortcuts
+    useEffect(() => {
+        const handler = (e) => {
+            const tag = e.target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+            if (e.ctrlKey && e.key === 'z') { e.preventDefault(); undo(); }
+            if (e.ctrlKey && e.key === 'y') { e.preventDefault(); redo(); }
+            if (e.key === 'Delete' && selectedNode) {
+                deleteNode(selectedNode);
+            }
+            if (e.key === 'Escape') { setConnectingFrom(null); setSelectedNode(null); setSelectedConn(null); }
+        };
+        window.addEventListener('keydown', handler);
+        return () => window.removeEventListener('keydown', handler);
+    }, [undo, redo, selectedNode, deleteNode]);
+
     const duplicateNode = useCallback((nodeId) => {
         const orig = nodes.find(n => n.id === nodeId);
         if (!orig) return;
@@ -471,8 +496,14 @@ function DesignCanvas({ problem, onBack }) {
         e.preventDefault();
         const data = e.dataTransfer.getData('application/json');
         if (!data) return;
-        const comp = JSON.parse(data);
-        addNode(comp, e.clientX, e.clientY);
+        try {
+            const comp = JSON.parse(data);
+            if (comp && comp.id) {
+                addNode(comp, e.clientX, e.clientY);
+            }
+        } catch {
+            // Ignore malformed or non-JSON drag payloads
+        }
     }, [addNode]);
 
     // Node drag on canvas
@@ -481,7 +512,8 @@ function DesignCanvas({ problem, onBack }) {
         e.stopPropagation();
         const node = nodes.find(n => n.id === nodeId);
         if (!node) return;
-        const rect = canvasRef.current.getBoundingClientRect();
+        const rect = canvasRef.current?.getBoundingClientRect();
+        if (!rect) return;
         const mouseX = (e.clientX - rect.left - viewTransform.x) / viewTransform.scale;
         const mouseY = (e.clientY - rect.top - viewTransform.y) / viewTransform.scale;
         setDragNode(nodeId);
@@ -499,7 +531,7 @@ function DesignCanvas({ problem, onBack }) {
             setPanStart({ x: e.clientX, y: e.clientY });
             return;
         }
-        if (!dragNode) return;
+        if (!dragNode || !rect) return;
         let x = (e.clientX - rect.left - viewTransform.x) / viewTransform.scale - dragOffset.x;
         let y = (e.clientY - rect.top - viewTransform.y) / viewTransform.scale - dragOffset.y;
         if (snapEnabled) { x = snap(x); y = snap(y); }
@@ -630,6 +662,7 @@ function DesignCanvas({ problem, onBack }) {
                     components: nodes.map(n => n.label)
                 }),
             });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             setFeedback(data.feedback || data);
         } catch {
@@ -988,7 +1021,7 @@ function DesignCanvas({ problem, onBack }) {
                                     ))}
                                 </div>
                                 {simChaosEvents.size > 0 && (
-                                    <button onClick={() => { setSimChaosEvents(new Set()); setSimChaosTargets(new Set()); }} className="sd-sim-reset-chaos-btn" title="Reset All Faults">
+                                    <button onClick={() => { clearChaosTimers(); setSimChaosEvents(new Set()); setSimChaosTargets(new Set()); }} className="sd-sim-reset-chaos-btn" title="Reset All Faults">
                                         <RotateCcw size={11} /> Reset
                                     </button>
                                 )}

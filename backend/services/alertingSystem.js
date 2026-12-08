@@ -55,11 +55,35 @@ class AlertingSystem {
   }
 
   setupEmailTransporter() {
-    if (this.config.emailConfig.host) {
+    if (this.config.emailConfig.host && this.config.emailConfig.auth?.pass) {
       this.emailTransporter = nodemailer.createTransport(this.config.emailConfig);
       logger.info('Email transporter configured');
     } else {
+      this.emailTransporter = null;
       logger.warn('Email configuration missing, email alerts disabled');
+    }
+  }
+
+  _pruneStores() {
+    const MAX_ALERTS = 1000;
+    const MAX_INCIDENTS = 500;
+    while (this.alerts.size > MAX_ALERTS) {
+      const oldestKey = this.alerts.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.alerts.delete(oldestKey);
+    }
+    if (this.incidents.size > MAX_INCIDENTS) {
+      for (const [id, inc] of this.incidents.entries()) {
+        if (this.incidents.size <= MAX_INCIDENTS) break;
+        if (inc.status === 'resolved') {
+          this.incidents.delete(id);
+        }
+      }
+      while (this.incidents.size > MAX_INCIDENTS) {
+        const oldestKey = this.incidents.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.incidents.delete(oldestKey);
+      }
     }
   }
 
@@ -104,12 +128,13 @@ class AlertingSystem {
     if (this.alertHistory.length > 1000) {
       this.alertHistory.shift();
     }
+    this._pruneStores();
 
     // Create or update incident
     const incidentId = this.trackIncident(fullAlert);
     fullAlert.incidentId = incidentId;
 
-    // Send through all channels
+    // Send through all configured channels
     const results = await Promise.allSettled([
       this.sendSlackAlert(fullAlert),
       this.sendEmailAlert(fullAlert),
@@ -118,9 +143,9 @@ class AlertingSystem {
 
     results.forEach((result, index) => {
       const channel = ['slack', 'email', 'webhook'][index];
-      if (result.status === 'fulfilled') {
+      if (result.status === 'fulfilled' && result.value === true) {
         fullAlert.channels.push(channel);
-      } else {
+      } else if (result.status === 'rejected') {
         logger.error(`Failed to send ${channel} alert`, { error: result.reason });
       }
     });
@@ -140,7 +165,7 @@ class AlertingSystem {
    */
   async sendSlackAlert(alert) {
     if (!this.config.slackWebhook) {
-      return;
+      return false;
     }
 
     const color = {
@@ -200,6 +225,7 @@ class AlertingSystem {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000),
     });
 
     if (!response.ok) {
@@ -207,6 +233,7 @@ class AlertingSystem {
     }
 
     logger.debug('Slack alert sent', { alertId: alert.id });
+    return true;
   }
 
   /**
@@ -214,7 +241,7 @@ class AlertingSystem {
    */
   async sendEmailAlert(alert) {
     if (!this.emailTransporter) {
-      return;
+      return false;
     }
 
     const subject = `[${alert.severity.toUpperCase()}] ${alert.title}`;
@@ -275,6 +302,7 @@ class AlertingSystem {
     });
 
     logger.debug('Email alert sent', { alertId: alert.id });
+    return true;
   }
 
   /**
@@ -282,13 +310,14 @@ class AlertingSystem {
    */
   async sendWebhookAlert(alert) {
     if (!this.config.webhookUrl) {
-      return;
+      return false;
     }
 
     const response = await fetch(this.config.webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(alert),
+      signal: AbortSignal.timeout(5000),
     });
 
     if (!response.ok) {
@@ -296,6 +325,7 @@ class AlertingSystem {
     }
 
     logger.debug('Webhook alert sent', { alertId: alert.id });
+    return true;
   }
 
   /**
@@ -363,7 +393,7 @@ class AlertingSystem {
     });
 
     // Send recovery notification
-    this.sendAlert({
+    void this.sendAlert({
       severity: 'info',
       title: `✅ Incident Resolved: ${incident.metric}`,
       message: `The issue with ${incident.metric} has been resolved.`,
@@ -373,7 +403,7 @@ class AlertingSystem {
         duration: `${Math.round(incident.duration / 1000)}s`,
         alertCount: incident.count,
       },
-    });
+    }).catch(() => {});
 
     return true;
   }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import apiClient from '../utils/apiClient';
@@ -202,6 +202,11 @@ export default function ResetPassword() {
     const [ready, setReady] = useState(false);
     const [resetAccessToken, setResetAccessToken] = useState('');
     const navigate = useNavigate();
+    const redirectTimerRef = useRef(null);
+
+    useEffect(() => {
+        return () => clearTimeout(redirectTimerRef.current);
+    }, []);
 
     useEffect(() => {
         const hash = window.location.hash || '';
@@ -308,7 +313,8 @@ export default function ResetPassword() {
                 { skipAuthRefresh: true, skipRetry: true }
             );
             setSuccess(true);
-            setTimeout(() => navigate('/login'), 3000);
+            clearTimeout(redirectTimerRef.current);
+            redirectTimerRef.current = setTimeout(() => navigate('/login'), 3000);
         } catch (err) {
             if (!err?.response) {
                 setError('Unable to reach the server. Please check your connection and try again.');

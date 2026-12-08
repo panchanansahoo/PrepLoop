@@ -166,7 +166,7 @@ export function ProblemRow({
             <div style={{ display: 'flex', justifyContent: 'center' }}>
                 {problem.editorial ? (
                     <Link
-                        to={`/patterns/${pattern.id}/${problem.id}`}
+                        to={`/patterns/${pattern.id}`}
                         onClick={(e) => e.stopPropagation()}
                         style={{
                             padding: '4px 10px',
@@ -260,6 +260,10 @@ export function ProblemRow({
             {/* AI hint */}
             <div style={{ display: 'flex', justifyContent: 'center' }}>
                 <button
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onSolveProblem && onSolveProblem(problem.id);
+                    }}
                     style={{
                         background: 'linear-gradient(135deg, rgba(168,85,247,0.08), rgba(139,92,246,0.04))',
                         borderRadius: 6,

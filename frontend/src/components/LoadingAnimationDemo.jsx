@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import LoadingAnimation from '../LoadingAnimation';
+import LoadingAnimation from './LoadingAnimation';
 
 /**
  * LoadingAnimationDemo Component

@@ -262,7 +262,15 @@ function VisualizerView({ algorithm, onBack }) {
         setSteps(newSteps);
     }, [selectedAlgo, customInput, searchTarget, inputMode]);
 
-    useEffect(() => { regenerateSteps(); }, [selectedAlgo]);
+    const prevAlgoRef = useRef(selectedAlgo);
+    useEffect(() => {
+        if (prevAlgoRef.current !== selectedAlgo) {
+            prevAlgoRef.current = selectedAlgo;
+            regenerateSteps();
+        } else if (inputMode === 'preset1') {
+            regenerateSteps();
+        }
+    }, [selectedAlgo, inputMode]);
 
     useEffect(() => {
         if (isPlaying && currentStep < steps.length - 1) {
@@ -629,8 +637,10 @@ function VisualizerView({ algorithm, onBack }) {
 
                     {/* Center: progress bar */}
                     <div className="viz-progress-wrap" onClick={(e) => {
+                        if (steps.length <= 1) return;
                         const rect = e.currentTarget.getBoundingClientRect();
-                        const pct = (e.clientX - rect.left) / rect.width;
+                        if (!rect.width) return;
+                        const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
                         setCurrentStep(Math.round(pct * (steps.length - 1)));
                     }}>
                         <div className="viz-progress-track">

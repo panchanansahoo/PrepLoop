@@ -73,7 +73,7 @@ export default function FAQScreen({ navigation }) {
                     <TouchableOpacity
                         style={styles.contactBtn}
                         onPress={() =>
-                            Linking.openURL("mailto:support@preploop.com").catch(() =>
+                            Linking.openURL("mailto:support@preploop.me").catch(() =>
                                 Alert.alert("Error", "Could not open email app.")
                             )
                         }

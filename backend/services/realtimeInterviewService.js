@@ -13,6 +13,7 @@ import { InterviewPromptService } from './interviewPromptService.js';
 import ProactiveSuggestionService from './interviewSuggestionService.js';
 import { evaluateFresherAnswer } from './interviewAnswerEvaluator.js';
 import { callTurnScoring } from './llmRouter.js';
+import quotaGuard, { DEGRADATION_MODES } from './quotaGuard.js';
 import { interviewTelemetryService } from './interviewTelemetryService.js';
 
 /**
@@ -51,6 +52,10 @@ function getGroqClient() {
 }
 
 export const DEFAULT_RECONNECT_TTL_MS = 60_000;
+const MAX_ACTIVE_SESSIONS = 500;
+const MAX_DISCONNECTED_SESSIONS = 500;
+const MAX_CONVERSATION_ENTRIES = 200;
+const MAX_PENDING_EARLY_MESSAGES = 20;
 
 export function getReconnectTtlMs() {
   const parsed = Number(process.env.INTERVIEW_RECONNECT_TTL_MS);
@@ -63,6 +68,22 @@ class RealtimeInterviewService {
     this.sessions = new Map(); // sessionId -> { ws, context, state }
     this.disconnectedSessions = new Map(); // sessionId -> { context, state, disconnectedAt, timeoutTimer }
     this.heartbeatInterval = null;
+  }
+
+  _trimConversation(context) {
+    if (Array.isArray(context?.conversation) && context.conversation.length > MAX_CONVERSATION_ENTRIES) {
+      context.conversation.splice(0, context.conversation.length - MAX_CONVERSATION_ENTRIES);
+    }
+  }
+
+  _evictOverflow(map, maxSize, onEvict = null) {
+    while (map.size >= maxSize) {
+      const oldestKey = map.keys().next().value;
+      if (!oldestKey) break;
+      const entry = map.get(oldestKey);
+      map.delete(oldestKey);
+      if (onEvict) onEvict(oldestKey, entry);
+    }
   }
 
   initialize(server, { noServer = false } = {}) {
@@ -99,7 +120,77 @@ class RealtimeInterviewService {
         ws.isAlive = true;
       });
 
+      let authReady = false;
+      let isClosed = false;
+      let fallbackSessionId = null;
+      const pendingMessages = [];
+
+      const dispatchParsedMessage = async (rawData) => {
+        const message = JSON.parse(rawData.toString());
+        const activeId = ws._sessionId || fallbackSessionId;
+        if (activeId) {
+          await this.handleMessage(activeId, message);
+        }
+      };
+
+      // Attach listeners synchronously so early client frames are buffered, never dropped
+      ws.on('message', async (data) => {
+        if (!authReady) {
+          if (pendingMessages.length < MAX_PENDING_EARLY_MESSAGES) {
+            pendingMessages.push(data);
+          }
+          return;
+        }
+        try {
+          await dispatchParsedMessage(data);
+        } catch (err) {
+          console.error('[RealtimeInterview] Message error:', err);
+          safeSend(ws, {
+            type: 'error',
+            error: err.message,
+          });
+        }
+      });
+
+      ws.on('close', () => {
+        isClosed = true;
+        const activeId = ws._sessionId || fallbackSessionId;
+        if (!activeId) return;
+        console.log(`[RealtimeInterview] Disconnected: ${activeId}`);
+        const currentSession = this.sessions.get(activeId);
+        if (currentSession && currentSession.ws === ws) {
+          const ttlMs = getReconnectTtlMs();
+          const timeoutTimer = setTimeout(() => {
+            if (this.disconnectedSessions.has(activeId)) {
+              console.log(`[RealtimeInterview] Session grace window (${ttlMs}ms) expired, purging session: ${activeId}`);
+              this.disconnectedSessions.delete(activeId);
+            }
+          }, ttlMs);
+          if (timeoutTimer.unref) timeoutTimer.unref();
+
+          this._evictOverflow(this.disconnectedSessions, MAX_DISCONNECTED_SESSIONS, (_k, evicted) => {
+            if (evicted?.timeoutTimer) clearTimeout(evicted.timeoutTimer);
+          });
+
+          this.disconnectedSessions.set(activeId, {
+            userId: currentSession.userId || ws._userId,
+            context: currentSession.context,
+            state: currentSession.state,
+            disconnectedAt: Date.now(),
+            timeoutTimer,
+          });
+          this.sessions.delete(activeId);
+        }
+      });
+
+      ws.on('error', (err) => {
+        console.error('[RealtimeInterview] WebSocket error:', err);
+      });
+
       const userId = await this.extractUserId(req);
+      if (isClosed || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+        return;
+      }
       if (!userId) {
         ws.close(1008, 'Unauthorized: Valid Supabase auth token required');
         return;
@@ -119,7 +210,24 @@ class RealtimeInterviewService {
       let sessionId = requestedSessionId;
       let resumed = false;
 
-      if (sessionId && this.disconnectedSessions.has(sessionId)) {
+      if (sessionId && this.sessions.has(sessionId)) {
+        const existingActive = this.sessions.get(sessionId);
+        if (existingActive.userId && existingActive.userId !== userId) {
+          ws.close(1008, 'Unauthorized: Cannot hijack active session belonging to another user');
+          return;
+        }
+        // Re-attach same owner cleanly without discarding active session context
+        const oldWs = existingActive.ws;
+        existingActive.ws = ws;
+        ws._sessionId = sessionId;
+        fallbackSessionId = sessionId;
+        resumed = true;
+        if (oldWs && oldWs !== ws && oldWs.readyState === WebSocket.OPEN) {
+          try {
+            oldWs.close(1000, 'Superseded by reconnected client');
+          } catch { /* ignore */ }
+        }
+      } else if (sessionId && this.disconnectedSessions.has(sessionId)) {
         const saved = this.disconnectedSessions.get(sessionId);
         if (saved.userId && saved.userId !== userId) {
           ws.close(1008, 'Unauthorized: Cannot resume session belonging to another user');
@@ -129,6 +237,7 @@ class RealtimeInterviewService {
         this.disconnectedSessions.delete(sessionId);
 
         if (saved.context) {
+          saved.context.userId = saved.context.userId || userId;
           saved.context.turns = saved.context.turns || 0;
           saved.context.scoreHistory = saved.context.scoreHistory || [];
           saved.context.consecutiveLowScores = saved.context.consecutiveLowScores || 0;
@@ -141,6 +250,7 @@ class RealtimeInterviewService {
           saved.context.usedProblemIds = Array.isArray(saved.context.usedProblemIds) ? saved.context.usedProblemIds : [];
         }
 
+        this._evictOverflow(this.sessions, MAX_ACTIVE_SESSIONS);
         const restoredSession = {
           ws,
           userId,
@@ -164,6 +274,7 @@ class RealtimeInterviewService {
         console.log(`[RealtimeInterview] New connection: ${sessionId}`);
 
         const newContext = {
+          userId,
           conversation: [],
           questionIndex: 0,
           company: 'General',
@@ -185,6 +296,7 @@ class RealtimeInterviewService {
           tags: [],
         };
 
+        this._evictOverflow(this.sessions, MAX_ACTIVE_SESSIONS);
         // Initialize session
         this.sessions.set(sessionId, {
           ws,
@@ -205,6 +317,8 @@ class RealtimeInterviewService {
 
       const activeSession = this.sessions.get(sessionId);
       ws._sessionId = sessionId;
+      fallbackSessionId = sessionId;
+      authReady = true;
 
       // Send connected / resumed message
       safeSend(ws, {
@@ -214,49 +328,19 @@ class RealtimeInterviewService {
         timestamp: Date.now(),
       });
 
-      // Handle messages
-      ws.on('message', async (data) => {
+      // Drain any messages received while authentication was in flight
+      while (pendingMessages.length > 0 && !isClosed) {
+        const queued = pendingMessages.shift();
         try {
-          const message = JSON.parse(data.toString());
-          const activeId = ws._sessionId || sessionId;
-          await this.handleMessage(activeId, message);
+          await dispatchParsedMessage(queued);
         } catch (err) {
-          console.error('[RealtimeInterview] Message error:', err);
+          console.error('[RealtimeInterview] Buffered message error:', err);
           safeSend(ws, {
             type: 'error',
             error: err.message,
           });
         }
-      });
-
-      // Handle disconnect with 60s grace period
-      ws.on('close', () => {
-        const activeId = ws._sessionId || sessionId;
-        console.log(`[RealtimeInterview] Disconnected: ${activeId}`);
-        const currentSession = this.sessions.get(activeId);
-        if (currentSession) {
-          const ttlMs = getReconnectTtlMs();
-          const timeoutTimer = setTimeout(() => {
-            if (this.disconnectedSessions.has(activeId)) {
-              console.log(`[RealtimeInterview] Session grace window (${ttlMs}ms) expired, purging session: ${activeId}`);
-              this.disconnectedSessions.delete(activeId);
-            }
-          }, ttlMs);
-
-          this.disconnectedSessions.set(activeId, {
-            userId: currentSession.userId || ws._userId,
-            context: currentSession.context,
-            state: currentSession.state,
-            disconnectedAt: Date.now(),
-            timeoutTimer,
-          });
-          this.sessions.delete(activeId);
-        }
-      });
-
-      ws.on('error', (err) => {
-        console.error(`[RealtimeInterview] WebSocket error:`, err);
-      });
+      }
     });
 
     console.log('[RealtimeInterview] WebSocket server initialized');
@@ -276,37 +360,46 @@ class RealtimeInterviewService {
     const session = this.sessions.get(sessionId);
     if (!session) return;
 
-    const { ws, context: _context } = session;
-
-    switch (message.type) {
-      case 'start':
-        await this.handleStart(session, message);
-        break;
-
-      case 'answer':
-        await this.handleAnswer(session, message);
-        break;
-
-      case 'transcript':
-        await this.handleTranscript(session, message);
-        break;
-
-      case 'ping':
-        safeSend(ws, { type: 'pong', timestamp: Date.now() });
-        break;
-
-      case 'resume':
-        await this.handleResume(sessionId, session, message);
-        break;
-
-      case 'request_suggestion':
-      case 'silence_detected':
-        this.handleSuggestion(session, message);
-        break;
-
-      default:
-        console.warn(`[RealtimeInterview] Unknown message type: ${message.type}`);
+    const { ws } = session;
+    if (message?.type === 'ping') {
+      safeSend(ws, { type: 'pong', timestamp: Date.now() });
+      return;
     }
+
+    // Serialize mutating turns per session so concurrent frames cannot interleave state
+    const runTurn = async () => {
+      const latestSession = this.sessions.get(ws._sessionId || sessionId) || session;
+      switch (message.type) {
+        case 'start':
+          await this.handleStart(latestSession, message);
+          break;
+
+        case 'answer':
+          await this.handleAnswer(latestSession, message);
+          this._trimConversation(latestSession.context);
+          break;
+
+        case 'transcript':
+          await this.handleTranscript(latestSession, message);
+          break;
+
+        case 'resume':
+          await this.handleResume(ws._sessionId || sessionId, latestSession, message);
+          break;
+
+        case 'request_suggestion':
+        case 'silence_detected':
+          this.handleSuggestion(latestSession, message);
+          break;
+
+        default:
+          console.warn(`[RealtimeInterview] Unknown message type: ${message.type}`);
+      }
+    };
+
+    const next = (session._turnQueue || Promise.resolve()).then(runTurn, runTurn);
+    session._turnQueue = next;
+    await next;
   }
 
   handleSuggestion(session, message) {
@@ -343,6 +436,18 @@ class RealtimeInterviewService {
     if (!resumeId) {
       safeSend(session.ws, { type: 'error', error: 'Missing sessionId for resume' });
       return;
+    }
+
+    if (this.sessions.has(resumeId) && resumeId !== currentSessionId) {
+      const activeTarget = this.sessions.get(resumeId);
+      if (activeTarget?.userId && session.userId && activeTarget.userId !== session.userId) {
+        safeSend(session.ws, {
+          type: 'resume_failed',
+          reason: 'Unauthorized: Session belongs to another user',
+          sessionId: resumeId,
+        });
+        return;
+      }
     }
 
     if (this.disconnectedSessions.has(resumeId)) {
@@ -844,6 +949,13 @@ class RealtimeInterviewService {
   }
 
   async generateQuestion(context) {
+    const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    const mode = quotaGuard.getCurrentMode({ isNewSession: false });
+    const modelCheck = quotaGuard.canUseModel(fastModel, 350);
+    if (mode === DEGRADATION_MODES.WAITLIST || mode === DEGRADATION_MODES.MINIMAL || !modelCheck.allowed) {
+      return this.getFallbackQuestion(context);
+    }
+
     const groq = await getGroqClient();
     if (!groq) {
       return this.getFallbackQuestion(context);
@@ -862,7 +974,6 @@ Rules:
 
 Question:`;
 
-      const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
       const completion = await groq.chat.completions.create({
         model: fastModel,
         ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
@@ -871,11 +982,21 @@ Question:`;
         max_tokens: 300,
       }, { signal: AbortSignal.timeout(6000) });
 
+      quotaGuard.recordUsage({
+        provider: 'groq',
+        model: fastModel,
+        promptTokens: completion.usage?.prompt_tokens || 0,
+        completionTokens: completion.usage?.completion_tokens || 0,
+        totalTokens: completion.usage?.total_tokens || null,
+        userId: context?.userId || null,
+      });
+
       return completion.choices[0]?.message?.content?.trim() || this.getFallbackQuestion(context);
     } catch (err) {
+      quotaGuard.markProviderFailing(fastModel, 60_000);
       if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
         interviewTelemetryService.logEvent('interview.turn.llm_timeout', {
-          model: process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b',
+          model: fastModel,
           context: 'generateFirstQuestion',
         });
       }
@@ -885,7 +1006,12 @@ Question:`;
   }
 
   async generateNextQuestion(context, followUpDecision = null) {
-    const groq = await getGroqClient();
+    const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    const mode = quotaGuard.getCurrentMode({ isNewSession: false });
+    const modelCheck = quotaGuard.canUseModel(fastModel, 450);
+    const groq = (mode === DEGRADATION_MODES.WAITLIST || mode === DEGRADATION_MODES.MINIMAL || !modelCheck.allowed)
+      ? null
+      : await getGroqClient();
     if (!groq) {
       const fallback = this.getFallbackQuestion(context);
       if (followUpDecision?.recoveryPhrase && !fallback.includes(followUpDecision.recoveryPhrase)) {
@@ -956,7 +1082,6 @@ Next question:`;
         content: m.content,
       }));
 
-      const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
       const completion = await groq.chat.completions.create({
         model: fastModel,
         ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
@@ -967,6 +1092,15 @@ Next question:`;
         temperature: 0.7,
         max_tokens: 300,
       }, { signal: AbortSignal.timeout(6000) });
+
+      quotaGuard.recordUsage({
+        provider: 'groq',
+        model: fastModel,
+        promptTokens: completion.usage?.prompt_tokens || 0,
+        completionTokens: completion.usage?.completion_tokens || 0,
+        totalTokens: completion.usage?.total_tokens || null,
+        userId: context?.userId || null,
+      });
 
       const rawContent = completion.choices[0]?.message?.content?.trim();
       let generated = '';
@@ -986,9 +1120,10 @@ Next question:`;
       }
       return generated;
     } catch (err) {
+      quotaGuard.markProviderFailing(fastModel, 60_000);
       if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
         interviewTelemetryService.logEvent('interview.turn.llm_timeout', {
-          model: process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b',
+          model: fastModel,
           context: 'generateNextQuestion',
         });
       }

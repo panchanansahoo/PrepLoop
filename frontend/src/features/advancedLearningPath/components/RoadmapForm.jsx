@@ -4,10 +4,10 @@ import { COMPANY_PRESETS } from '../utils/roadmapData.js';
 import { todayISO } from '../utils/roadmapDateUtils.js';
 
 const TRACK_OPTIONS = [
-  { id: 'dsa', icon: Brain, label: 'DSA', desc: 'Core coding interviews', color: 'var(--dsa)' },
-  { id: 'apt', icon: Zap, label: 'Aptitude', desc: 'Quantitative & logical', color: 'var(--apt)' },
-  { id: 'sql', icon: Database, label: 'SQL', desc: 'Database queries', color: 'var(--sql)' },
-  { id: 'sys', icon: Layers, label: 'System Design', desc: 'Architecture & scaling', color: 'var(--sys)' },
+  { id: 'dsa', icon: Brain, label: 'DSA', desc: 'Core coding interviews', color: '#1D9E75', alpha: 'rgba(29, 158, 117, 0.12)' },
+  { id: 'apt', icon: Zap, label: 'Aptitude', desc: 'Quantitative & logical', color: '#BA7517', alpha: 'rgba(186, 117, 23, 0.12)' },
+  { id: 'sql', icon: Database, label: 'SQL', desc: 'Database queries', color: '#185FA5', alpha: 'rgba(24, 95, 165, 0.12)' },
+  { id: 'sys', icon: Layers, label: 'System Design', desc: 'Architecture & scaling', color: '#533AB7', alpha: 'rgba(83, 58, 183, 0.12)' },
 ];
 
 function Zap(props) {
@@ -100,7 +100,7 @@ export default function RoadmapForm({
             <label className="alp-field-label">Study Days / Week</label>
             <select value={aiDaysPerWeek} onChange={e => setAiDaysPerWeek(Number(e.target.value))} style={{ padding: '10px 14px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.03)', color: 'inherit', fontSize: 14 }}>
               {[4, 5, 6, 7].map(d => (
-                <option key={d} value={d}>{d} days - {['', '', '', 'Light', 'Standard', 'Dedicated', 'Intensive'][d]}</option>
+                <option key={d} value={d}>{d} days - {['', '', '', 'Light', 'Standard', 'Dedicated', 'Intensive', 'Maximum'][d]}</option>
               ))}
             </select>
           </div>
@@ -156,7 +156,7 @@ export default function RoadmapForm({
                   className={`alp-track-card ${isActive ? 'active' : ''}`}
                   style={{
                     '--track-color': opt.color,
-                    '--track-color-alpha': `${opt.color}16`,
+                    '--track-color-alpha': opt.alpha,
                     cursor: 'pointer',
                   }}
                   onClick={() => toggleTrack(opt.id)}

@@ -323,21 +323,21 @@ export async function executeAgentTool(toolName, args, context = {}) {
           // Check interview scores if available
           const { data: trends } = await supabaseAdmin
             .from('interview_performance_trends')
-            .select('overall_score, weak_areas')
+            .select('avg_score, interview_type')
             .eq('user_id', userId)
-            .order('created_at', { ascending: false })
+            .order('updated_at', { ascending: false })
             .limit(3);
 
           if (trends && trends.length > 0) {
             const avg = Math.round(
-              trends.reduce((sum, t) => sum + (Number(t.overall_score) || 75), 0) / trends.length
+              trends.reduce((sum, t) => sum + (Number(t.avg_score) || 75), 0) / trends.length
             );
             stats.recentScoreAvg = avg;
-            const collectedWeaknesses = trends
-              .flatMap((t) => t.weak_areas || [])
-              .filter(Boolean);
-            if (collectedWeaknesses.length > 0) {
-              stats.weakTopics = [...new Set(collectedWeaknesses)].slice(0, 3);
+            const weakTypes = trends
+              .filter((t) => Number(t.avg_score) > 0 && Number(t.avg_score) < 70 && t.interview_type)
+              .map((t) => t.interview_type);
+            if (weakTypes.length > 0) {
+              stats.weakTopics = [...new Set(weakTypes)].slice(0, 3);
             }
           }
         } catch (dbErr) {
@@ -594,12 +594,13 @@ export async function executeAgentTool(toolName, args, context = {}) {
 
     case 'analyze_code_snippet': {
       const { code, language = 'javascript', problemTitle } = args || {};
-      
+      const safeCode = typeof code === 'string' ? code : '';
+
       // Static algorithmic analyzer
-      const lineCount = code.split('\n').length;
-      const hasNestedLoops = /for\s*\(.*for\s*\(|while\s*\(.*while\s*\(/.test(code);
-      const hasRecursion = /function\s+(\w+)\s*\(.*?\)\s*\{[\s\S]*?\1\s*\(/.test(code);
-      const hasMapOrSet = /new\s+(Map|Set)\b|HashMap|HashSet|dict\(\)|set\(\)/.test(code);
+      const lineCount = safeCode ? safeCode.split('\n').length : 0;
+      const hasNestedLoops = /for\s*\(.*for\s*\(|while\s*\(.*while\s*\(/.test(safeCode);
+      const hasRecursion = /function\s+(\w+)\s*\(.*?\)\s*\{[\s\S]*?\1\s*\(/.test(safeCode);
+      const hasMapOrSet = /new\s+(Map|Set)\b|HashMap|HashSet|dict\(\)|set\(\)/.test(safeCode);
 
       let estimatedTime = 'O(N)';
       let estimatedSpace = 'O(1)';

@@ -109,11 +109,15 @@ export default function ArrayVisualizer({ step, algorithmId }) {
   const [changedIndices, setChangedIndices] = useState(new Set());
 
   useEffect(() => {
+    const prevArray = prevArrayRef.current;
+    prevArrayRef.current = [...array];
+    prevStepRef.current = step;
+
     // Detect value changes for flash animation
-    if (prevArrayRef.current && prevArrayRef.current.length === array.length) {
+    if (prevArray && prevArray.length === array.length) {
       const changed = new Set();
       for (let i = 0; i < array.length; i++) {
-        if (prevArrayRef.current[i] !== array[i]) changed.add(i);
+        if (prevArray[i] !== array[i]) changed.add(i);
       }
       if (changed.size > 0) {
         setChangedIndices(changed);
@@ -127,8 +131,6 @@ export default function ArrayVisualizer({ step, algorithmId }) {
       const timer = setTimeout(() => setSwapAnim(null), 550);
       return () => clearTimeout(timer);
     }
-    prevArrayRef.current = [...array];
-    prevStepRef.current = step;
   }, [step]);
 
   const getState = useCallback((index) => {

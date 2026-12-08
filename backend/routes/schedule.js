@@ -30,7 +30,7 @@ const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 // HR creates available time slots
 router.post('/slots', authenticateToken, requireHR, async (req, res) => {
   try {
-    const { slots } = req.body;
+    const { slots } = req.body || {};
     // slots: [{ date: '2026-04-01', startTime: '10:00', endTime: '11:00' }, ...]
 
     if (!slots || !Array.isArray(slots) || slots.length === 0) {
@@ -120,14 +120,19 @@ router.get('/my-slots', authenticateToken, requireHR, async (req, res) => {
 // HR deletes a slot (only if not booked)
 router.delete('/slots/:id', authenticateToken, requireHR, async (req, res) => {
   try {
-    const { error } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from('interview_slots')
       .delete()
       .eq('id', req.params.id)
       .eq('hr_id', req.user.id)
-      .eq('is_booked', false);
+      .eq('is_booked', false)
+      .select('id')
+      .maybeSingle();
 
     if (error) throw error;
+    if (!data) {
+      return res.status(404).json({ error: 'Slot not found, not owned by you, or already booked' });
+    }
     res.json({ success: true });
   } catch (error) {
     console.error('Error deleting slot:', error);

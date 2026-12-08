@@ -441,7 +441,7 @@ export default function CommunityHub() {
                 }}>Cancel</button>
                 <button type="submit" style={{
                   flex: 1, padding: '10px', borderRadius: 10, border: 'none',
-                  background: 'var(--info-main)', color: 'var(--text-primary)', fontSize: 14, fontWeight: 700,
+                  background: 'var(--info-main)', color: '#ffffff', fontSize: 14, fontWeight: 700,
                   cursor: 'pointer', fontFamily: 'inherit',
                 }}>Create Group</button>
               </div>

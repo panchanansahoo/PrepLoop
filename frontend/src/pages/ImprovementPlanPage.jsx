@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import ImprovementPlanSimple from '../components/ImprovementPlanSimple';
 import ImprovementProgressChart from '../components/ImprovementProgressChart';
 import { useImprovementPlan } from '../hooks/useImprovementPlan';
 import './ImprovementPlanPage.css';
 
 export default function ImprovementPlanPage() {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('plan');
   const { plan, getStats, getNextMilestone } = useImprovementPlan();
 
@@ -106,7 +108,7 @@ export default function ImprovementPlanPage() {
                       <div className="imp-detail-row">
                         <span className="imp-detail-label">Overall Trend:</span>
                         <span className="imp-detail-value">
-                          {plan.plan_data.overallTrend.replace(/_/g, ' ')}
+                          {(plan.plan_data?.overallTrend || 'N/A').replace(/_/g, ' ')}
                         </span>
                       </div>
                     </div>
@@ -208,7 +210,7 @@ export default function ImprovementPlanPage() {
                   <div className="imp-criteria">
                     <strong>Criteria:</strong>
                     <ul>
-                      {nextMilestone.criteria.map((criterion, idx) => (
+                      {(nextMilestone.criteria || []).map((criterion, idx) => (
                         <li key={idx}>• {criterion}</li>
                       ))}
                     </ul>
@@ -244,7 +246,7 @@ export default function ImprovementPlanPage() {
             <div className="imp-support">
               <h3>Need Help?</h3>
               <p>Stuck on a task or need guidance? We're here to help!</p>
-              <button className="imp-support-btn">Get Support</button>
+              <button type="button" className="imp-support-btn" onClick={() => navigate('/contact')}>Get Support</button>
             </div>
           </div>
         </div>

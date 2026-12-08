@@ -52,13 +52,42 @@ export function useRealTimeJobs(query = 'software developer', options = {}) {
     }
   }, [query]);
 
+  const fetchJobsRef = useRef(fetchJobs);
+  useEffect(() => { fetchJobsRef.current = fetchJobs; }, [fetchJobs]);
+
+  // Polling mechanism
+  const startPolling = useCallback(() => {
+    if (pollTimerRef.current) return;
+
+    fetchJobsRef.current(); // Initial fetch
+
+    pollTimerRef.current = setInterval(() => {
+      fetchJobsRef.current();
+    }, pollInterval);
+  }, [pollInterval]);
+
+  const stopPolling = useCallback(() => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
   // WebSocket connection
   const connectWebSocket = useCallback(() => {
     if (!useWebSocket || wsRef.current) return;
 
     try {
-      const wsUrl = API_URL.replace('http', 'ws');
-      const ws = new WebSocket(`${wsUrl}/jobs`);
+      const wsBase = API_URL
+        ? API_URL.replace(/^http/i, 'ws')
+        : typeof window !== 'undefined'
+          ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`
+          : '';
+      if (!wsBase) {
+        startPolling();
+        return;
+      }
+      const ws = new WebSocket(`${wsBase}/jobs`);
 
       ws.onopen = () => {
         console.log('WebSocket connected for job updates');
@@ -100,28 +129,7 @@ export function useRealTimeJobs(query = 'software developer', options = {}) {
       console.error('WebSocket setup error:', err);
       startPolling();
     }
-  }, [useWebSocket, query]);
-
-  const fetchJobsRef = useRef(fetchJobs);
-  useEffect(() => { fetchJobsRef.current = fetchJobs; }, [fetchJobs]);
-
-  // Polling mechanism
-  const startPolling = useCallback(() => {
-    if (pollTimerRef.current) return;
-
-    fetchJobsRef.current(); // Initial fetch
-
-    pollTimerRef.current = setInterval(() => {
-      fetchJobsRef.current();
-    }, pollInterval);
-  }, [pollInterval]);
-
-  const stopPolling = useCallback(() => {
-    if (pollTimerRef.current) {
-      clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-  }, []);
+  }, [useWebSocket, query, startPolling]);
 
   // Initialize
   useEffect(() => {
@@ -136,8 +144,13 @@ export function useRealTimeJobs(query = 'software developer', options = {}) {
     return () => {
       stopPolling();
       if (wsRef.current) {
-        wsRef.current.close();
+        const ws = wsRef.current;
         wsRef.current = null;
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        ws.close();
       }
     };
   }, [enabled, useWebSocket, connectWebSocket, startPolling, stopPolling]);

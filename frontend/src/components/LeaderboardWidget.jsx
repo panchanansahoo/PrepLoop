@@ -1,7 +1,9 @@
 import { Trophy, Crown, Medal, TrendingUp, Users } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 
 export default function LeaderboardWidget({ data }) {
+    const navigate = useNavigate();
     const { theme } = useTheme();
     const isLight = theme === 'light';
 
@@ -64,7 +66,10 @@ export default function LeaderboardWidget({ data }) {
                         <p style={{ margin: '2px 0 0', fontSize: '13px', color: c.muted, fontWeight: 500 }}>Global Prep League</p>
                     </div>
                 </div>
-                <button style={{
+                <button
+                    type="button"
+                    onClick={() => navigate('/community')}
+                    style={{
                     background: c.cardBg,
                     border: c.cardBorder,
                     borderRadius: '8px',

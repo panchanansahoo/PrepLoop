@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useContext, useRef } from 'react';
+import { useState, useEffect, useCallback, useContext, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ToastContext from '../context/ToastContext';
@@ -49,6 +49,23 @@ const parseStoredHistory = (rawValue) => {
   }
 };
 
+const matchesExperienceFilter = (job, filterExperience) => {
+  if (!filterExperience || filterExperience === 'all') return true;
+  const expText = String(job?.experience || '0 years').toLowerCase();
+  const nums = (expText.match(/\d+/g) || []).map(Number);
+
+  if (filterExperience === '0') {
+    return expText.includes('fresher') || expText.includes('entry') || expText.includes('intern') || (nums.length > 0 ? nums[0] === 0 : !job?.experience);
+  }
+  if (filterExperience === '1-3') {
+    return expText.includes('junior') || nums.some((n) => n >= 1 && n <= 3);
+  }
+  if (filterExperience === '3+') {
+    return expText.includes('senior') || expText.includes('lead') || nums.some((n) => n >= 3);
+  }
+  return true;
+};
+
 export default function JobUpdates() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -67,6 +84,9 @@ export default function JobUpdates() {
   const [activeCategory, _setActiveCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [filterLocation, setFilterLocation] = useState('');
+  const [filterType, setFilterType] = useState('');
+  const [filterExperience, setFilterExperience] = useState('');
   const [page, setPage] = useState(1);
   const [retryJobs, setRetryJobs] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -135,6 +155,8 @@ export default function JobUpdates() {
       const params = new URLSearchParams();
       if (activeCategory !== 'all') params.append('category', activeCategory);
       if (debouncedSearch) params.append('search', debouncedSearch);
+      if (filterLocation && filterLocation !== 'all') params.append('location', filterLocation);
+      if (filterType && filterType !== 'all') params.append('type', filterType);
       params.append('page', page.toString());
       params.append('limit', '100');
 
@@ -158,7 +180,7 @@ export default function JobUpdates() {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [activeCategory, debouncedSearch, page]);
+  }, [activeCategory, debouncedSearch, filterLocation, filterType, page]);
 
   useEffect(() => {
     if (isAiMode || isCareerOpsMode) {
@@ -531,6 +553,11 @@ export default function JobUpdates() {
     }
   };
 
+  const displayedJobs = useMemo(
+    () => (isAiMode ? jobs : jobs.filter((job) => matchesExperienceFilter(job, filterExperience))),
+    [jobs, isAiMode, filterExperience]
+  );
+
   const toggleSaveJob = async (job) => {
     if (!job) return;
 
@@ -667,7 +694,15 @@ export default function JobUpdates() {
             </div>
             <div className="job-filter-dropdowns">
               <div className="custom-select-wrapper">
-                <select className="job-select-exact" defaultValue="">
+                <select
+                  className="job-select-exact"
+                  aria-label="Filter by location"
+                  value={filterLocation}
+                  onChange={(e) => {
+                    setFilterLocation(e.target.value);
+                    setPage(1);
+                  }}
+                >
                   <option value="" disabled hidden>All Locations</option>
                   <option value="all">All Locations</option>
                   <option value="remote">Remote</option>
@@ -678,7 +713,15 @@ export default function JobUpdates() {
                 <ChevronDown size={14} className="select-chevron" />
               </div>
               <div className="custom-select-wrapper">
-                <select className="job-select-exact" defaultValue="">
+                <select
+                  className="job-select-exact"
+                  aria-label="Filter by job type"
+                  value={filterType}
+                  onChange={(e) => {
+                    setFilterType(e.target.value);
+                    setPage(1);
+                  }}
+                >
                   <option value="" disabled hidden>All Types</option>
                   <option value="all">All Types</option>
                   <option value="full-time">Full-Time</option>
@@ -687,7 +730,15 @@ export default function JobUpdates() {
                 <ChevronDown size={14} className="select-chevron" />
               </div>
               <div className="custom-select-wrapper">
-                <select className="job-select-exact" defaultValue="">
+                <select
+                  className="job-select-exact"
+                  aria-label="Filter by experience"
+                  value={filterExperience}
+                  onChange={(e) => {
+                    setFilterExperience(e.target.value);
+                    setPage(1);
+                  }}
+                >
                   <option value="" disabled hidden>All Experience</option>
                   <option value="all">All Experience</option>
                   <option value="0">0 years</option>
@@ -939,7 +990,7 @@ export default function JobUpdates() {
           )
           ) : (
             <>
-              <span>{loading ? 'Loading...' : `${jobs.length} job${jobs.length !== 1 ? 's' : ''} found`}</span>
+              <span>{loading ? 'Loading...' : `${displayedJobs.length} job${displayedJobs.length !== 1 ? 's' : ''} found`}</span>
               {debouncedSearch && <span className="search-tag">for "{debouncedSearch}"</span>}
             </>
           )}
@@ -976,7 +1027,7 @@ export default function JobUpdates() {
               <p>{error || aiError}</p>
               <button className="btn-retry" onClick={isAiMode ? () => handleAiSearch() : () => setRetryJobs(value => value + 1)}>Try Again</button>
             </div>
-          ) : jobs.length === 0 ? (
+          ) : displayedJobs.length === 0 ? (
             <div className="job-empty">
               {isAiMode ? (
                 <>
@@ -991,13 +1042,13 @@ export default function JobUpdates() {
                   <p>
                     {debouncedSearch
                       ? `No results for "${debouncedSearch}". Try a different search.`
-                      : 'No job listings available yet. Check back soon!'}
+                      : 'No job listings matching these filters right now.'}
                   </p>
                 </>
               )}
             </div>
           ) : (
-            jobs.map((job) => {
+            displayedJobs.map((job) => {
               const trackedApp = findTrackedApplication(job);
               const isSaved = savedJobs.includes(job.id) || Boolean(trackedApp);
               return (
@@ -1246,9 +1297,7 @@ function JobCard({
             <a href={job.apply_link} target="_blank" rel="noopener noreferrer" className="btn-apply-now-exact">
               Apply Now
             </a>
-          ) : (
-            <button type="button" className="btn-apply-now-exact">Apply Now</button>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

@@ -56,7 +56,7 @@ export default function AdminLibraryPanel() {
         try {
             setLoading(true);
             const data = await getBooks({ limit: 100 });
-            setAdminBooks(data.books);
+            setAdminBooks(Array.isArray(data?.books) ? data.books : []);
         } catch {
             setMessage({ type: 'error', text: 'Failed to load books' });
         } finally {
@@ -174,10 +174,11 @@ export default function AdminLibraryPanel() {
         });
     };
 
+    const needle = searchFilter.toLowerCase();
     const filteredBooks = adminBooks.filter(book =>
-        book.title.toLowerCase().includes(searchFilter.toLowerCase()) ||
-        book.author.toLowerCase().includes(searchFilter.toLowerCase()) ||
-        book.isbn.includes(searchFilter)
+        (book?.title || '').toLowerCase().includes(needle) ||
+        (book?.author || '').toLowerCase().includes(needle) ||
+        String(book?.isbn || '').toLowerCase().includes(needle)
     );
 
     // Check if user is admin
@@ -345,58 +346,56 @@ export default function AdminLibraryPanel() {
                             </div>
 
                             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                                {editingBook && (
-                                    <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: '16px', alignItems: 'start' }}>
-                                        <div style={{
-                                            width: '160px',
-                                            height: '220px',
-                                            borderRadius: '12px',
-                                            overflow: 'hidden',
-                                            border: isLight ? '1px solid #e5e7eb' : '1px solid var(--zinc-800)',
-                                            background: isLight ? '#f3f4f6' : '#0a0a0a',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center'
-                                        }}>
-                                            {formData.cover_url ? (
-                                                <img
-                                                    src={formData.cover_url}
-                                                    alt={`${editingBook.title} cover preview`}
-                                                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                                                />
-                                            ) : (
-                                                <div style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '16px', fontSize: '14px' }}>
-                                                    Add a cover URL to preview the book photo here.
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        <div>
-                                            <label style={{ display: 'block', marginBottom: '8px', fontWeight: '600' }}>
-                                                Cover Photo URL
-                                            </label>
-                                            <input
-                                                type="url"
-                                                name="cover_url"
-                                                value={formData.cover_url}
-                                                onChange={handleInputChange}
-                                                placeholder="https://..."
-                                                style={{
-                                                    width: '100%',
-                                                    padding: '10px',
-                                                    borderRadius: '8px',
-                                                    border: isLight ? '1px solid #e0e0e0' : '1px solid var(--zinc-800)',
-                                                    background: isLight ? '#f9f9f9' : '#0a0a0a',
-                                                    color: isLight ? '#1a1a2e' : 'white',
-                                                    fontSize: '14px'
-                                                }}
+                                <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: '16px', alignItems: 'start' }}>
+                                    <div style={{
+                                        width: '160px',
+                                        height: '220px',
+                                        borderRadius: '12px',
+                                        overflow: 'hidden',
+                                        border: isLight ? '1px solid #e5e7eb' : '1px solid var(--zinc-800)',
+                                        background: isLight ? '#f3f4f6' : '#0a0a0a',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center'
+                                    }}>
+                                        {formData.cover_url ? (
+                                            <img
+                                                src={formData.cover_url}
+                                                alt={`${formData.title || editingBook?.title || 'Book'} cover preview`}
+                                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                             />
-                                            <p style={{ marginTop: '8px', color: 'var(--text-secondary)', fontSize: '13px' }}>
-                                                Paste a new image URL to update the book cover.
-                                            </p>
-                                        </div>
+                                        ) : (
+                                            <div style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '16px', fontSize: '14px' }}>
+                                                Add a cover URL to preview the book photo here.
+                                            </div>
+                                        )}
                                     </div>
-                                )}
+
+                                    <div>
+                                        <label style={{ display: 'block', marginBottom: '8px', fontWeight: '600' }}>
+                                            Cover Photo URL
+                                        </label>
+                                        <input
+                                            type="url"
+                                            name="cover_url"
+                                            value={formData.cover_url}
+                                            onChange={handleInputChange}
+                                            placeholder="https://..."
+                                            style={{
+                                                width: '100%',
+                                                padding: '10px',
+                                                borderRadius: '8px',
+                                                border: isLight ? '1px solid #e0e0e0' : '1px solid var(--zinc-800)',
+                                                background: isLight ? '#f9f9f9' : '#0a0a0a',
+                                                color: isLight ? '#1a1a2e' : 'white',
+                                                fontSize: '14px'
+                                            }}
+                                        />
+                                        <p style={{ marginTop: '8px', color: 'var(--text-secondary)', fontSize: '13px' }}>
+                                            Paste an image URL to set or update the book cover.
+                                        </p>
+                                    </div>
+                                </div>
 
                                 {/* Title */}
                                 <div>

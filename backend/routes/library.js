@@ -156,14 +156,19 @@ router.delete('/admin/books/:id', authenticateToken, requireAdmin, async (req, r
   try {
     const { id } = req.params;
 
-    const { error } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from('library_books')
       .delete()
-      .eq('id', id);
+      .eq('id', id)
+      .select('id')
+      .maybeSingle();
 
     if (error) {
       console.error('Error deleting book:', error);
       return res.status(500).json({ error: 'Failed to delete book' });
+    }
+    if (!data) {
+      return res.status(404).json({ error: 'Book not found' });
     }
 
     res.json({ message: 'Book deleted successfully' });
@@ -291,17 +296,18 @@ router.get('/books/:id', async (req, res) => {
 // POST /api/library/reviews - Add a book review
 router.post('/reviews', authenticateToken, async (req, res) => {
   try {
-    const { book_id, rating, review_text } = req.body;
+    const { book_id, rating, review_text } = req.body || {};
+    const numericRating = Number(rating);
 
-    if (!book_id || !rating) {
+    if (!book_id || rating === undefined || rating === null) {
       return res.status(400).json({
         error: 'Book ID and rating are required'
       });
     }
 
-    if (rating < 1 || rating > 5) {
+    if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
       return res.status(400).json({
-        error: 'Rating must be between 1 and 5'
+        error: 'Rating must be an integer between 1 and 5'
       });
     }
 
@@ -312,7 +318,7 @@ router.post('/reviews', authenticateToken, async (req, res) => {
           {
             book_id,
             user_id: req.user.id,
-            rating,
+            rating: numericRating,
             review_text
           }
         ],
@@ -430,15 +436,20 @@ router.delete('/shelf/:book_id', authenticateToken, async (req, res) => {
   try {
     const { book_id } = req.params;
 
-    const { error } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from('library_user_shelves')
       .delete()
       .eq('user_id', req.user.id)
-      .eq('book_id', book_id);
+      .eq('book_id', book_id)
+      .select('book_id')
+      .maybeSingle();
 
     if (error) {
       console.error('Error removing from shelf:', error);
       return res.status(500).json({ error: 'Failed to remove from shelf' });
+    }
+    if (!data) {
+      return res.status(404).json({ error: 'Book not found on shelf' });
     }
 
     res.json({ message: 'Book removed from shelf' });

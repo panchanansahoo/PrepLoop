@@ -160,23 +160,33 @@ export const pickDeterministicItems = (items, count, seed) => {
   return result;
 };
 
+function normalizeEventTime(rawTime) {
+  const value = String(rawTime || '').trim();
+  if (!value) return '00:00:00';
+  const hhmmss = value.match(/^(\d{2}:\d{2}:\d{2})/);
+  if (hhmmss) return hhmmss[1];
+  const hhmm = value.match(/^(\d{2}:\d{2})/);
+  if (hhmm) return `${hhmm[1]}:00`;
+  return '00:00:00';
+}
+
 export const buildUpcomingItemsFromCalendar = (events = []) => {
   const now = new Date();
 
   return (events || [])
     .filter((evt) => {
       if (!evt?.event_date) return false;
-      const eventDate = new Date(`${evt.event_date}T${evt.event_time || '00:00'}:00`);
-      return eventDate >= now;
+      const eventDate = new Date(`${evt.event_date}T${normalizeEventTime(evt.event_time)}`);
+      return !Number.isNaN(eventDate.getTime()) && eventDate >= now;
     })
     .sort((a, b) => {
-      const left = new Date(`${a.event_date}T${a.event_time || '00:00'}:00`).getTime();
-      const right = new Date(`${b.event_date}T${b.event_time || '00:00'}:00`).getTime();
+      const left = new Date(`${a.event_date}T${normalizeEventTime(a.event_time)}`).getTime();
+      const right = new Date(`${b.event_date}T${normalizeEventTime(b.event_time)}`).getTime();
       return left - right;
     })
     .slice(0, 8)
     .map((evt) => {
-      const date = new Date(`${evt.event_date}T${evt.event_time || '00:00'}:00`);
+      const date = new Date(`${evt.event_date}T${normalizeEventTime(evt.event_time)}`);
       const rawTag = String(evt.tag || '').toLowerCase();
 
       let platform = 'PrepLoop';
@@ -332,7 +342,6 @@ export async function getComprehensiveUserStats(userId) {
       .update({
         daily_streak: currentStreak,
         best_streak: Math.max(bestStreak, currentStreak),
-        last_active_date: new Date().toISOString().split('T')[0],
       })
       .eq('id', userId);
   } catch (updateError) {

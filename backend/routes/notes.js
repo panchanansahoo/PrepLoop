@@ -31,10 +31,10 @@ router.post("/bookmark", authenticateToken, async (req, res) => {
             .insert({
                 user_id: req.user.id,
                 question_id: standalone ? null : questionId,
-                question_title: questionTitle || "Untitled",
-                question_type: questionType || "dsa",
-                tags: tags || [],
-                note: note || "",
+                question_title: String(questionTitle || "Untitled").trim().slice(0, 300),
+                question_type: typeof questionType === "string" && questionType.trim() ? questionType.trim().slice(0, 50) : "dsa",
+                tags: Array.isArray(tags) ? tags.slice(0, 20) : [],
+                note: typeof note === "string" ? note.slice(0, 20000) : "",
             })
             .select()
             .single();
@@ -156,13 +156,18 @@ router.put("/bookmark/:id/note", authenticateToken, async (req, res) => {
 // Delete bookmark
 router.delete("/bookmark/:id", authenticateToken, async (req, res) => {
     try {
-        const { error } = await supabaseAdmin
+        const { data, error } = await supabaseAdmin
             .from("bookmarks")
             .delete()
             .eq("id", req.params.id)
-            .eq("user_id", req.user.id);
+            .eq("user_id", req.user.id)
+            .select("id")
+            .maybeSingle();
 
         if (error) throw error;
+        if (!data) {
+            return res.status(404).json({ error: "Bookmark not found" });
+        }
         res.json({ success: true });
     } catch (error) {
         console.error("Delete bookmark error:", error);

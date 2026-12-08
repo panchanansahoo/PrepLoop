@@ -73,11 +73,28 @@ function SimulatorGame({ simulator, onComplete }) {
     );
 }
 
-function StarBuilder({ prompt, isSaved, onSave }) {
-    const [s, setS] = useState('');
-    const [t, setT] = useState('');
-    const [a, setA] = useState('');
-    const [r, setR] = useState('');
+const STAR_STORAGE_KEY_PREFIX = 'preploop_hr_star_';
+
+function loadSavedStarStory(topicId) {
+    try {
+        const raw = localStorage.getItem(`${STAR_STORAGE_KEY_PREFIX}${topicId}`);
+        const parsed = raw ? JSON.parse(raw) : null;
+        return {
+            s: parsed?.s || '',
+            t: parsed?.t || '',
+            a: parsed?.a || '',
+            r: parsed?.r || '',
+        };
+    } catch {
+        return { s: '', t: '', a: '', r: '' };
+    }
+}
+
+function StarBuilder({ prompt, initialStory, isSaved, onSave }) {
+    const [s, setS] = useState(initialStory?.s || '');
+    const [t, setT] = useState(initialStory?.t || '');
+    const [a, setA] = useState(initialStory?.a || '');
+    const [r, setR] = useState(initialStory?.r || '');
 
     const sections = [
         { key: 's', label: 'S - Situation', color: '#818cf8', placeholder: "Set the scene (e.g., 'At my last job, we were launching a major feature...')", value: s, onChange: e => setS(e.target.value), minH: 60 },
@@ -98,7 +115,7 @@ function StarBuilder({ prompt, isSaved, onSave }) {
                     </div>
                 ))}
             </div>
-            <button onClick={onSave}
+            <button onClick={() => onSave({ s, t, a, r })}
                 className={`lp-topic-complete-btn lp-topic-btn--full ${isSaved ? 'lp-topic-complete-btn--done' : ''}`}
                 style={!isSaved ? { background: '#f472b6', color: '#fff', cursor: 'pointer', width: '100%', justifyContent: 'center' } : { width: '100%', justifyContent: 'center' }}>
                 {isSaved ? <><Check size={18} /> Story Saved to Repository</> : 'Save STAR Story to Vault'}
@@ -234,9 +251,19 @@ export default function HRTopicLearning() {
 
                     {activeTab === 'star' && (
                         <StarBuilder
+                            key={topicId}
                             prompt={theoryData?.starPrompt || 'Structure your personal story.'}
+                            initialStory={loadSavedStarStory(topicId)}
                             isSaved={progress.starSaved}
-                            onSave={() => { markHRStarSaved(topicId); refresh(); }}
+                            onSave={(story) => {
+                                try {
+                                    localStorage.setItem(`${STAR_STORAGE_KEY_PREFIX}${topicId}`, JSON.stringify(story));
+                                } catch {
+                                    // Ignore storage failures in restricted contexts.
+                                }
+                                markHRStarSaved(topicId);
+                                refresh();
+                            }}
                         />
                     )}
                 </div>

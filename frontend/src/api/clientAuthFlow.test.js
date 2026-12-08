@@ -224,4 +224,47 @@ describe('API Client Auth Flow', () => {
       setTimeoutSpy.mockRestore();
     }
   });
+
+  it('strips Content-Type header when sending FormData so boundary is preserved', async () => {
+    const form = new FormData();
+    form.append('resume', new Blob(['hello'], { type: 'application/pdf' }), 'resume.pdf');
+
+    const config = {
+      headers: { 'Content-Type': 'application/json' },
+      method: 'post',
+      url: '/api/portfolio/profiles/import-resume',
+      data: form,
+    };
+
+    const result = await requestInterceptor(config);
+    expect(result.headers['Content-Type']).toBeUndefined();
+  });
+
+  it('still refreshes on 401 after a 429 retry on the same request config', async () => {
+    storageMap.set('refreshToken', 'old-refresh-token');
+    axios.post.mockResolvedValueOnce({ data: { token: 'fresh-after-429' } });
+
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation((fn) => {
+      if (typeof fn === 'function') fn();
+      return 1;
+    });
+
+    try {
+      const sharedConfig = { url: '/api/test', method: 'get', headers: {} };
+      await responseInterceptor({
+        response: { status: 429, headers: { 'retry-after': '1' } },
+        config: sharedConfig,
+      });
+
+      await responseInterceptor({
+        response: { status: 401 },
+        config: sharedConfig,
+      });
+
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(storageMap.get('token')).toBe('fresh-after-429');
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
 });

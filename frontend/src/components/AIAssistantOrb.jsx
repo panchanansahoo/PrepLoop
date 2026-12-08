@@ -54,6 +54,11 @@ export default function AIAssistantOrb() {
   const animFrameRef = useRef(null);
   const recognitionRef = useRef(null);
   const wakeRecognitionRef = useRef(null);
+  const wakeRetryTimerRef = useRef(null);
+  const wakeWordEnabledRef = useRef(wakeWordEnabled);
+  const wakeWordBlockedRef = useRef(wakeWordBlocked);
+  wakeWordEnabledRef.current = wakeWordEnabled;
+  wakeWordBlockedRef.current = wakeWordBlocked;
 
   // Load chat history on open
   useEffect(() => {
@@ -93,8 +98,13 @@ export default function AIAssistantOrb() {
           // no-op
         }
       }
+      if (wakeRetryTimerRef.current) {
+        clearTimeout(wakeRetryTimerRef.current);
+        wakeRetryTimerRef.current = null;
+      }
       if (wakeRecognitionRef.current) {
         try {
+          wakeRecognitionRef.current.onend = null;
           wakeRecognitionRef.current.stop();
         } catch {
           // no-op
@@ -119,6 +129,10 @@ export default function AIAssistantOrb() {
   }, [wakeWordEnabled]);
 
   const stopWakeWordRecognition = () => {
+    if (wakeRetryTimerRef.current) {
+      clearTimeout(wakeRetryTimerRef.current);
+      wakeRetryTimerRef.current = null;
+    }
     if (wakeRecognitionRef.current) {
       try {
         wakeRecognitionRef.current.onend = null;
@@ -218,7 +232,7 @@ export default function AIAssistantOrb() {
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     };
-  }, []);
+  }, [user]);
 
   const loadHistory = async () => {
     try {
@@ -379,10 +393,12 @@ export default function AIAssistantOrb() {
 
     recognition.onend = () => {
       wakeRecognitionRef.current = null;
-      if (!wakeWordEnabled || wakeWordBlocked) return;
+      if (!wakeWordEnabledRef.current || wakeWordBlockedRef.current) return;
       // Keep wake-word mode alive after natural pauses.
-      setTimeout(() => {
-        if (wakeWordEnabled && !wakeWordBlocked) {
+      if (wakeRetryTimerRef.current) clearTimeout(wakeRetryTimerRef.current);
+      wakeRetryTimerRef.current = setTimeout(() => {
+        wakeRetryTimerRef.current = null;
+        if (wakeWordEnabledRef.current && !wakeWordBlockedRef.current) {
           startWakeWordRecognition();
         }
       }, 300);
@@ -514,7 +530,11 @@ export default function AIAssistantOrb() {
     };
 
     recognitionRef.current = recognition;
-    recognition.start();
+    try {
+      recognition.start();
+    } catch {
+      setIsListening(false);
+    }
   };
 
   const clearChat = async () => {

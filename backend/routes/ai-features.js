@@ -450,100 +450,6 @@ router.post(
 );
 
 /**
- * GET /api/ai/interview/:sessionId/telemetry
- * Get interview telemetry snapshot for a session
- */
-router.get(
-  '/interview/:sessionId/telemetry',
-  authenticateToken,
-  validateRequest({ params: interviewSessionParamSchema }),
-  asyncHandler(async (req, res) => {
-    try {
-      const { sessionId } = req.params;
-      const userId = req.user.id;
-
-      const interview = await InterviewSimulatorService.getInterviewSession(sessionId, userId);
-      const context = interview.interview_context || {};
-
-      return res.status(200).json({
-        success: true,
-        data: {
-          sessionId,
-          stage: context.stage || context.interviewState?.stage || 'intake',
-          stageLabel: context.stageLabel || context.interviewState?.stageLabel || 'Intake & Setup',
-          current_scores: context.currentScores || null,
-          telemetry: context.telemetry || {
-            totalTurns: Number(context.turns || 0),
-            stageTransitions: [],
-            groundingHits: 0,
-            groundingHitRate: 0,
-            lastResponseLatencyMs: 0,
-            averageResponseLatencyMs: 0,
-            latestAnalysisScore: 0,
-            lastUpdatedAt: interview.updated_at || interview.created_at || new Date().toISOString(),
-          },
-        },
-      });
-    } catch (error) {
-      if (error.message === 'Interview session not found') {
-        return res.status(404).json({
-          success: false,
-          message: 'Interview session not found'
-        });
-      }
-
-      logger.error('Fetch interview telemetry error', { error: error.message });
-      return res.status(500).json({
-        success: false,
-        message: 'Failed to fetch interview telemetry'
-      });
-    }
-  })
-);
-
-/**
- * GET /api/ai/interview/:sessionId
- * Get interview session details
- */
-router.get(
-  '/interview/:sessionId',
-  authenticateToken,
-  (req, res, next) => {
-    if (req.params.sessionId === 'history') {
-      return next('route');
-    }
-    return next();
-  },
-  validateRequest({ params: interviewSessionParamSchema }),
-  asyncHandler(async (req, res) => {
-    try {
-      const { sessionId } = req.params;
-      const userId = req.user.id;
-
-      const interview = await InterviewSimulatorService.getInterviewSession(sessionId, userId);
-
-      return res.status(200).json({
-        success: true,
-        data: interview
-      });
-
-    } catch (error) {
-      if (error.message === 'Interview session not found') {
-        return res.status(404).json({
-          success: false,
-          message: 'Interview session not found'
-        });
-      }
-      logger.error('Fetch interview error', { error: error.message });
-      return res.status(500).json({
-        success: false,
-        message: 'Failed to fetch interview'
-      });
-    }
-  })
-);
-
-/**
  * GET /api/ai/interview/history
  * Get user's interview history with pagination
  */
@@ -657,6 +563,94 @@ router.get(
       });
     }
   }
+);
+
+/**
+ * GET /api/ai/interview/:sessionId/telemetry
+ * Get interview telemetry snapshot for a session
+ */
+router.get(
+  '/interview/:sessionId/telemetry',
+  authenticateToken,
+  validateRequest({ params: interviewSessionParamSchema }),
+  asyncHandler(async (req, res) => {
+    try {
+      const { sessionId } = req.params;
+      const userId = req.user.id;
+
+      const interview = await InterviewSimulatorService.getInterviewSession(sessionId, userId);
+      const context = interview.interview_context || {};
+
+      return res.status(200).json({
+        success: true,
+        data: {
+          sessionId,
+          stage: context.stage || context.interviewState?.stage || 'intake',
+          stageLabel: context.stageLabel || context.interviewState?.stageLabel || 'Intake & Setup',
+          current_scores: context.currentScores || null,
+          telemetry: context.telemetry || {
+            totalTurns: Number(context.turns || 0),
+            stageTransitions: [],
+            groundingHits: 0,
+            groundingHitRate: 0,
+            lastResponseLatencyMs: 0,
+            averageResponseLatencyMs: 0,
+            latestAnalysisScore: 0,
+            lastUpdatedAt: interview.updated_at || interview.created_at || new Date().toISOString(),
+          },
+        },
+      });
+    } catch (error) {
+      if (error.message === 'Interview session not found') {
+        return res.status(404).json({
+          success: false,
+          message: 'Interview session not found'
+        });
+      }
+
+      logger.error('Fetch interview telemetry error', { error: error.message });
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to fetch interview telemetry'
+      });
+    }
+  })
+);
+
+/**
+ * GET /api/ai/interview/:sessionId
+ * Get interview session details
+ */
+router.get(
+  '/interview/:sessionId',
+  authenticateToken,
+  validateRequest({ params: interviewSessionParamSchema }),
+  asyncHandler(async (req, res) => {
+    try {
+      const { sessionId } = req.params;
+      const userId = req.user.id;
+
+      const interview = await InterviewSimulatorService.getInterviewSession(sessionId, userId);
+
+      return res.status(200).json({
+        success: true,
+        data: interview
+      });
+
+    } catch (error) {
+      if (error.message === 'Interview session not found') {
+        return res.status(404).json({
+          success: false,
+          message: 'Interview session not found'
+        });
+      }
+      logger.error('Fetch interview error', { error: error.message });
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to fetch interview'
+      });
+    }
+  })
 );
 
 // ============ UTILITY ENDPOINTS ============

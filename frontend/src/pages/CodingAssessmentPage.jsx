@@ -159,11 +159,13 @@ export default function CodingAssessmentPage() {
   const isMultiRound = searchParams.get('multiRound') === 'true' || Boolean(multiRoundCtx?.multiRound);
 
   // Configurable parameters from URL or context
-  const initialDuration = parseInt(searchParams.get('duration') || searchParams.get('durationMinutes') || '60', 10);
+  const parsedDuration = parseInt(searchParams.get('duration') || searchParams.get('durationMinutes') || '60', 10);
+  const initialDuration = !Number.isNaN(parsedDuration) && parsedDuration > 0 ? parsedDuration : 60;
   const countParam = searchParams.get('count') || searchParams.get('questionCount');
   const initialQuestions = searchParams.get('questions') || searchParams.get('problemIds') || searchParams.get('q') || null;
   const parsedQuestionsCount = initialQuestions ? initialQuestions.split(',').filter(Boolean).length : 2;
-  const initialCount = countParam ? parseInt(countParam, 10) : (initialQuestions ? parsedQuestionsCount : 2);
+  const parsedCount = countParam ? parseInt(countParam, 10) : NaN;
+  const initialCount = !Number.isNaN(parsedCount) && parsedCount > 0 ? parsedCount : (initialQuestions ? parsedQuestionsCount : 2);
 
   // Consume assessment engine hook
   const assessment = useCodingAssessment({

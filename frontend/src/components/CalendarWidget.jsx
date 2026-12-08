@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import './CalendarWidget.css';
 import { ChevronLeft, ChevronRight, Calendar, Plus, X, Clock, Edit2, Trash2 } from 'lucide-react';
 import useCalendarEvents from '../hooks/useCalendarEvents';
@@ -51,6 +51,9 @@ export default function CalendarWidget() {
     const [editingEvent, setEditingEvent] = useState(null);
     const [newEvent, setNewEvent] = useState({ title: '', time: '', tag: 'study' });
     const [slideDir, setSlideDir] = useState('');
+    const slideTimerRef = useRef(null);
+
+    useEffect(() => () => clearTimeout(slideTimerRef.current), []);
 
     const { events, loading, addEvent, updateEvent, deleteEvent } = useCalendarEvents();
 
@@ -61,7 +64,8 @@ export default function CalendarWidget() {
 
     const prevMonth = () => {
         setSlideDir('slide-right');
-        setTimeout(() => setSlideDir(''), 300);
+        clearTimeout(slideTimerRef.current);
+        slideTimerRef.current = setTimeout(() => setSlideDir(''), 300);
         if (currentMonth === 0) { setCurrentMonth(11); setCurrentYear(y => y - 1); }
         else setCurrentMonth(m => m - 1);
         setSelectedDate(1);
@@ -69,7 +73,8 @@ export default function CalendarWidget() {
 
     const nextMonth = () => {
         setSlideDir('slide-left');
-        setTimeout(() => setSlideDir(''), 300);
+        clearTimeout(slideTimerRef.current);
+        slideTimerRef.current = setTimeout(() => setSlideDir(''), 300);
         if (currentMonth === 11) { setCurrentMonth(0); setCurrentYear(y => y + 1); }
         else setCurrentMonth(m => m + 1);
         setSelectedDate(1);

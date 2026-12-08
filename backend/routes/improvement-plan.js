@@ -3,10 +3,11 @@ import { authenticateToken } from '../middleware/auth.ts';
 import { supabaseAdmin } from '../db/index.js';
 import { ImprovementPlanService } from '../services/improvementPlanService.js';
 import { createLogger } from '../utils/structuredLogger.js';
-import { validateRequestBody } from '../middleware/validation.js'; // Assuming validation middleware exists
+import { validateRequestBody } from '../middleware/validation.js';
 
 const router = express.Router();
 const logger = createLogger('ImprovementPlan-Routes');
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * POST /api/improvement-plan/generate
@@ -90,7 +91,7 @@ router.get('/latest', authenticateToken, async (req, res) => {
 router.get('/history', authenticateToken, async (req, res) => {
   try {
     const userId = req.user.id;
-    const limit = Math.min(50, parseInt(req.query.limit) || 10);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
 
     const { data: plans, error } = await supabaseAdmin
       .from('improvement_plans')
@@ -122,6 +123,9 @@ router.get('/:planId', authenticateToken, async (req, res) => {
   try {
     const userId = req.user.id;
     const { planId } = req.params;
+    if (!UUID_REGEX.test(String(planId || ''))) {
+      return res.status(400).json({ success: false, message: 'Invalid planId' });
+    }
 
     const plan = await ImprovementPlanService.getPlanById(planId, userId);
 
@@ -172,7 +176,10 @@ router.post('/:planId/progress', authenticateToken, validateRequestBody({
   try {
     const userId = req.user.id;
     const { planId } = req.params;
-    const { completedTasks, notes } = req.body;
+    if (!UUID_REGEX.test(String(planId || ''))) {
+      return res.status(400).json({ success: false, message: 'Invalid planId' });
+    }
+    const { completedTasks, notes } = req.body || {};
 
     const updatedPlan = await ImprovementPlanService.updatePlanProgress(
       planId, 
@@ -209,6 +216,9 @@ router.post('/:planId/complete', authenticateToken, async (req, res) => {
   try {
     const userId = req.user.id;
     const { planId } = req.params;
+    if (!UUID_REGEX.test(String(planId || ''))) {
+      return res.status(400).json({ success: false, message: 'Invalid planId' });
+    }
 
     const completedPlan = await ImprovementPlanService.markPlanCompleted(planId, userId);
 
@@ -241,6 +251,9 @@ router.get('/:planId/stats', authenticateToken, async (req, res) => {
   try {
     const userId = req.user.id;
     const { planId } = req.params;
+    if (!UUID_REGEX.test(String(planId || ''))) {
+      return res.status(400).json({ success: false, message: 'Invalid planId' });
+    }
 
     const { data: plan, error } = await supabaseAdmin
       .from('improvement_plans')
@@ -258,9 +271,9 @@ router.get('/:planId/stats', authenticateToken, async (req, res) => {
 
     // Calculate statistics
     const progress = plan.progress || {};
-    const dailyPlan = plan.plan_data?.dailyPlan || [];
+    const dailyPlan = Array.isArray(plan.plan_data?.dailyPlan) ? plan.plan_data.dailyPlan : [];
     
-    const totalTasks = dailyPlan.reduce((count, day) => count + day.tasks.length, 0);
+    const totalTasks = dailyPlan.reduce((count, day) => count + (Array.isArray(day?.tasks) ? day.tasks.length : 0), 0);
     const completedTaskCount = progress.completedTasks ? progress.completedTasks.length : 0;
     const completionPercentage = totalTasks > 0 
       ? Math.round((completedTaskCount / totalTasks) * 100) 

@@ -248,7 +248,7 @@ export default function SettingsScreen({ navigation }) {
                         emoji="❓"
                         label="Help Center"
                         onPress={() =>
-                            Linking.openURL("https://preploop.com/help").catch(
+                            Linking.openURL("https://preploop.me/help").catch(
                                 () =>
                                     Alert.alert(
                                         "Cannot open link",
@@ -263,7 +263,7 @@ export default function SettingsScreen({ navigation }) {
                         label="Contact Support"
                         onPress={() =>
                             Linking.openURL(
-                                "mailto:support@preploop.com",
+                                "mailto:support@preploop.me",
                             ).catch(() =>
                                 Alert.alert(
                                     "Cannot open link",
@@ -278,7 +278,7 @@ export default function SettingsScreen({ navigation }) {
                         label="Privacy Policy"
                         onPress={() =>
                             Linking.openURL(
-                                "https://preploop.com/privacy",
+                                "https://preploop.me/privacy",
                             ).catch(() =>
                                 Alert.alert(
                                     "Cannot open link",
@@ -292,7 +292,7 @@ export default function SettingsScreen({ navigation }) {
                         emoji="📜"
                         label="Terms of Service"
                         onPress={() =>
-                            Linking.openURL("https://preploop.com/terms").catch(
+                            Linking.openURL("https://preploop.me/terms").catch(
                                 () =>
                                     Alert.alert(
                                         "Cannot open link",

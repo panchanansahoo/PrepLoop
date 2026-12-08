@@ -26,16 +26,16 @@ export class LeaderboardService {
    * Helper to get current ISO week number and year
    */
   static getWeeklyKey(date = new Date()): string {
-    const target = new Date(date.valueOf());
-    const dayNr = (date.getDay() + 6) % 7;
-    target.setDate(target.getDate() - dayNr + 3);
+    const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+    const dayNr = (target.getUTCDay() + 6) % 7;
+    target.setUTCDate(target.getUTCDate() - dayNr + 3);
     const firstThursday = target.valueOf();
-    target.setMonth(0, 1);
-    if (target.getDay() !== 4) {
-      target.setMonth(0, 1 + ((4 - target.getDay()) + 7) % 7);
+    target.setUTCMonth(0, 1);
+    if (target.getUTCDay() !== 4) {
+      target.setUTCMonth(0, 1 + ((4 - target.getUTCDay()) + 7) % 7);
     }
     const weekNumber = 1 + Math.ceil((firstThursday - target.valueOf()) / 604800000);
-    const year = target.getFullYear();
+    const year = target.getUTCFullYear();
     return `leaderboard:weekly:${year}_w${weekNumber}`;
   }
 

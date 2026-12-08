@@ -45,7 +45,7 @@ export async function sendStreakReminderEmail({ transporter, to, streak, name = 
   }
 
   return transporter.sendMail({
-    from: process.env.SMTP_FROM || 'PrepLoop <noreply@preploop.io>',
+    from: process.env.EMAIL_FROM || process.env.SMTP_FROM || 'PrepLoop <noreply@preploop.me>',
     to,
     subject: `🔥 Keep your ${streak}-day PrepLoop streak alive!`,
     text: `Hi ${name},\n\nYou're on a ${streak}-day practice streak on PrepLoop! Complete one DSA problem or mock interview question today to keep your streak alive.\n\nKeep going,\nThe PrepLoop Team`,
@@ -76,6 +76,7 @@ export async function runStreakReminderJob({
 
   let page = 0;
   let hasMore = true;
+  const remindedThisRun = new Set();
 
   while (hasMore) {
     const from = page * batchSize;
@@ -88,15 +89,22 @@ export async function runStreakReminderJob({
       .gt('current_streak', 0)
       .neq('last_active_date', today);
 
+    if (typeof streakQuery.order === 'function') {
+      streakQuery = streakQuery.order('user_id', { ascending: true });
+    }
+
     if (typeof streakQuery.range === 'function') {
       let { data, error } = await streakQuery.range(from, to);
       if (error && (error.code === '42703' || String(error.message || '').includes('last_reminded_date'))) {
-        const fallback = await supabase
+        let fallbackQuery = supabase
           .from('user_streaks')
           .select('user_id, current_streak, last_active_date')
           .gt('current_streak', 0)
-          .neq('last_active_date', today)
-          .range(from, to);
+          .neq('last_active_date', today);
+        if (typeof fallbackQuery.order === 'function') {
+          fallbackQuery = fallbackQuery.order('user_id', { ascending: true });
+        }
+        const fallback = await fallbackQuery.range(from, to);
         data = fallback.data;
         error = fallback.error;
       }
@@ -108,11 +116,15 @@ export async function runStreakReminderJob({
     } else {
       let { data, error } = await streakQuery;
       if (error && (error.code === '42703' || String(error.message || '').includes('last_reminded_date'))) {
-        const fallback = await supabase
+        let fallbackQuery = supabase
           .from('user_streaks')
           .select('user_id, current_streak, last_active_date')
           .gt('current_streak', 0)
           .neq('last_active_date', today);
+        if (typeof fallbackQuery.order === 'function') {
+          fallbackQuery = fallbackQuery.order('user_id', { ascending: true });
+        }
+        const fallback = await fallbackQuery;
         data = fallback.data;
         error = fallback.error;
       }
@@ -221,13 +233,15 @@ export async function runStreakReminderJob({
             }
 
             const alreadyReminded =
+              remindedThisRun.has(row.user_id) ||
               row.last_reminded_date === today ||
               tokens.some((t) => t.last_reminded_date === today);
 
-            if (alreadyReminded) {
+            if (alreadyReminded || !isStreakAtRisk(row.last_active_date, now)) {
               results.skipped++;
               continue;
             }
+            remindedThisRun.add(row.user_id);
 
             let reminded = false;
             const emailAllowed = !tokens.length || tokens.some((t) => t.email_reminders_enabled !== false);

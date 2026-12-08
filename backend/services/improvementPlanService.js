@@ -530,50 +530,77 @@ Provide recommendations in JSON format with keys:
     return plan || null;
   }
   
+  static async _invalidateUserPlanCache(userId) {
+    const redis = getRedis();
+    if (!redis) return;
+    try {
+      const pattern = `improvement_plan:${userId}:*`;
+      if (typeof redis.scanIterator === 'function') {
+        const keys = [];
+        for await (const key of redis.scanIterator({ MATCH: pattern, COUNT: 100 })) {
+          keys.push(key);
+        }
+        if (keys.length > 0 && typeof redis.del === 'function') {
+          await redis.del(keys);
+        }
+      } else if (typeof redis.keys === 'function') {
+        const keys = await redis.keys(pattern);
+        if (Array.isArray(keys) && keys.length > 0 && typeof redis.del === 'function') {
+          await redis.del(keys);
+        }
+      }
+    } catch (cacheErr) {
+      logger.warn('Cache invalidation failed', { userId, error: cacheErr.message });
+    }
+  }
+
   /**
    * Update progress on an improvement plan with enhanced validation
    */
-  static async updatePlanProgress(planId, userId, progressUpdates) {
-    const { completedTasks, notes } = progressUpdates;
+  static async updatePlanProgress(planId, userId, progressUpdates = {}) {
+    const { completedTasks, notes } = progressUpdates || {};
     
     const { data: plan, error: fetchError } = await supabaseAdmin
       .from('improvement_plans')
       .select('*')
       .eq('id', planId)
       .eq('user_id', userId)
-      .single();
+      .maybeSingle();
 
-    if (fetchError || !plan) {
+    if (fetchError) {
+      throw fetchError;
+    }
+    if (!plan) {
       throw new Error('Plan not found or unauthorized');
     }
+
+    const existingProgress = plan.progress || {};
+    const nextProgress = {
+      ...existingProgress,
+      completedTasks: completedTasks !== undefined
+        ? (Array.isArray(completedTasks) ? completedTasks : [])
+        : (existingProgress.completedTasks || []),
+      notes: notes !== undefined ? String(notes) : (existingProgress.notes || ''),
+      lastUpdated: new Date().toISOString(),
+    };
 
     const { data: updated, error: updateError } = await supabaseAdmin
       .from('improvement_plans')
       .update({
-        progress: {
-          ...(plan.progress || {}),
-          completedTasks: completedTasks || [],
-          lastUpdated: new Date().toISOString(),
-          notes: notes || ''
-        },
+        progress: nextProgress,
         updated_at: new Date().toISOString()
       })
       .eq('id', planId)
+      .eq('user_id', userId)
       .select()
-      .single();
+      .maybeSingle();
 
     if (updateError) throw updateError;
-
-    // Invalidate cache if Redis is available
-    const redis = getRedis();
-    if (redis) {
-      try {
-        const cacheKey = `improvement_plan:${userId}:${this._generateCacheKeyHash({planId})}`;
-        await redis.del(cacheKey);
-      } catch (cacheErr) {
-        logger.warn('Cache invalidation failed', { error: cacheErr.message });
-      }
+    if (!updated) {
+      throw new Error('Plan not found or unauthorized');
     }
+
+    await this._invalidateUserPlanCache(userId);
 
     return updated;
   }
@@ -587,11 +614,15 @@ Provide recommendations in JSON format with keys:
       .select('*')
       .eq('id', planId)
       .eq('user_id', userId)
-      .single();
+      .maybeSingle();
 
     if (error) {
       logger.error('Failed to fetch plan by ID', { planId, userId, error: error.message });
       throw error;
+    }
+
+    if (!plan) {
+      throw new Error('Plan not found');
     }
 
     return plan;
@@ -605,17 +636,24 @@ Provide recommendations in JSON format with keys:
       .from('improvement_plans')
       .update({ 
         status: 'completed', 
-        completed_at: new Date().toISOString() 
+        completed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       })
       .eq('id', planId)
       .eq('user_id', userId)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) {
       logger.error('Failed to mark plan as completed', { planId, userId, error: error.message });
       throw error;
     }
+
+    if (!data) {
+      throw new Error('Plan not found');
+    }
+
+    await this._invalidateUserPlanCache(userId);
 
     return data;
   }

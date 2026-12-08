@@ -25,6 +25,7 @@ export default function InterviewPlatform() {
   const handleCompleteInterview = (responses, scores) => {
     const interview = {
       ...currentInterview,
+      config: sessionConfig,
       responses,
       scores,
       completedAt: Date.now()
@@ -134,7 +135,7 @@ export default function InterviewPlatform() {
         )}
 
         {activeTab === 'recommendations' && (
-          <InterviewRecommendations />
+          <InterviewRecommendations onStartRecommended={() => setActiveTab('start')} />
         )}
       </div>
     </div>

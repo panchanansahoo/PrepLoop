@@ -23,7 +23,7 @@ const THRESHOLDS = {
   MAX_FAILED_AUTH_ATTEMPTS: 5,
   MAX_PAYLOAD_SIZE: 10 * 1024 * 1024, // 10MB
   SUSPICIOUS_PATTERNS: [
-        /(\.\.|\/etc\/|\/proc\/|\/sys\/)/i, // Path traversal
+        /(?:\.\.[/\\]|[/\\]\.\.|\/etc\/|\/proc\/|\/sys\/)/i, // Path traversal
         /(union.*select|insert.*into|drop.*table)/i, // SQL injection
         /(<script|javascript:|onerror=|onload=)/i, // XSS
         /(\.{2}\/|\.{2}\\)/i, // Directory traversal: ../ or ..\ (stateless)
@@ -194,21 +194,30 @@ export const enhancedSecurity = (options = {}) => {
         });
       }
 
-      // Validate content-type for POST/PUT/PATCH
+      // Validate content-type for POST/PUT/PATCH when a body or Content-Type header is present
       if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
         const contentType = req.headers['content-type'];
-        // SECURITY (M5): Accept form-urlencoded in addition to JSON and multipart
-        if (!contentType || (
-          !contentType.includes('application/json') && 
-          !contentType.includes('multipart/form-data') &&
-          !contentType.includes('application/x-www-form-urlencoded') &&
-          !contentType.includes('text/plain')
-        )) {
-          logger.warn('Invalid content-type', { ip, requestId, contentType });
-          return res.status(415).json({ 
-            error: 'Unsupported Media Type',
-            message: 'Content-Type must be application/json, multipart/form-data, or application/x-www-form-urlencoded'
-          });
+        const contentLength = Number.parseInt(req.headers['content-length'] || '0', 10);
+        const hasBody =
+          (Number.isFinite(contentLength) && contentLength > 0) ||
+          Boolean(req.headers['transfer-encoding']) ||
+          (req.body && typeof req.body === 'object' && (Buffer.isBuffer(req.body) ? req.body.length > 0 : Object.keys(req.body).length > 0)) ||
+          (typeof req.body === 'string' && req.body.length > 0);
+
+        if (hasBody || contentType) {
+          // SECURITY (M5): Accept form-urlencoded in addition to JSON and multipart
+          if (!contentType || (
+            !contentType.includes('application/json') &&
+            !contentType.includes('multipart/form-data') &&
+            !contentType.includes('application/x-www-form-urlencoded') &&
+            !contentType.includes('text/plain')
+          )) {
+            logger.warn('Invalid content-type', { ip, requestId, contentType });
+            return res.status(415).json({
+              error: 'Unsupported Media Type',
+              message: 'Content-Type must be application/json, multipart/form-data, or application/x-www-form-urlencoded'
+            });
+          }
         }
       }
 

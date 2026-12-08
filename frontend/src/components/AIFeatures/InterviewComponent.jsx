@@ -491,7 +491,10 @@ const InterviewComponent = ({ userId: _userId, onInterviewCompleted }) => {
               >
                 <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
                 <p className="text-xs mt-1 opacity-70">
-                  {msg.timestamp?.toLocaleTimeString()}
+                  {msg.timestamp ? (() => {
+                    const parsed = msg.timestamp instanceof Date ? msg.timestamp : new Date(msg.timestamp);
+                    return Number.isNaN(parsed.getTime()) ? '' : parsed.toLocaleTimeString();
+                  })() : ''}
                 </p>
               </div>
             </div>

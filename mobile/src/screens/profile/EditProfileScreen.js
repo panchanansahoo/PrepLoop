@@ -4,6 +4,7 @@ import {
     TouchableOpacity, StatusBar, Alert, KeyboardAvoidingView, Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAuth } from "../../context/AuthContext";
 import { userApi } from "../../api/userApi";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
@@ -38,6 +39,7 @@ function FieldGroup({ label, children }) {
 
 export default function EditProfileScreen({ navigation }) {
     const insets = useSafeAreaInsets();
+    const { updateUser } = useAuth();
     const [loading, setLoading] = useState(true);
     const [loadedProfile, setLoadedProfile] = useState(null);
     const [saving, setSaving] = useState(false);
@@ -111,6 +113,12 @@ export default function EditProfileScreen({ navigation }) {
                 ...(trimmedLinkedin !== initialLinkedin && {
                     socialLinks: { ...existingSocialLinks, linkedin: trimmedLinkedin },
                 }),
+            });
+            await updateUser?.({
+                fullName: fullName.trim(),
+                full_name: fullName.trim(),
+                experienceLevel,
+                experience_level: experienceLevel,
             });
             Alert.alert("Saved", "Your profile has been updated.", [
                 { text: "OK", onPress: () => navigation.goBack() },

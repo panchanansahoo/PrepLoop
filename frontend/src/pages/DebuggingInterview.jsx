@@ -202,7 +202,7 @@ export default function DebuggingInterview() {
               <span className="dbg-phase">3. Explain</span>
             </div>
             <div className="dbg-timer-right">
-              <button className="dbg-hint-btn" onClick={useHint} disabled={showHint}>
+              <button className="dbg-hint-btn" onClick={useHint} disabled={hintsUsed >= (challenge.hints?.length || 0)}>
                 <Lightbulb size={14} /> Hint ({hintsUsed})
               </button>
             </div>

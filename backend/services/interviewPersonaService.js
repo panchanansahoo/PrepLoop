@@ -23,7 +23,7 @@ export const COMPANY_CATEGORIES = {
 };
 
 export function getCompanyCategory(company) {
-  const id = company.toLowerCase();
+  const id = String(company || '').toLowerCase();
   for (const [cat, list] of Object.entries(COMPANY_CATEGORIES)) {
     if (list.some(c => id.includes(c))) return cat;
   }

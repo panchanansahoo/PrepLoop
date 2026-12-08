@@ -24,7 +24,10 @@ const githubHeaders = () => {
 
 const fetchJson = (url) => {
   return githubBreaker.execute(async () => {
-    const response = await fetch(url, { headers: githubHeaders() });
+    const response = await fetch(url, {
+      headers: githubHeaders(),
+      signal: AbortSignal.timeout(10000),
+    });
     if (!response.ok) {
       const body = await response.text();
       throw new Error(`GitHub API request failed (${response.status}): ${body}`);
@@ -34,12 +37,16 @@ const fetchJson = (url) => {
   });
 };
 
-const fetchReadme = (owner, repo) => {
+const fetchReadme = async (owner, repo) => {
   try {
-    return githubBreaker.execute(async () => {
-      const response = await fetch(`${GITHUB_API_BASE}/repos/${owner}/${repo}/readme`, {
-        headers: githubHeaders(),
-      });
+    return await githubBreaker.execute(async () => {
+      const response = await fetch(
+        `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`,
+        {
+          headers: githubHeaders(),
+          signal: AbortSignal.timeout(10000),
+        }
+      );
 
       if (!response.ok) return '';
       const data = await response.json();
@@ -49,7 +56,7 @@ const fetchReadme = (owner, repo) => {
       return decoded;
     });
   } catch (error) {
-    if (error.isCircuitBreakerError) {
+    if (error?.isCircuitBreakerError) {
       console.error('[GitHub Circuit Breaker] Circuit open for readme fetch:', error.message);
     }
     return '';

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
+import { ResetPasswordRequestSchema } from '@preploop/contracts/auth';
 import { supabaseAdmin } from '../../db/supabaseClient.js';
 import { authenticateToken } from '../../middleware/auth.ts';
 import { authLoginLimiter, forgotPasswordLimiter, isEmailCoolingDown, markEmailSent } from '../../middleware/rateLimiter.js';
@@ -153,10 +154,15 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
 });
 
 router.post('/reset-password', forgotPasswordLimiter, async (req, res) => {
-  const { accessToken, newPassword } = req.body;
-  if (!accessToken || !newPassword) {
-    return res.status(400).json({ error: 'Access token and new password are required' });
+  const parsed = ResetPasswordRequestSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues?.[0]?.message || 'Access token and new password are required',
+    });
   }
+  const accessToken = parsed.data.accessToken || parsed.data.token;
+  const newPassword = parsed.data.newPassword || parsed.data.password;
+
   // SECURITY: Enforce strong password policy
   const passwordError = validatePasswordStrength(newPassword);
   if (passwordError) {
@@ -212,18 +218,20 @@ router.post('/change-password', authenticateToken, authLoginLimiter, async (req,
     const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
     const isDummyUrl = !supabaseUrl || supabaseUrl.includes('example.supabase.co');
 
-    if (!isDummyUrl && supabaseAnonKey) {
-      // Ephemeral client prevents signInWithPassword from mutating supabaseAdmin's service-role state
-      const verifyClient = createClient(supabaseUrl, supabaseAnonKey, {
-        auth: { autoRefreshToken: false, persistSession: false },
-      });
-      const { error: signInError } = await verifyClient.auth.signInWithPassword({
-        email: email.trim().toLowerCase(),
-        password: currentPassword,
-      });
-      if (signInError) {
-        return res.status(401).json({ error: 'Current password is incorrect' });
-      }
+    if (isDummyUrl || !supabaseAnonKey) {
+      return res.status(503).json({ error: 'Password verification service is not configured on this server.' });
+    }
+
+    // Ephemeral client prevents signInWithPassword from mutating supabaseAdmin's service-role state
+    const verifyClient = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const { error: signInError } = await verifyClient.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password: currentPassword,
+    });
+    if (signInError) {
+      return res.status(401).json({ error: 'Current password is incorrect' });
     }
 
     const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(req.user.id, {

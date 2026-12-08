@@ -1,5 +1,5 @@
 {
-  "installCommand": "npm --prefix packages/contracts install && npm --prefix packages/contracts run build && npm ci && cd frontend && npm ci",
+  "installCommand": "npm --prefix packages/contracts install && npm --prefix packages/contracts run build && npm --prefix frontend ci",
   "buildCommand": "cd frontend && npm run build",
   "outputDirectory": "frontend/dist",
   "framework": "vite",

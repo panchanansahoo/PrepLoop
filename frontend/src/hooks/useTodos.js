@@ -18,12 +18,16 @@ function loadFromStorage() {
 }
 
 function saveToStorage(todos) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+  } catch { /* quota/storage unavailable */ }
 }
 
 export default function useTodos() {
   const { user } = useAuth();
   const [todos, setTodos] = useState([]);
+  const todosRef = useRef(todos);
+  todosRef.current = todos;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const isLoggedIn = !!user;
@@ -166,8 +170,7 @@ export default function useTodos() {
   }, [isLoggedIn, todos]);
 
   const deleteTodo = useCallback(async (id) => {
-    const prev = todos;
-    const todoToDelete = prev.find(t => t.id === id);
+    const todoToDelete = todosRef.current.find(t => t.id === id) || null;
     setTodos(p => p.filter(t => t.id !== id));
 
     if (isLoggedIn && !todoToDelete?._localOnly) {
@@ -175,13 +178,15 @@ export default function useTodos() {
         await apiClient.delete(buildTodoApiUrl(`/user/todos/${id}`));
       } catch (err) {
         console.error('Failed to delete todo:', err);
-        setTodos(prev);
+        if (todoToDelete) {
+          setTodos(p => (p.some(t => t.id === id) ? p : [...p, todoToDelete]));
+        }
       }
     }
-  }, [isLoggedIn, todos]);
+  }, [isLoggedIn]);
 
   const clearCompleted = useCallback(async () => {
-    const prev = todos;
+    const removedCompleted = todosRef.current.filter(t => t.done);
     setTodos(p => p.filter(t => !t.done));
 
     if (isLoggedIn) {
@@ -189,10 +194,15 @@ export default function useTodos() {
         await apiClient.delete(buildTodoApiUrl('/user/todos'));
       } catch (err) {
         console.error('Failed to clear completed:', err);
-        setTodos(prev);
+        if (removedCompleted.length > 0) {
+          setTodos(p => {
+            const existingIds = new Set(p.map(t => t.id));
+            return [...p, ...removedCompleted.filter(t => !existingIds.has(t.id))];
+          });
+        }
       }
     }
-  }, [isLoggedIn, todos]);
+  }, [isLoggedIn]);
 
   // Reorder (local-only, persists ordering via next sync)
   const reorderTodos = useCallback((newTodos) => {

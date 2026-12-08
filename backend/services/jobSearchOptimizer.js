@@ -187,18 +187,18 @@ export async function fetchJobsOptimized(query, options = {}) {
  * Fetch from Indian job portals (Indeed, Naukri, Foundit)
  */
 async function fetchIndianJobs(query, location, timeout) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeout);
-
+  let timeoutId;
   try {
-    // This would call your existing indianJobApis.js
     const { fetchAllIndianJobs } = await import('../utils/indianJobApis.js');
-    const jobs = await fetchAllIndianJobs(query, location);
-    clearTimeout(timeoutId);
+    const jobs = await Promise.race([
+      fetchAllIndianJobs(query, location),
+      new Promise((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error(`Indian jobs fetch timed out after ${timeout}ms`)), timeout);
+      }),
+    ]);
     return jobs || [];
-  } catch (error) {
-    clearTimeout(timeoutId);
-    throw error;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
 }
 
@@ -311,8 +311,11 @@ function deduplicateJobs(jobs) {
   const seen = new Set();
   const unique = [];
 
-  for (const job of jobs) {
-    const key = `${job.title.toLowerCase()}_${job.company.toLowerCase()}`;
+  for (const job of jobs || []) {
+    if (!job) continue;
+    const title = String(job.title || '').trim().toLowerCase();
+    const company = String(job.company || '').trim().toLowerCase();
+    const key = `${title}_${company}`;
     if (!seen.has(key)) {
       seen.add(key);
       unique.push(job);
@@ -326,14 +329,14 @@ function deduplicateJobs(jobs) {
  * Calculate skill match score for jobs
  */
 export function calculateSkillMatch(job, userSkills) {
-  if (!userSkills || userSkills.length === 0) {
+  if (!job || !userSkills || userSkills.length === 0) {
     return { score: 50, matchedSkills: [] };
   }
 
-  const jobText = `${job.title} ${job.description || ''} ${(job.requirements || []).join(' ')}`.toLowerCase();
+  const jobText = `${job.title || ''} ${job.description || ''} ${(Array.isArray(job.requirements) ? job.requirements : []).join(' ')}`.toLowerCase();
   
   const matchedSkills = userSkills.filter(skill => 
-    jobText.includes(skill.toLowerCase())
+    typeof skill === 'string' && skill.trim() && jobText.includes(skill.toLowerCase())
   );
 
   // Calculate score (0-100)
@@ -345,8 +348,8 @@ export function calculateSkillMatch(job, userSkills) {
     score = Math.round(skillOverlap);
 
     // Title match bonus (+20 points)
-    const titleLower = job.title.toLowerCase();
-    if (userSkills.some(skill => titleLower.includes(skill.toLowerCase()))) {
+    const titleLower = String(job.title || '').toLowerCase();
+    if (userSkills.some(skill => typeof skill === 'string' && skill.trim() && titleLower.includes(skill.toLowerCase()))) {
       score += 20;
     }
 

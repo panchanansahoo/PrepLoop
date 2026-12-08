@@ -67,6 +67,9 @@ router.post('/code-feedback', authenticateToken, usageQuota('ai'), async (req, r
     let canonicalProblemId = null;
     if (problemId) {
       canonicalProblemId = await resolveProblemId(problemId);
+      if (!canonicalProblemId) {
+        return res.status(404).json({ error: 'Problem not found' });
+      }
       const { data: problem } = await supabaseAdmin
         .from('problems')
         .select('title, description')

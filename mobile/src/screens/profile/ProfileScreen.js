@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useCallback } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import {
     View,
     Text,
@@ -62,7 +63,7 @@ const avatarStyles = StyleSheet.create({
 });
 
 export default function ProfileScreen({ navigation }) {
-    const { user, logout } = useAuth();
+    const { user, logout, updateUser } = useAuth();
     const insets = useSafeAreaInsets();
     const [profile, setProfile] = useState(null);
     const [coins, setCoins] = useState(null);
@@ -106,9 +107,11 @@ export default function ProfileScreen({ navigation }) {
         }
     }
 
-    useEffect(() => {
-        loadProfile();
-    }, []);
+    useFocusEffect(
+        useCallback(() => {
+            loadProfile();
+        }, []),
+    );
 
     async function handleSave() {
         setSaving(true);
@@ -120,6 +123,12 @@ export default function ProfileScreen({ navigation }) {
                 full_name: fullName,
                 experience_level: experienceLevel,
             }));
+            await updateUser?.({
+                fullName,
+                full_name: fullName,
+                experienceLevel,
+                experience_level: experienceLevel,
+            });
             setEditMode(false);
         } catch (err) {
             setError(err?.response?.data?.message || "Failed to save changes.");

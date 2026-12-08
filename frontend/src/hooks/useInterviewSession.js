@@ -153,10 +153,19 @@ export function useInterviewSession(options = {}) {
   const [isOnline, setIsOnline] = useState(
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
+  const isOnlineRef = useRef(
+    typeof navigator === "undefined" ? true : navigator.onLine,
+  );
 
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
+    const handleOnline = () => {
+      isOnlineRef.current = true;
+      setIsOnline(true);
+    };
+    const handleOffline = () => {
+      isOnlineRef.current = false;
+      setIsOnline(false);
+    };
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
     return () => {
@@ -239,7 +248,13 @@ export function useInterviewSession(options = {}) {
     null;
   const initialFocusArea = options?.focusArea || "";
   const [questionSetCode, setQuestionSetCode] = useState(initialQuestionSetCode);
-  const [focusArea] = useState(initialFocusArea);
+  const [focusArea, setFocusArea] = useState(initialFocusArea);
+  useEffect(() => {
+    if (typeof options?.focusArea === "string" && options.focusArea !== focusArea) {
+      setFocusArea(options.focusArea);
+    }
+  }, [options?.focusArea, focusArea]);
+  const isVoiceOnly = Boolean(questionSetCode);
   const [customQuestionSet, setCustomQuestionSet] = useState(null);
   const [questionSetLoading, setQuestionSetLoading] = useState(false);
   const [questionSetError, setQuestionSetError] = useState(null);
@@ -399,6 +414,9 @@ export function useInterviewSession(options = {}) {
   const lastSpeechDetectedAtRef = useRef(0);
   const pendingEvalPromiseRef = useRef(null);
   const pendingEvalsRef = useRef([]);
+  const cancelledTurnIdsRef = useRef(new Set());
+  const recordedTurnsRef = useRef(new Set());
+  const pendingFollowUpRef = useRef(null);
   const submittedQuestionKeyRef = useRef(null);
   const ttsAudioRef = useRef(null);
   const topicFollowUpCountRef = useRef(0);
@@ -458,6 +476,15 @@ export function useInterviewSession(options = {}) {
       abortSpeculativeRef.current?.();
 
       const cancelledTurnId = currentTurnIdRef.current;
+      if (cancelledTurnId) {
+        cancelledTurnIdsRef.current.add(cancelledTurnId);
+        recordedTurnsRef.current.delete(
+          `${questionIndexRef.current}:${currentQuestion}`,
+        );
+      }
+      if (pendingFollowUpRef.current?.turnId === cancelledTurnId) {
+        pendingFollowUpRef.current = null;
+      }
       pendingEvalsRef.current = (pendingEvalsRef.current || []).filter((e) => e.id !== cancelledTurnId);
       pendingEvalPromiseRef.current = null;
 
@@ -563,16 +590,20 @@ export function useInterviewSession(options = {}) {
     }
   }, [interviewType]);
 
-  
+
 
   const sessionError = useMemo(() => {
     if (!isOnline && phase === "interview") {
       return {
         type: "network",
         title: "Connection Lost",
-        message: "Your network connection was interrupted. Spoken words, code, and progress are saved in this session.",
+        message: pendingFollowUpRef.current
+          ? "Your network connection dropped right after submitting your answer. Your answer is saved — reconnect to resume on this question."
+          : "Your network connection was interrupted. Spoken words, code, and progress are saved in this session.",
         actionText: "Reconnect Now",
         actionType: "reconnect",
+        fallbackText: !isVoiceOnly && !pendingFollowUpRef.current ? "Type Your Answers" : null,
+        fallbackType: !isVoiceOnly && !pendingFollowUpRef.current ? "switch_typed" : null,
         canRetry: true,
       };
     }
@@ -582,11 +613,13 @@ export function useInterviewSession(options = {}) {
         return {
           type: "mic_permission",
           title: "Microphone Access Denied",
-          message: "Microphone access was denied in your browser. Allow microphone access in your browser address bar.",
+          message: isVoiceOnly
+            ? "Microphone access was denied in your browser. Allow microphone access in your browser address bar to continue this voice-only assessment."
+            : "Microphone access was denied in your browser. Allow microphone access in your browser address bar, or type your answer instead.",
           actionText: "Retry Microphone",
           actionType: "retry_mic",
-          fallbackText: "Type Your Answers",
-          fallbackType: "switch_typed",
+          fallbackText: isVoiceOnly ? null : "Type Your Answers",
+          fallbackType: isVoiceOnly ? null : "switch_typed",
           canRetry: true,
         };
       }
@@ -594,11 +627,13 @@ export function useInterviewSession(options = {}) {
         return {
           type: "mic_not_found",
           title: "No Microphone Detected",
-          message: "No microphone device was found. Connect a microphone or continue with typed answers.",
+          message: isVoiceOnly
+            ? "No microphone device was found. Connect a microphone and check again to continue this voice-only assessment."
+            : "No microphone device was found. Connect a microphone or continue with typed answers.",
           actionText: "Check Microphone Again",
           actionType: "retry_mic",
-          fallbackText: "Type Your Answers",
-          fallbackType: "switch_typed",
+          fallbackText: isVoiceOnly ? null : "Type Your Answers",
+          fallbackType: isVoiceOnly ? null : "switch_typed",
           canRetry: true,
         };
       }
@@ -606,21 +641,39 @@ export function useInterviewSession(options = {}) {
         return {
           type: "unsupported_browser",
           title: "Voice Not Supported",
-          message: "Speech recognition is not supported in this browser. Please use Chrome or Edge for voice, or type your answers below.",
-          actionText: "Continue with Typed Answers",
-          actionType: "switch_typed",
+          message: isVoiceOnly
+            ? "Speech recognition is not supported in this browser. Please switch to Chrome or Edge for this voice-only assessment."
+            : "Speech recognition is not supported in this browser. Please use Chrome or Edge for voice, or type your answers below.",
+          actionText: isVoiceOnly ? null : "Continue with Typed Answers",
+          actionType: isVoiceOnly ? null : "switch_typed",
           canRetry: false,
+        };
+      }
+      if (code === "transcription-failed" || voiceAI.hasPendingTranscription) {
+        return {
+          type: "transcription_failed",
+          title: "Transcription Failed",
+          message: voiceAI.errorMessage || "Could not transcribe your speech. Your saved audio and any captured draft are preserved in this session.",
+          actionText: voiceAI.hasPendingTranscription ? "Retry Saved Audio" : "Retry Microphone",
+          actionType: voiceAI.hasPendingTranscription ? "retry_transcription" : "retry_mic",
+          secondaryActionText: voiceAI.hasPendingTranscription ? "Retry Microphone" : null,
+          secondaryActionType: voiceAI.hasPendingTranscription ? "retry_mic" : null,
+          fallbackText: isVoiceOnly ? null : "Type Your Answers",
+          fallbackType: isVoiceOnly ? null : "switch_typed",
+          canRetry: true,
         };
       }
       if (code === "network" && reconnectAttempt >= 3) {
         return {
           type: "network",
           title: "Connection Lost",
-          message: "Unable to reconnect after 3 attempts. Check your network connection and retry, or continue with typed answers.",
+          message: isVoiceOnly
+            ? "Unable to reconnect after 3 attempts. Check your network connection and retry this voice-only assessment."
+            : "Unable to reconnect after 3 attempts. Check your network connection and retry, or continue with typed answers.",
           actionText: "Retry Connection",
           actionType: "reconnect",
-          fallbackText: "Type Your Answers",
-          fallbackType: "switch_typed",
+          fallbackText: isVoiceOnly ? null : "Type Your Answers",
+          fallbackType: isVoiceOnly ? null : "switch_typed",
           canRetry: true,
         };
       }
@@ -630,8 +683,8 @@ export function useInterviewSession(options = {}) {
         message: voiceAI.errorMessage || "Audio input encountered an issue.",
         actionText: voiceAI.hasPendingTranscription ? "Retry Saved Audio" : "Retry Microphone",
         actionType: voiceAI.hasPendingTranscription ? "retry_transcription" : "retry_mic",
-        fallbackText: "Type Your Answers",
-        fallbackType: "switch_typed",
+        fallbackText: isVoiceOnly ? null : "Type Your Answers",
+        fallbackType: isVoiceOnly ? null : "switch_typed",
         canRetry: true,
       };
     }
@@ -646,7 +699,9 @@ export function useInterviewSession(options = {}) {
       };
     }
     return null;
-  }, [isOnline, phase, voiceAI.state, voiceAI.errorMessage, voiceAI.errorCode, voiceAI.hasPendingTranscription, questionSetAccessError, reconnectAttempt]);
+  }, [isOnline, isVoiceOnly, phase, voiceAI.state, voiceAI.errorMessage, voiceAI.errorCode, voiceAI.hasPendingTranscription, questionSetAccessError, reconnectAttempt]);
+
+  const resumePendingSubmissionRef = useRef(null);
 
   const reconnectSession = useCallback(() => {
     try {
@@ -654,19 +709,30 @@ export function useInterviewSession(options = {}) {
         phase,
         questionIndex: questionIndexRef.current,
         isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        hasPendingSubmission: Boolean(pendingFollowUpRef.current),
       });
     } catch { /* empty */ }
-    if (voiceAI.resetError) {
-      voiceAI.resetError();
-    }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
+      isOnlineRef.current = false;
       updateLifecycle(INTERVIEW_LIFECYCLE.RECONNECTING, "manual_reconnect_waiting_network");
       return;
     }
+    isOnlineRef.current = true;
+    setIsOnline(true);
+    if (voiceAI.resetError && !voiceAI.hasPendingTranscription) {
+      voiceAI.resetError();
+    }
     if (phase === "interview") {
       updateLifecycle(isPausedRef.current ? INTERVIEW_LIFECYCLE.PAUSED : INTERVIEW_LIFECYCLE.ACTIVE, "reconnected");
+      if (pendingFollowUpRef.current) {
+        resumePendingSubmissionRef.current?.();
+        return;
+      }
+      if (voiceAI.hasPendingTranscription) {
+        return;
+      }
       if (!isPausedRef.current && !answerReview && !isSendingRef.current &&
-          (awaitingAnswer || candidateTurnActiveRef.current) && !isListeningRef.current) {
+        (awaitingAnswer || candidateTurnActiveRef.current) && !isListeningRef.current) {
         voiceAI.start({ initialTranscript: stateRefs.current.transcript });
       }
     }
@@ -725,9 +791,9 @@ export function useInterviewSession(options = {}) {
         updateLifecycle(INTERVIEW_LIFECYCLE.RECONNECTING, "browser_offline");
       } else if (isPaused) {
         updateLifecycle(INTERVIEW_LIFECYCLE.PAUSED, "session_paused");
-      } else if (voiceAI.state === "error" && (voiceAI.errorCode === "not-allowed" || voiceAI.errorCode === "not-found" || voiceAI.errorCode === "not-supported")) {
-        updateLifecycle(INTERVIEW_LIFECYCLE.ERROR, `fatal_voice_error_${voiceAI.errorCode}`);
-      } else if (voiceAI.errorCode === "network") {
+      } else if (voiceAI.state === "error" && (voiceAI.errorCode === "not-allowed" || voiceAI.errorCode === "not-found" || voiceAI.errorCode === "not-supported" || voiceAI.errorCode === "transcription-failed" || voiceAI.hasPendingTranscription)) {
+        updateLifecycle(INTERVIEW_LIFECYCLE.ERROR, `fatal_voice_error_${voiceAI.errorCode || "transcription"}`);
+      } else if (voiceAI.errorCode === "network" && !voiceAI.hasPendingTranscription) {
         updateLifecycle(
           reconnectAttempt >= 3 ? INTERVIEW_LIFECYCLE.ERROR : INTERVIEW_LIFECYCLE.RECONNECTING,
           reconnectAttempt >= 3 ? "reconnect_retries_exhausted" : "voice_network_retry"
@@ -736,7 +802,7 @@ export function useInterviewSession(options = {}) {
         updateLifecycle(INTERVIEW_LIFECYCLE.ACTIVE, "active_interview");
       }
     }
-  }, [phase, isOnline, isPaused, voiceAI.state, voiceAI.errorCode, questionSetAccessError, reconnectAttempt, updateLifecycle]);
+  }, [phase, isOnline, isPaused, voiceAI.state, voiceAI.errorCode, voiceAI.hasPendingTranscription, questionSetAccessError, reconnectAttempt, updateLifecycle]);
 
   // Automatic exponential-backoff reconnect (max 3 retries: 1s, 2s, 4s)
   useEffect(() => {
@@ -870,7 +936,7 @@ export function useInterviewSession(options = {}) {
             setInterviewerStatus("");
             setAiSpeaking(true);
           },
-          onEnd: () => {},
+          onEnd: () => { },
         });
       } finally {
         setAiSpeaking(false);
@@ -912,7 +978,7 @@ export function useInterviewSession(options = {}) {
             await voiceAI.speak(text, {
               prosody,
               onStart: handlePlaybackStart,
-              onEnd: () => {},
+              onEnd: () => { },
             });
             if (speakSequenceCancelledRef.current) break;
             if (i < cleanSegments.length - 1 && pauseMs > 0) {
@@ -1011,7 +1077,41 @@ export function useInterviewSession(options = {}) {
   }, [awaitingAnswer, voiceAI.inputActive, voiceAI.interimText, transcript]);
 
   const [chatOpen, setChatOpen] = useState(false);
-  const [conversation, setConversation] = useState([]);
+  const [conversation, setConversationRaw] = useState([]);
+  const conversationRef = useRef([]);
+  const setConversation = useCallback((updater) => {
+    setConversationRaw((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      conversationRef.current = Array.isArray(next) ? next : [];
+      if (stateRefs.current) {
+        stateRefs.current.conversation = conversationRef.current;
+      }
+      return conversationRef.current;
+    });
+  }, []);
+  const upsertTurnFeedback = useCallback((feedbackItem) => {
+    if (!feedbackItem) return;
+    const tid = feedbackItem.turnId;
+    if (tid != null && cancelledTurnIdsRef.current.has(tid)) return;
+    setConversation((prev) => {
+      const list = Array.isArray(prev) ? prev : [];
+      if (tid != null) {
+        const existingIdx = list.findIndex((m) => m.role === "feedback" && m.turnId === tid);
+        if (existingIdx !== -1) {
+          const updated = [...list];
+          updated[existingIdx] = { ...updated[existingIdx], ...feedbackItem };
+          return updated;
+        }
+        const candIdx = list.findIndex((m) => m.role === "candidate" && m.turnId === tid);
+        if (candIdx !== -1) {
+          const updated = [...list];
+          updated.splice(candIdx + 1, 0, feedbackItem);
+          return updated;
+        }
+      }
+      return [...list, feedbackItem];
+    });
+  }, [setConversation]);
   const [userInput, setUserInput] = useState("");
   const chatEndRef = useRef(null);
   const [interviewerStatus, setInterviewerStatus] = useState("");
@@ -1024,10 +1124,17 @@ export function useInterviewSession(options = {}) {
     transcript: "",
     code: "",
     language: "python",
+    conversation: [],
   });
   useEffect(() => {
-    stateRefs.current = { userInput, transcript, code, language };
-  }, [userInput, transcript, code, language]);
+    stateRefs.current = {
+      userInput,
+      transcript,
+      code,
+      language,
+      conversation: conversationRef.current,
+    };
+  }, [userInput, transcript, code, language, conversation]);
 
   useEffect(() => {
     if (transcript && transcript.trim().length > 0) {
@@ -1074,7 +1181,7 @@ export function useInterviewSession(options = {}) {
             });
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     return () => {
@@ -1274,7 +1381,7 @@ export function useInterviewSession(options = {}) {
           authFetch(`/api/company-interview/checkpoints/${checkpointKeyRef.current}`, {
             method: "PUT",
             body: JSON.stringify({ payload, version }),
-          }).catch(() => {});
+          }).catch(() => { });
         }, 750);
       }
     } catch (err) {
@@ -1316,7 +1423,7 @@ export function useInterviewSession(options = {}) {
       if (accountUserId && checkpointKeyRef.current) {
         authFetch(`/api/company-interview/checkpoints/${checkpointKeyRef.current}`, {
           method: "DELETE",
-        }).catch(() => {});
+        }).catch(() => { });
       }
     } catch { /* empty */ }
   }, [accountUserId, questionSetCode]);
@@ -1332,6 +1439,7 @@ export function useInterviewSession(options = {}) {
     } else if (actionType === "retry_transcription") {
       voiceAI.retryTranscription?.();
     } else if (actionType === "switch_typed") {
+      if (isVoiceOnly) return;
       voiceAI.stop();
       voiceAI.resetError?.();
       setAnswerReview(true);
@@ -1343,7 +1451,7 @@ export function useInterviewSession(options = {}) {
       setPhase("lobby");
       updateLifecycle(INTERVIEW_LIFECYCLE.IDLE, "reset_to_lobby");
     }
-  }, [clearSavedSession, reconnectSession, setTranscript, startVoiceRecording, updateLifecycle, voiceAI]);
+  }, [clearSavedSession, isVoiceOnly, reconnectSession, setTranscript, startVoiceRecording, updateLifecycle, voiceAI]);
 
   const restoreSession = useCallback((session) => {
     if (session.attemptId) {
@@ -1420,7 +1528,7 @@ export function useInterviewSession(options = {}) {
     setResumeFile(null);
     try {
       sessionStorage.removeItem("preploop_resume_context");
-    } catch {}
+    } catch { }
   }, []);
 
   const abortSpeculative = useCallback(() => {
@@ -1590,56 +1698,89 @@ export function useInterviewSession(options = {}) {
   }, []);
 
   const generateAnalysis = useCallback(async () => {
-    // Flush any pending evaluations with 10s timeout + 1 retry so the final report incorporates every turn score
+    const flushTimeoutMs = Math.max(0, Number(options?.evalFlushTimeoutMs ?? 5000));
+    // Flush any pending evaluations within a bounded timeout so the report always opens.
     if (pendingEvalsRef.current && pendingEvalsRef.current.length > 0) {
       const itemsToFlush = [...pendingEvalsRef.current];
       const promises = itemsToFlush.map((item) => item.promise || item);
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Timeout")), 10000)
-      );
+      let timeoutHandle = null;
+      const timeoutPromise = new Promise((resolve) => {
+        timeoutHandle = setTimeout(() => resolve("timeout"), flushTimeoutMs);
+      });
 
-      try {
-        await Promise.race([Promise.allSettled(promises), timeoutPromise]);
-      } catch {
-        console.warn("[Interview] Pending eval flush timed out; running 1 retry...");
-        try {
-          await Promise.allSettled(promises);
-        } catch { /* ignore */ }
+      const raceResult = await Promise.race([
+        Promise.allSettled(promises).then(() => "settled"),
+        timeoutPromise,
+      ]);
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+
+      if (raceResult === "timeout") {
+        console.warn("[Interview] Pending eval flush timed out; marking remaining turns not_scored.");
+        for (const item of itemsToFlush) {
+          try {
+            item?.controller?.abort?.();
+          } catch { /* no-op */ }
+        }
       }
 
-      // Mark any still-unscored turn as "not scored"
-      const currentConversation = stateRefs?.current?.conversation || conversation;
+      // Mark any still-unscored turn as "not scored" (or skipped if skipped)
+      const latestConv = conversationRef.current || [];
       const scoredTurns = new Set(
-        currentConversation
-          .filter((m) => m.role === "feedback" && typeof m.score === "number")
-          .map((m) => m.turnId)
+        latestConv
+          .filter(
+            (m) =>
+              m.role === "feedback" &&
+              (m.isSkipped || m.isUnscored || (typeof m.score === "number" && Number.isFinite(m.score))),
+          )
+          .map((m) => m.turnId),
+      );
+      const skippedTurns = new Set(
+        latestConv
+          .filter((m) => m.role === "candidate" && m.isSkipped)
+          .map((m) => m.turnId),
       );
 
       for (const item of itemsToFlush) {
-        if (item.id && !scoredTurns.has(item.id)) {
-          setConversation((prev) => [
-            ...prev,
-            {
-              role: "feedback",
-              turnId: item.id,
-              score: null,
-              isUnscored: true,
-              status: "not_scored",
-              content: "Turn evaluation timed out.",
-              strengths: [],
-              improvements: [],
-              timestamp: Date.now(),
-            },
-          ]);
+        if (item.id && !scoredTurns.has(item.id) && !cancelledTurnIdsRef.current.has(item.id)) {
+          const isSkipped = skippedTurns.has(item.id);
+          upsertTurnFeedback({
+            role: "feedback",
+            turnId: item.id,
+            score: null,
+            isSkipped,
+            isUnscored: !isSkipped,
+            status: isSkipped ? "skipped" : "not_scored",
+            content: isSkipped
+              ? "Question skipped — excluded from confirmed score."
+              : "Turn evaluation timed out (not scored).",
+            strengths: [],
+            improvements: [],
+            timestamp: Date.now(),
+          });
         }
       }
       pendingEvalsRef.current = [];
       pendingEvalPromiseRef.current = null;
     }
+
+    const latestConversation = conversationRef.current || conversation || [];
     // Ignore a late response from an evaluation for a previous interview.
     const requestId = ++analysisRequestIdRef.current;
-    const totalMessages = conversation.length;
-    const userMessages = conversation.filter((m) => m.role === "candidate");
+    const totalMessages = latestConversation.length;
+    const userMessages = latestConversation.filter((m) => m.role === "candidate");
+    const confirmedSessionScores = latestConversation
+      .filter(
+        (m) =>
+          m.role === "feedback" &&
+          typeof m.score === "number" &&
+          Number.isFinite(m.score) &&
+          !m.isEstimated &&
+          !m.isSkipped &&
+          !m.isUnscored &&
+          m.status !== "not_scored",
+      )
+      .map((m) => m.score);
+
     const statsObj = {
       duration: formatTime(elapsed),
       questionsAnswered: userMessages.length,
@@ -1657,6 +1798,7 @@ export function useInterviewSession(options = {}) {
       "Technical Skills": { color: "#22d3ee" },
       "Problem Solving": { color: "#a78bfa" },
       "Code Quality": { color: "#34d399" },
+      "Culture Fit": { color: "#34d399" },
     };
 
     setAnalysisLoading(true);
@@ -1664,10 +1806,19 @@ export function useInterviewSession(options = {}) {
       const res = await authFetch("/api/company-interview/evaluate", {
         method: "POST",
         body: JSON.stringify({
-          conversation: conversation.map((m) => ({
+          conversation: latestConversation.map((m) => ({
             role: m.role,
+            turnId: m.turnId ?? null,
             content: m.content,
             score: m.score,
+            isEstimated: Boolean(m.isEstimated),
+            isSkipped: Boolean(m.isSkipped),
+            isUnscored: Boolean(m.isUnscored || m.status === "not_scored"),
+            status: m.status || null,
+            question: m.question || null,
+            questionNumber: m.questionNumber ?? null,
+            questionId: m.questionId || null,
+            stage: m.stage || null,
             strengths: m.strengths,
             improvements: m.improvements,
             questionSource: m.questionSource,
@@ -1677,43 +1828,56 @@ export function useInterviewSession(options = {}) {
           company: targetCompany || "General",
           role: targetRole || "Software Engineer",
           stage: interviewType,
-          sessionScores: conversation
-            .filter((m) => m.role === "feedback" && m.score)
-            .map((m) => m.score),
+          focusArea: focusArea || undefined,
+          sessionScores: confirmedSessionScores,
         }),
       });
       const data = await res.json();
       if (requestId !== analysisRequestIdRef.current) return;
-      if (data && Number.isFinite(Number(data.overallScore))) {
+      if (data && typeof data === "object" && !data.error) {
         const isAi = Boolean(data.aiGenerated) && !data.fallback;
-        const score10 = Math.round((data.overallScore / 10) * 10) / 10;
+        const hasOverall = data.overallScore !== null && data.overallScore !== undefined && Number.isFinite(Number(data.overallScore));
+        const score10 = hasOverall ? Math.round((Number(data.overallScore) / 10) * 10) / 10 : null;
+        const toCat10 = (rawVal) => (
+          rawVal !== null && rawVal !== undefined && Number.isFinite(Number(rawVal))
+            ? Math.round((Number(rawVal) / 10) * 10) / 10
+            : null
+        );
         const cats = data.categoryScores ? [
-          { name: "Technical Skills", score: Math.round((data.categoryScores.technicalSkills || 0) / 10 * 10) / 10 },
-          { name: "Communication", score: Math.round((data.categoryScores.communication || 0) / 10 * 10) / 10 },
-          { name: "Problem Solving", score: Math.round((data.categoryScores.problemSolving || 0) / 10 * 10) / 10 },
-          { name: "Culture Fit", score: Math.round((data.categoryScores.cultureFit || 0) / 10 * 10) / 10 }
+          { name: "Technical Skills", score: toCat10(data.categoryScores.technicalSkills) },
+          { name: "Communication", score: toCat10(data.categoryScores.communication) },
+          { name: "Problem Solving", score: toCat10(data.categoryScores.problemSolving) },
+          { name: "Culture Fit", score: toCat10(data.categoryScores.cultureFit) },
         ] : (data.categories || []);
+
+        const normalizedBreakdown = (data.questionBreakdown || []).map((q) => {
+          const hasQScore = q.score !== null && q.score !== undefined && Number.isFinite(Number(q.score));
+          return {
+            ...q,
+            score: hasQScore ? Number(q.score) : null,
+            scoreEstimate: hasQScore ? Math.round((Number(q.score) / 10) * 10) / 10 : null,
+          };
+        });
 
         setAnalysisResult({
           ...data,
           overallScore: score10,
-          perQuestionBreakdown: (data.questionBreakdown || []).map(q => ({
-            ...q,
-            scoreEstimate: Math.round((q.score || 0) / 10 * 10) / 10
-          })),
+          perQuestionBreakdown: normalizedBreakdown,
           categories: cats.map((cat) => ({
             ...cat,
             icon: cat.name,
             color: CATEGORY_ICONS[cat.name]?.color || "#818cf8",
           })),
           performanceColor:
-            score10 >= 7
-              ? "#22c55e"
-              : score10 >= 5
-                ? "#f59e0b"
-                : score10 >= 3
-                  ? "#f97316"
-                  : "#ef4444",
+            score10 === null
+              ? "#64748b"
+              : score10 >= 7
+                ? "#22c55e"
+                : score10 >= 5
+                  ? "#f59e0b"
+                  : score10 >= 3
+                    ? "#f97316"
+                    : "#ef4444",
           stats: statsObj,
           aiGenerated: isAi,
           analysisMode: data.analysisMode || (isAi ? "ai" : "heuristic"),
@@ -1730,7 +1894,7 @@ export function useInterviewSession(options = {}) {
     if (requestId !== analysisRequestIdRef.current) return;
 
     const keyMoments = [];
-    conversation.forEach((msg, idx) => {
+    latestConversation.forEach((msg, idx) => {
       const text = msg.content || msg.text || "";
       if (msg.role === "interviewer" && text.length > 50 && idx < 3)
         keyMoments.push({
@@ -1750,24 +1914,94 @@ export function useInterviewSession(options = {}) {
         });
     });
 
-    const candidateAnswers = conversation.filter((m) => m.role === "candidate");
-    const answeredCount = candidateAnswers.length;
+    const candidateAnswers = latestConversation.filter((m) => m.role === "candidate");
+    const feedbackByTurnId = new Map(
+      latestConversation
+        .filter((m) => m.role === "feedback" && m.turnId != null)
+        .map((m) => [m.turnId, m]),
+    );
+    const localBreakdown = candidateAnswers.map((ans, idx) => {
+      const fb = ans.turnId != null ? feedbackByTurnId.get(ans.turnId) : null;
+      const isSkipped = Boolean(ans.isSkipped || fb?.isSkipped || fb?.status === "skipped");
+      const isUnscored = Boolean(!isSkipped && (fb?.isUnscored || fb?.status === "not_scored" || !fb || fb.score === null || fb.score === undefined));
+      const isEstimated = Boolean(!isSkipped && !isUnscored && fb?.isEstimated);
+      const rawScore = !isSkipped && !isUnscored && typeof fb?.score === "number" && Number.isFinite(fb.score)
+        ? fb.score
+        : null;
+      return {
+        questionNumber: ans.questionNumber || idx + 1,
+        turnId: ans.turnId ?? null,
+        question: ans.question || `Question ${idx + 1}`,
+        userAnswer: ans.content || "",
+        score: rawScore,
+        scoreEstimate: rawScore !== null ? Math.round((rawScore / 10) * 10) / 10 : null,
+        isSkipped,
+        isEstimated,
+        isUnscored,
+        status: isSkipped ? "skipped" : isUnscored ? "not_scored" : (isEstimated ? "estimated" : "scored"),
+        feedback: fb?.content || (isSkipped ? "Skipped — excluded from confirmed score." : isUnscored ? "Turn evaluation timed out (not scored)." : "Answer recorded."),
+        strengths: fb?.strengths || [],
+        improvements: fb?.improvements || [],
+      };
+    });
+
+    const confirmedTurnScores = localBreakdown
+      .filter((b) => !b.isSkipped && !b.isEstimated && !b.isUnscored && typeof b.score === "number")
+      .map((b) => b.score);
+    const hasExplicitNotScored = latestConversation.some(
+      (m) => m.role === "feedback" && (m.isUnscored || m.status === "not_scored"),
+    );
+    const hasExplicitEstimated = latestConversation.some(
+      (m) => m.role === "feedback" && (m.isEstimated || m.status === "estimated"),
+    );
+    const answeredCount = candidateAnswers.filter((m) => !m.isSkipped).length;
     const avgWordCount = answeredCount > 0
-      ? Math.round(candidateAnswers.reduce((sum, m) => sum + (m.content || "").split(/\s+/).filter(Boolean).length, 0) / answeredCount)
+      ? Math.round(
+        candidateAnswers
+          .filter((m) => !m.isSkipped)
+          .reduce((sum, m) => sum + (m.content || "").split(/\s+/).filter(Boolean).length, 0) / answeredCount,
+      )
       : 0;
 
+    const useHeuristicEstimate =
+      confirmedTurnScores.length === 0 &&
+      answeredCount > 0 &&
+      !hasExplicitNotScored &&
+      !hasExplicitEstimated;
     const commScore = Math.min(10, Math.max(4, Math.round((avgWordCount > 40 ? 8 : avgWordCount > 20 ? 6.5 : 5) * 10) / 10));
     const techScore = Math.min(10, Math.max(4, Math.round((lineCount > 10 ? 8 : lineCount > 1 ? 6.5 : 5.5) * 10) / 10));
     const problemScore = Math.min(10, Math.max(4, Math.round(((commScore + techScore) / 2) * 10) / 10));
     const cultureScore = 7.0;
-    const computedOverall = Math.round(((commScore + techScore + problemScore + cultureScore) / 4) * 10) / 10;
 
-    const fallbackCategories = [
-      { name: "Technical Skills", score: techScore, color: "#22d3ee", detail: `Demonstrated foundational knowledge with ${lineCount} lines of ${language} code.` },
-      { name: "Communication", score: commScore, color: "#818cf8", detail: `Averaged ${avgWordCount} words per response with clear turn-taking.` },
-      { name: "Problem Solving", score: problemScore, color: "#a78bfa", detail: "Structured problem breakdown observed across question responses." },
-      { name: "Culture Fit", score: cultureScore, color: "#34d399", detail: "Positive, collaborative interview engagement." },
-    ];
+    const avgConfirmed100 = confirmedTurnScores.length > 0
+      ? Math.round(confirmedTurnScores.reduce((s, n) => s + n, 0) / confirmedTurnScores.length)
+      : null;
+    const computedOverall = avgConfirmed100 !== null
+      ? Math.round((avgConfirmed100 / 10) * 10) / 10
+      : (useHeuristicEstimate
+        ? Math.round(((commScore + techScore + problemScore + cultureScore) / 4) * 10) / 10
+        : null);
+
+    const fallbackCategories = avgConfirmed100 !== null
+      ? [
+        { name: "Technical Skills", score: computedOverall, color: "#22d3ee", detail: `Confirmed score across ${confirmedTurnScores.length} scored response(s).` },
+        { name: "Communication", score: computedOverall, color: "#818cf8", detail: `Averaged ${avgWordCount} words per answered response.` },
+        { name: "Problem Solving", score: computedOverall, color: "#a78bfa", detail: "Based on confirmed turn-level problem-solving evaluations." },
+        { name: "Culture Fit", score: computedOverall, color: "#34d399", detail: "Reflects clarity and collaboration across confirmed turns." },
+      ]
+      : useHeuristicEstimate
+        ? [
+          { name: "Technical Skills", score: techScore, color: "#22d3ee", detail: `Estimated offline across ${lineCount} lines of ${language} code.` },
+          { name: "Communication", score: commScore, color: "#818cf8", detail: `Estimated from ${avgWordCount} words per response.` },
+          { name: "Problem Solving", score: problemScore, color: "#a78bfa", detail: "Estimated offline while evaluation service was unreachable." },
+          { name: "Culture Fit", score: cultureScore, color: "#34d399", detail: "Estimated collaborative communication signal." },
+        ]
+        : [
+          { name: "Technical Skills", score: null, color: "#22d3ee", detail: "No confirmed turn scores available yet." },
+          { name: "Communication", score: null, color: "#818cf8", detail: "No confirmed turn scores available yet." },
+          { name: "Problem Solving", score: null, color: "#a78bfa", detail: "No confirmed turn scores available yet." },
+          { name: "Culture Fit", score: null, color: "#34d399", detail: "No confirmed turn scores available yet." },
+        ];
 
     const fallbackStrengths = [
       answeredCount > 0 ? `Completed ${answeredCount} interview responses with steady engagement.` : "Completed interactive practice round.",
@@ -1781,6 +2015,47 @@ export function useInterviewSession(options = {}) {
       "Structure technical answers with high-level architecture before jumping to details.",
     ];
 
+    const firstAnswered = candidateAnswers.find((m) => !m.isSkipped && String(m.content || "").trim().length > 0);
+    const localPracticeFocus = firstAnswered
+      ? {
+        skill: /explain\s*trade[-\s]?offs?/i.test(focusArea) ? "Explain trade-offs" : "Explain trade-offs",
+        reason: `In your answer to "${String(firstAnswered.question || "this question").slice(0, 80)}", compare two realistic options explicitly across latency, memory, and operational complexity.`,
+        exampleQuestion: firstAnswered.question || "",
+        answerExcerpt: String(firstAnswered.content || "").slice(0, 200),
+        exampleAnswer: String(firstAnswered.content || "").slice(0, 200),
+      }
+      : {
+        skill: focusArea || "Explain trade-offs",
+        reason: "Practicing structured trade-off comparisons sharpens architectural and problem-solving clarity.",
+        exampleQuestion: "",
+        answerExcerpt: "",
+        exampleAnswer: "",
+      };
+
+    const allAnswerText = candidateAnswers.filter((m) => !m.isSkipped).map((m) => m.content || "").join(" ");
+    const explainedList = [];
+    const missedList = [];
+    if (/latency|memory|space complexity|time complexity|big[-\s]?o|overhead/i.test(allAnswerText)) {
+      explainedList.push("Performance, memory, or complexity implications");
+    } else {
+      missedList.push("Latency vs. memory / complexity comparison");
+    }
+    if (/consistency|availability|stale|invalidat|durab|failure/i.test(allAnswerText)) {
+      explainedList.push("Consistency, failure modes, or staleness constraints");
+    } else {
+      missedList.push("Consistency, failure recovery, or staleness risks");
+    }
+    const localFocusEvaluation = /explain\s*trade[-\s]?offs?/i.test(focusArea)
+      ? {
+        skill: focusArea,
+        explained: explainedList,
+        missed: missedList,
+        summary: explainedList.length > 0
+          ? `Explained ${explainedList.join("; ")}${missedList.length > 0 ? `; missed ${missedList.join("; ")}` : ""}.`
+          : `Did not yet cover ${missedList.join("; ")}.`,
+      }
+      : null;
+
     const nextSteps = [
       `Practice a focused 5-question mock round in your target area (${targetRole || interviewType}).`,
       "Solve related data structure and algorithm problems in the Coding Playground.",
@@ -1789,15 +2064,24 @@ export function useInterviewSession(options = {}) {
 
     const resultObj = {
       overallScore: computedOverall,
-      performanceLabel: computedOverall >= 7 ? "Solid Performance" : "Review Ready",
-      performanceColor: computedOverall >= 7 ? "#22c55e" : "#f59e0b",
+      isEstimated: useHeuristicEstimate,
+      status: avgConfirmed100 !== null ? (confirmedTurnScores.length < localBreakdown.length ? "partially_scored" : "completed") : (useHeuristicEstimate ? "estimated" : "not_scored"),
+      confirmedTurnCount: confirmedTurnScores.length,
+      excludedTurnCount: localBreakdown.length - confirmedTurnScores.length,
+      performanceLabel: computedOverall === null ? "No Confirmed Score" : (useHeuristicEstimate ? "Estimated Assessment" : (computedOverall >= 7 ? "Solid Performance" : "Review Ready")),
+      performanceColor: computedOverall === null ? "#64748b" : (computedOverall >= 7 ? "#22c55e" : "#f59e0b"),
       analysisUnavailable: false,
-      summary: `You completed ${answeredCount} questions across ${statsObj.duration} of interview practice for ${targetCompany || "the role"}. Your strongest area was Communication (${commScore}/10).`,
+      summary: computedOverall === null
+        ? `Session recorded with ${localBreakdown.length} turn(s), but none had confirmed scores.`
+        : `You completed ${answeredCount} questions across ${statsObj.duration} of interview practice for ${targetCompany || "the role"} with a confirmed score of ${computedOverall}/10.`,
       categories: fallbackCategories,
+      perQuestionBreakdown: localBreakdown,
+      practiceFocus: localPracticeFocus,
+      focusEvaluation: localFocusEvaluation,
       strengths: fallbackStrengths,
       improvements: fallbackImprovements,
       recommendations: [
-        { area: "Practice Focus", action: "Run a focused mock round on trade-offs and edge cases." },
+        { area: localPracticeFocus.skill, action: localPracticeFocus.reason },
         { area: "Coding Drills", action: "Complete two timed problems in the coding playground." },
       ],
       nextSteps,
@@ -1815,12 +2099,15 @@ export function useInterviewSession(options = {}) {
     accountUserId,
     conversation,
     elapsed,
+    focusArea,
     lineCount,
     language,
+    options?.evalFlushTimeoutMs,
     targetCompany,
     targetRole,
     interviewType,
     totalPauseTime,
+    upsertTurnFeedback,
   ]);
 
   const submitCustomInterview = useCallback(async () => {
@@ -1991,13 +2278,28 @@ export function useInterviewSession(options = {}) {
     if (sessionSavedRef.current) return;
     sessionSavedRef.current = true;
 
-    const scores = conversation
-      .filter((m) => m.role === "feedback" && Number.isFinite(Number(m.score)))
+    const latestConv = conversationRef.current || conversation || [];
+    const scores = latestConv
+      .filter(
+        (m) =>
+          m.role === "feedback" &&
+          m.score !== null &&
+          m.score !== undefined &&
+          typeof m.score === "number" &&
+          Number.isFinite(m.score) &&
+          !m.isEstimated &&
+          !m.isSkipped &&
+          !m.isUnscored &&
+          m.status !== "not_scored",
+      )
       .map((m) => Number(m.score));
-    const numericOverall = Number(analysisResult.overallScore);
-    const overallScore = Number.isFinite(numericOverall)
-      ? Math.round(numericOverall * 10)
-      : 0;
+    const hasOverall =
+      analysisResult.overallScore !== null &&
+      analysisResult.overallScore !== undefined &&
+      Number.isFinite(Number(analysisResult.overallScore));
+    const overallScore = hasOverall
+      ? Math.round(Number(analysisResult.overallScore) * 10)
+      : null;
 
     const localSessionId = saveIdempotencyKeyRef.current || `ai-${Date.now()}`;
     const newEntry = {
@@ -2193,7 +2495,7 @@ export function useInterviewSession(options = {}) {
     if (interviewerVideoReady[activeMode])
       setInterviewerVisibleMode(activeMode);
     inactiveVideo.pause();
-    activeVideo.play().catch(() => {});
+    activeVideo.play().catch(() => { });
     return () => {
       interviewerPlaybackRef.current[activeMode] = activeVideo.currentTime || 0;
     };
@@ -2232,10 +2534,17 @@ export function useInterviewSession(options = {}) {
     setQuestionSetAccessError(null);
     setResumeParseError(null);
     submittedQuestionKeyRef.current = null;
+    recordedTurnsRef.current = new Set();
+    cancelledTurnIdsRef.current = new Set();
+    pendingFollowUpRef.current = null;
+    pendingEvalsRef.current = [];
+    pendingEvalPromiseRef.current = null;
+    topicFollowUpCountRef.current = 0;
 
     const resolvedStage = STAGE_API_MAP[interviewType] || "Technical";
     const resolvedCompany = targetCompany || "Google";
     const resolvedRole = targetRole || "Software Engineer";
+    const isTradeOffFocus = /explain\s*trade[-\s]?offs?/i.test(focusArea || "");
 
     if (realtimeMode) {
       console.warn(
@@ -2245,14 +2554,17 @@ export function useInterviewSession(options = {}) {
     }
 
     const minDelay = Promise.resolve();
-    const technicalOpeningFallback =
-      experienceLevel === "fresher"
+    const technicalOpeningFallback = isTradeOffFocus
+      ? `Let's focus on explaining trade-offs today. Suppose you need to speed up a read-heavy endpoint — how would you compare an in-memory cache like Redis against read replicas or materialized views, and what trade-offs drive your choice?`
+      : experienceLevel === "fresher"
         ? `Hey, welcome! So today we're going to have a technical chat — we'll cover things like databases, OOP, web concepts, that kind of stuff. But first, tell me a bit about yourself and what technologies you've been most interested in lately.`
         : `Hey, thanks for joining! So let's jump right in — can you walk me through one project you built recently? I'm curious about your design choices and the key trade-offs you made.`;
 
     // Immediately pre-seed opening question so it is instantly ready with zero thinking delay
     const initialOpeningFallbacks = {
-      "DSA / Coding": `Alright, let's kick things off with a coding problem. So, given an array of integers and a target sum, how would you find two numbers that add up to the target? Walk me through how you'd think about it.`,
+      "DSA / Coding": isTradeOffFocus
+        ? `Let's compare options cleanly: to check duplicates or pair sums in a large stream, would you choose a hash map or sort-and-two-pointer? Walk me through the time, space, and memory trade-offs.`
+        : `Alright, let's kick things off with a coding problem. So, given an array of integers and a target sum, how would you find two numbers that add up to the target? Walk me through how you'd think about it.`,
       "System Design": `Cool, so let's talk system design. How would you go about designing something like a URL shortener — think bit.ly? What are the key pieces you'd need?`,
       Behavioral: `Hey, welcome! Thanks for making the time. Please introduce yourself in a minute or two, focusing on your background and what brings you to this opportunity.`,
       Technical: technicalOpeningFallback,
@@ -2448,8 +2760,12 @@ export function useInterviewSession(options = {}) {
         setTotalQuestions(data.context.totalQuestions);
       }
       const stageFallbacks = {
-        "DSA / Coding": `Alright, let's kick things off with a coding problem. So, given an array of integers and a target sum, how would you find two numbers that add up to the target? Walk me through how you'd think about it.`,
-        "System Design": `Cool, so let's talk system design. How would you go about designing something like a URL shortener — think bit.ly? What are the key pieces you'd need?`,
+        "DSA / Coding": isTradeOffFocus
+          ? `Let's compare options cleanly: to check duplicates or pair sums in a large stream, would you choose a hash map or sort-and-two-pointer? Walk me through the time, space, and memory trade-offs.`
+          : `Alright, let's kick things off with a coding problem. So, given an array of integers and a target sum, how would you find two numbers that add up to the target? Walk me through how you'd think about it.`,
+        "System Design": isTradeOffFocus
+          ? `Let's focus on architecture trade-offs. For a URL shortener, how would you compare an auto-incrementing database ID against distributed hash/Base62 key generation across latency, collisions, and horizontal scaling?`
+          : `Cool, so let's talk system design. How would you go about designing something like a URL shortener — think bit.ly? What are the key pieces you'd need?`,
         Behavioral: `Hey, welcome! Thanks for making the time. Please introduce yourself in a minute or two, focusing on your background and what brings you to this opportunity.`,
         Technical: technicalOpeningFallback,
         HR: `Hey, welcome! Thanks for making the time. Please introduce yourself in a minute or two, focusing on your background and what brings you to this opportunity.`,
@@ -2521,8 +2837,12 @@ export function useInterviewSession(options = {}) {
       }
       await minDelay;
       const catchFallbacks = {
-        "DSA / Coding": `Alright, let's start with a fun one. Given a linked list, how would you figure out if it has a cycle in it? Talk me through your thinking.`,
-        "System Design": `So, let's say you need to design a simple chat app. How would you approach that? Think about the main components and how data flows.`,
+        "DSA / Coding": isTradeOffFocus
+          ? `Let's compare options: how would you trade off an O(n) space hash set vs an O(1) space two-pointer scan when checking pairs or cycles?`
+          : `Alright, let's start with a fun one. Given a linked list, how would you figure out if it has a cycle in it? Talk me through your thinking.`,
+        "System Design": isTradeOffFocus
+          ? `Let's compare architectural options for a chat app: when would you choose WebSockets over long-polling or Server-Sent Events, and what trade-offs come with each?`
+          : `So, let's say you need to design a simple chat app. How would you approach that? Think about the main components and how data flows.`,
         Behavioral: `Hey, tell me about a time you worked on a team project. What was your role, and what challenges came up?`,
         Technical: technicalOpeningFallback,
         HR: `Hey, thanks for being here! So what got you into tech in the first place? And what kind of role are you looking for right now?`,
@@ -2606,18 +2926,22 @@ export function useInterviewSession(options = {}) {
     setAnswerReview(false);
     speakSequenceCancelledRef.current = false;
     totalTurnsCountRef.current += 1;
-    const turnId = ++currentTurnIdRef.current;
+    const isResumingPending = Boolean(meta?.resumePendingTurn && pendingFollowUpRef.current);
+    const pendingSnap = isResumingPending ? pendingFollowUpRef.current : null;
+    const turnId = pendingSnap?.turnId || ++currentTurnIdRef.current;
     try {
-      // Await eval N-1 before next turn's difficulty and completion decision
+      // Await eval N-1 before next turn's difficulty and completion decision (bounded timeout)
       if (pendingEvalPromiseRef.current) {
         try {
-          const prevEvalRes = await pendingEvalPromiseRef.current;
-          if (prevEvalRes && typeof prevEvalRes.score === "number") {
+          const evalWaitMs = Math.min(3000, Number(options?.turnEvalWaitMs ?? 3000));
+          const prevEvalRes = await Promise.race([
+            pendingEvalPromiseRef.current,
+            new Promise((resolve) => setTimeout(() => resolve(null), evalWaitMs)),
+          ]);
+          if (prevEvalRes && typeof prevEvalRes.score === "number" && !prevEvalRes.isEstimated && !prevEvalRes.isSkipped && !prevEvalRes.isUnscored) {
             latestCompletedScoreRef.current = prevEvalRes.score;
-            if (!rollingScoresRef.current.includes(prevEvalRes.score)) {
-              rollingScoresRef.current.push(prevEvalRes.score);
-              if (rollingScoresRef.current.length > 10) rollingScoresRef.current.shift();
-            }
+            rollingScoresRef.current.push(prevEvalRes.score);
+            if (rollingScoresRef.current.length > 10) rollingScoresRef.current.shift();
           }
         } catch (err) {
           console.warn("[Interview] Prior eval settled with error:", err);
@@ -2664,38 +2988,53 @@ export function useInterviewSession(options = {}) {
         interimText ||
         ""
       ).trim();
-      const providedAnswer = answerOverride?.trim() || currentUserInput || fullTranscript;
-      
-      const answer =
-        isAutoSkip === true && !providedAnswer
-          ? "I do not have a response to this question."
-          : providedAnswer || "I do not have a response to this question.";
+      const providedAnswer = pendingSnap
+        ? pendingSnap.rawAnswer
+        : (answerOverride?.trim() || currentUserInput || fullTranscript);
 
-      if (isAutoSkip === true && !providedAnswer) {
-        consecutiveSilentQuestionsRef.current += 1;
-        setConsecutiveSilentQuestions(consecutiveSilentQuestionsRef.current);
-      } else if (answer && answer.length > 10 && answer !== "I do not have a response to this question.") {
-        consecutiveSilentQuestionsRef.current = 0;
-        setConsecutiveSilentQuestions(0);
+      const answer =
+        pendingSnap
+          ? pendingSnap.rawAnswer
+          : isAutoSkip === true && !providedAnswer
+            ? "I do not have a response to this question."
+            : providedAnswer || "I do not have a response to this question.";
+
+      if (!pendingSnap) {
+        if (isAutoSkip === true && !providedAnswer) {
+          consecutiveSilentQuestionsRef.current += 1;
+          setConsecutiveSilentQuestions(consecutiveSilentQuestionsRef.current);
+        } else if (answer && answer.length > 10 && answer !== "I do not have a response to this question.") {
+          consecutiveSilentQuestionsRef.current = 0;
+          setConsecutiveSilentQuestions(0);
+        }
+
+        if (answer && answer.length > 10 && answer !== "I do not have a response to this question.")
+          intelligence.analyzeAnswer(answer, currentQuestion).catch(() => { });
+        if (!answer && !stateRefs.current.code.trim() && isAutoSkip !== true) {
+          isSendingRef.current = false;
+          return;
+        }
       }
 
-      if (answer && answer.length > 10 && answer !== "I do not have a response to this question.")
-        intelligence.analyzeAnswer(answer, currentQuestion).catch(() => {});
-      if (!answer && !stateRefs.current.code.trim() && isAutoSkip !== true) {
+      const activeQuestionText = pendingSnap ? pendingSnap.currentQuestion : currentQuestion;
+      const questionKey = pendingSnap
+        ? pendingSnap.questionKey
+        : `${questionIndexRef.current}:${topicFollowUpCountRef.current}:${activeQuestionText}`;
+      if (!isResumingPending && recordedTurnsRef.current.has(questionKey)) {
         isSendingRef.current = false;
         return;
       }
-
-      const questionKey = `${questionIndexRef.current}:${currentQuestion}`;
-      if (submittedQuestionKeyRef.current === questionKey && isSendingRef.current) return;
+      recordedTurnsRef.current.add(questionKey);
       submittedQuestionKeyRef.current = questionKey;
 
-      const isSkippedQuestion = isAutoSkip === true && !providedAnswer;
+      const isSkippedQuestion = pendingSnap
+        ? pendingSnap.isSkippedQuestion
+        : (isAutoSkip === true && !providedAnswer);
       const skipReason = meta?.reason || (isAutoSkip ? "silence_timeout" : "user_skipped");
 
       const rawAnswer = answer;
       const cleanAnswerForLlm = stripFillersForLlm(correctSttTechnicalTerms(answer));
-      const currentCode = stateRefs.current.code.trim();
+      const currentCode = pendingSnap ? pendingSnap.currentCode : stateRefs.current.code.trim();
       const fullAnswer = currentCode
         ? `${rawAnswer}\n\n${CODE_DELIMITER_MARKER}\n${currentCode}`
         : rawAnswer;
@@ -2703,53 +3042,57 @@ export function useInterviewSession(options = {}) {
         ? `${cleanAnswerForLlm}\n\n${CODE_DELIMITER_MARKER}\n${currentCode}`
         : cleanAnswerForLlm;
 
-      const resolvedStage = STAGE_API_MAP[interviewType] || "Technical";
-      setConversation((prev) => [
-        ...prev,
-        {
-          role: "candidate",
-          turnId,
-          content: isSkippedQuestion
-            ? (skipReason === "user_skipped" ? "[Question skipped by candidate]" : "[No response - question timed out]")
-            : (rawAnswer || "[Code submitted]"),
-          finalText: rawAnswer || "",
-          cleanContent: cleanAnswerForLlm,
-          sttSource: meta?.sttSource || (isListeningRef.current ? "browser-stt" : "typed"),
-          confidence: meta?.confidence ?? (rawAnswer ? 0.98 : null),
-          question: currentQuestion,
-          questionNumber: questionIndexRef.current,
-          questionId: currentQuestionIdRef.current,
-          stage: resolvedStage,
-          status: isSkippedQuestion ? "unanswered" : "answered",
-          reason: isSkippedQuestion ? skipReason : null,
-          isSkipped: isSkippedQuestion,
-          timestamp: Date.now(),
-        },
-      ]);
-      setUserInput("");
+      const resolvedStage = pendingSnap?.resolvedStage || STAGE_API_MAP[interviewType] || "Technical";
+      if (!isResumingPending) {
+        setConversation((prev) => [
+          ...prev,
+          {
+            role: "candidate",
+            turnId,
+            content: isSkippedQuestion
+              ? (skipReason === "user_skipped" ? "[Question skipped by candidate]" : "[No response - question timed out]")
+              : (rawAnswer || "[Code submitted]"),
+            finalText: rawAnswer || "",
+            cleanContent: cleanAnswerForLlm,
+            sttSource: meta?.sttSource || (isListeningRef.current ? "browser-stt" : "typed"),
+            confidence: meta?.confidence ?? (rawAnswer ? 0.98 : null),
+            question: activeQuestionText,
+            questionNumber: questionIndexRef.current,
+            questionId: currentQuestionIdRef.current,
+            stage: resolvedStage,
+            status: isSkippedQuestion ? "unanswered" : "answered",
+            reason: isSkippedQuestion ? skipReason : null,
+            isSkipped: isSkippedQuestion,
+            timestamp: Date.now(),
+          },
+        ]);
+        setUserInput("");
+        setTranscript("");
+      }
       setLoading(true);
 
-      const resolvedCompany = targetCompany || "Google";
-      const resolvedRole = targetRole || "Software Engineer";
+      const resolvedCompany = pendingSnap?.resolvedCompany || targetCompany || "Google";
+      const resolvedRole = pendingSnap?.resolvedRole || targetRole || "Software Engineer";
+      const isTradeOffFocus = /explain\s*trade[-\s]?offs?/i.test(focusArea || "");
 
       // P0-A Answer Classification: before calling decideNextTurnAction, classify candidate answers accurately
-      const candidateAnswersHistory = conversation
+      const candidateAnswersHistory = (conversationRef.current || conversation)
         .filter((m) => m.role === "candidate")
         .map((m) => m.cleanContent || m.content);
 
-      const classifiedAnswerType = classifyCandidateAnswer(rawAnswer, {
+      const classifiedAnswerType = pendingSnap?.classifiedAnswerType || classifyCandidateAnswer(rawAnswer, {
         code: currentCode,
         meta,
         isAutoSkip,
         previousAnswers: candidateAnswersHistory,
       });
 
-      const isLastQ = questionIndexRef.current >= totalQuestions;
+      const isLastQ = pendingSnap ? pendingSnap.isLastQ : questionIndexRef.current >= totalQuestions;
       const tradeOffsCovered = Boolean(
         meta?.tradeOffsCovered ||
         /\b(trade-offs?|tradeoffs?|space\s+complexity|time\s+complexity|O\([1nlog\s]+\))\b/i.test(rawAnswer)
       );
-      const nextTurnDecision = decideNextTurnAction({
+      const nextTurnDecision = pendingSnap?.nextTurnDecision || decideNextTurnAction({
         topicFollowUpCount: topicFollowUpCountRef.current,
         answerType: classifiedAnswerType,
         isLastQuestion: isLastQ,
@@ -2766,22 +3109,27 @@ export function useInterviewSession(options = {}) {
         neutralReaction: nextTurnDecision.neutralReaction,
       });
 
-      const technicalFollowUpFallbacks =
-        experienceLevel === "fresher"
+      const technicalFollowUpFallbacks = isTradeOffFocus
+        ? [
+          "What trade-offs did you consider compared to an alternative approach — for example across latency, memory, or complexity?",
+          "How would you compare a write-through cache against a write-behind cache here, and when does each win?",
+          "Between vertical scaling and sharding/partitioning for this workload, which trade-offs matter most?",
+        ]
+        : experienceLevel === "fresher"
           ? [
-              "Can you connect that to a class project, internship, or side project you worked on?",
-              "Can you give one concrete example from something you built or studied?",
-              "Can you walk me through a specific project or coursework example that shows that in practice?",
-            ]
+            "Can you connect that to a class project, internship, or side project you worked on?",
+            "Can you give one concrete example from something you built or studied?",
+            "Can you walk me through a specific project or coursework example that shows that in practice?",
+          ]
           : [
-              "Can you walk me through your approach step by step, including trade-offs?",
-              "What alternative would you consider, and why?",
-              "How would you apply that in a real system or team setting?",
-            ];
+            "Can you walk me through your approach step by step, including trade-offs?",
+            "What alternative would you consider, and why?",
+            "How would you apply that in a real system or team setting?",
+          ];
 
       const pickTechnicalFollowUpFallback = (seed = 0) =>
         technicalFollowUpFallbacks[
-          Math.abs(seed) % technicalFollowUpFallbacks.length
+        Math.abs(seed) % technicalFollowUpFallbacks.length
         ];
 
       try {
@@ -2798,8 +3146,8 @@ export function useInterviewSession(options = {}) {
           questionCount: totalQuestions,
         };
 
-        const followUpPayload = {
-          previousQuestion: currentQuestion,
+        const followUpPayload = pendingSnap?.followUpPayload || {
+          previousQuestion: activeQuestionText,
           userAnswer: fullAnswerForLlm || fullAnswer,
           rawUserAnswer: fullAnswer,
           questionNumber: questionIndexRef.current + 1,
@@ -2809,12 +3157,15 @@ export function useInterviewSession(options = {}) {
           nextAction: nextTurnDecision.action,
           needsRedirect: nextTurnDecision.needsRedirect,
           neutralReaction: nextTurnDecision.neutralReaction,
+          tradeOffsCovered,
+          isLastQuestion: isLastQ,
+          focusArea: focusArea || undefined,
           company: resolvedCompany,
           role: resolvedRole,
           stage: resolvedStage,
           difficulty: experienceLevel === "fresher" ? "easy" : "medium",
           experienceLevel,
-          conversationHistory: conversation
+          conversationHistory: (conversationRef.current || conversation)
             .filter((m) => m.role === "interviewer" || m.role === "candidate" || m.role === "clarification-question")
             .slice(-12)
             .map((m) => ({
@@ -2831,10 +3182,33 @@ export function useInterviewSession(options = {}) {
           interviewerMood,
           wasRescued: wasRescuedRef.current,
           rescueCount: rescueCountRef.current,
-          cumulativeScores: conversation.filter((m) => m.role === 'feedback' && typeof m.score === 'number').map((m) => m.score),
+          cumulativeScores: (conversationRef.current || conversation).filter((m) => m.role === 'feedback' && typeof m.score === 'number' && !m.isSkipped && !m.isUnscored).map((m) => m.score),
           previousScores: rollingScoresRef.current,
           whiteboardSnapshot: whiteboardSnapshot || undefined,
         };
+
+        pendingFollowUpRef.current = {
+          turnId,
+          questionKey,
+          followUpPayload,
+          classifiedAnswerType,
+          nextTurnDecision,
+          isLastQ,
+          isSkippedQuestion,
+          fullAnswer,
+          rawAnswer,
+          currentQuestion: activeQuestionText,
+          currentCode,
+          resolvedStage,
+          resolvedCompany,
+          resolvedRole,
+        };
+
+        if ((typeof navigator !== "undefined" && navigator.onLine === false) || (!isResumingPending && !isOnlineRef.current)) {
+          setLoading(false);
+          updateLifecycle(INTERVIEW_LIFECYCLE.RECONNECTING, "connection_dropped_after_submit");
+          return;
+        }
 
         if (allAdminQuestionsRef.current?.length > 0 || questionSetCode) {
           followUpPayload.questionSource = 'admin-custom';
@@ -2941,42 +3315,68 @@ export function useInterviewSession(options = {}) {
           return;
         }
 
-        // Launch decoupled turn evaluation asynchronously in the background
-        const evalCtrl = new AbortController();
-        currentTurnEvalAbortControllerRef.current = evalCtrl;
-        const turnEvalPromise = authFetch("/api/company-interview/evaluate-turn", {
-          method: "POST",
-          body: JSON.stringify({
-            company: resolvedCompany,
-            role: resolvedRole,
-            stage: resolvedStage,
-            previousQuestion: currentQuestion,
-            userAnswer: fullAnswer,
-            code: currentCode || undefined,
-            codeLanguage: language,
-            questionNumber: questionIndexRef.current,
-            interviewerMood,
-          }),
-          signal: evalCtrl.signal,
-        })
-          .then(async (evalRes) => {
-            if (!evalRes.ok) throw new Error(`Eval error ${evalRes.status}`);
-            const evalData = await evalRes.json();
-            if (evalData && typeof evalData.score === "number" && !evalData.isEstimated) {
-              latestCompletedScoreRef.current = evalData.score;
-              completedScoresRef.current.push(evalData.score);
-              rollingScoresRef.current.push(evalData.score);
-              if (rollingScoresRef.current.length > 10) rollingScoresRef.current.shift();
-            }
-            if (!speakSequenceCancelledRef.current) {
-              setConversation((prev) => [
-                ...prev,
-                {
+        // Follow-up & turn evaluation can now run without duplicate candidate messages.
+        pendingFollowUpRef.current = null;
+
+        if (isSkippedQuestion) {
+          upsertTurnFeedback({
+            role: "feedback",
+            turnId,
+            content: "Question skipped — excluded from confirmed score.",
+            score: null,
+            isSkipped: true,
+            status: "skipped",
+            strengths: [],
+            improvements: [],
+            timestamp: Date.now(),
+          });
+        } else {
+          // Launch decoupled turn evaluation asynchronously in the background
+          const evalCtrl = new AbortController();
+          currentTurnEvalAbortControllerRef.current = evalCtrl;
+          const turnEvalPromise = authFetch("/api/company-interview/evaluate-turn", {
+            method: "POST",
+            body: JSON.stringify({
+              turnId,
+              company: resolvedCompany,
+              role: resolvedRole,
+              stage: resolvedStage,
+              previousQuestion: activeQuestionText,
+              userAnswer: fullAnswer,
+              code: currentCode || undefined,
+              codeLanguage: language,
+              questionNumber: questionIndexRef.current,
+              interviewerMood,
+              focusArea: focusArea || undefined,
+            }),
+            signal: evalCtrl.signal,
+          })
+            .then(async (evalRes) => {
+              if (!evalRes.ok) throw new Error(`Eval error ${evalRes.status}`);
+              const evalData = await evalRes.json();
+              const resolvedEvalTurnId = evalData?.turnId ?? turnId;
+              const isConfirmedEvalScore =
+                evalData &&
+                typeof evalData.score === "number" &&
+                Number.isFinite(evalData.score) &&
+                !evalData.isEstimated &&
+                !evalData.isSkipped &&
+                !evalData.isUnscored;
+              if (isConfirmedEvalScore) {
+                latestCompletedScoreRef.current = evalData.score;
+                completedScoresRef.current.push(evalData.score);
+                rollingScoresRef.current.push(evalData.score);
+                if (rollingScoresRef.current.length > 10) rollingScoresRef.current.shift();
+              }
+              if (!cancelledTurnIdsRef.current.has(resolvedEvalTurnId)) {
+                upsertTurnFeedback({
                   role: "feedback",
-                  turnId,
+                  turnId: resolvedEvalTurnId,
                   content: evalData.feedback || (evalData.isEstimated ? "Answer recorded (Estimated score)." : "Answer recorded."),
-                  score: evalData.score,
+                  score: typeof evalData.score === "number" && Number.isFinite(evalData.score) ? evalData.score : null,
                   isEstimated: evalData.isEstimated === true,
+                  isSkipped: evalData.isSkipped === true,
+                  isUnscored: evalData.isUnscored === true,
                   status: evalData.status || (evalData.isEstimated ? "estimated" : "scored"),
                   evalModelUsed: evalData.evalModelUsed,
                   strengths: Array.isArray(evalData.strengths) ? evalData.strengths : [],
@@ -2984,30 +3384,58 @@ export function useInterviewSession(options = {}) {
                   hint: evalData.hint || "",
                   reaction: evalData.interviewerReaction || null,
                   timestamp: Date.now(),
-                },
-              ]);
-            }
-            return evalData;
-          })
-          .catch((err) => {
-            if (err.name !== "AbortError") {
-              console.warn("[Interview] Async turn eval failed:", err.message);
-            }
-            return null;
-          });
+                });
+              }
+              return evalData;
+            })
+            .catch((err) => {
+              if (err.name !== "AbortError") {
+                console.warn("[Interview] Async turn eval failed:", err.message);
+                if (!cancelledTurnIdsRef.current.has(turnId)) {
+                  const hasScoredAlready = (conversationRef.current || []).some(
+                    (m) => m.role === "feedback" && m.turnId === turnId && typeof m.score === "number",
+                  );
+                  if (!hasScoredAlready) {
+                    upsertTurnFeedback({
+                      role: "feedback",
+                      turnId,
+                      content: "Turn evaluation unavailable (not scored).",
+                      score: null,
+                      isUnscored: true,
+                      status: "not_scored",
+                      strengths: [],
+                      improvements: [],
+                      timestamp: Date.now(),
+                    });
+                  }
+                }
+              }
+              return null;
+            })
+            .finally(() => {
+              pendingEvalsRef.current = (pendingEvalsRef.current || []).filter((e) => e.id !== turnId);
+              if (pendingEvalPromiseRef.current === turnEvalPromise) {
+                pendingEvalPromiseRef.current = null;
+              }
+            });
 
-        pendingEvalPromiseRef.current = turnEvalPromise;
-        pendingEvalsRef.current.push({ id: turnId, promise: turnEvalPromise, controller: evalCtrl });
+          pendingEvalPromiseRef.current = turnEvalPromise;
+          pendingEvalsRef.current.push({ id: turnId, promise: turnEvalPromise, controller: evalCtrl });
+        }
 
         if (data.interviewerMood) setInterviewerMood(data.interviewerMood);
-        const feedbackScore = data.feedback?.score || data.score || 0;
+        const rawFeedbackScore = data.feedback?.score ?? data.score;
+        const hasFeedbackScore = typeof rawFeedbackScore === "number" && Number.isFinite(rawFeedbackScore);
+        const feedbackScore = hasFeedbackScore ? rawFeedbackScore : null;
         if (data.stageLabel) setStageLabel(data.stageLabel);
 
         const nextQ =
           data.followUpQuestion || data.nextQuestion || data.question;
         const closingRemark = data.closingRemark;
-        const reachedQuestionLimit = questionIndexRef.current >= totalQuestions;
-        const isInterviewOver = data.complete === true || nextTurnDecision.action === 'complete' || reachedQuestionLimit;
+        const resolvedAction = data.nextAction || nextTurnDecision.action;
+        const isFollowUpSameTopic = resolvedAction === "follow_up" || resolvedAction === "clarification_response";
+        const reachedQuestionLimit = !isFollowUpSameTopic && questionIndexRef.current >= totalQuestions;
+        const isInterviewOver = data.complete === true || resolvedAction === "complete" || reachedQuestionLimit;
 
         // Micro-coaching toast & Adaptive difficulty notification update
         const newDifficulty = (data.difficultyLevel || data.difficulty || '').toLowerCase().trim();
@@ -3036,8 +3464,8 @@ export function useInterviewSession(options = {}) {
         const firstStrength = Array.isArray(data.strengths) && data.strengths[0] ? data.strengths[0] : null;
         const firstImprovement = Array.isArray(data.improvements) && data.improvements[0] ? data.improvements[0] : null;
 
-        if (feedbackScore !== undefined) {
-          if (typeof feedbackScore === "number" && feedbackScore > 0 && !rollingScoresRef.current.includes(feedbackScore)) {
+        if (!isSkippedQuestion && (feedbackScore !== null || feedbackScore === 0)) {
+          if (typeof feedbackScore === "number" && Number.isFinite(feedbackScore) && !rollingScoresRef.current.includes(feedbackScore)) {
             rollingScoresRef.current.push(feedbackScore);
             if (rollingScoresRef.current.length > 10) rollingScoresRef.current.shift();
           }
@@ -3047,7 +3475,7 @@ export function useInterviewSession(options = {}) {
               level: 'strong',
               text: `Difficulty Stepped Up: ${(newDifficulty || 'advanced').toUpperCase()}`,
               color: 'purple',
-              score: feedbackScore > 0 ? feedbackScore : undefined,
+              score: feedbackScore,
               adaptiveNotification: data.adaptiveNote || 'Great performance! Stepping up difficulty to challenge your technical depth.',
               isDifficultyChange: true,
               isStepUp: true,
@@ -3062,7 +3490,7 @@ export function useInterviewSession(options = {}) {
               level: 'fair',
               text: 'Scaffolding Support Active',
               color: 'cyan',
-              score: feedbackScore > 0 ? feedbackScore : undefined,
+              score: feedbackScore,
               adaptiveNotification: data.adaptiveNote || "We've broken this down into guided steps to help you build toward the complete solution.",
               isDifficultyChange: true,
               isScaffolding: true,
@@ -3075,8 +3503,8 @@ export function useInterviewSession(options = {}) {
           } else {
             const scoreBand = feedbackScore >= 85 ? { level: 'strong', text: 'Strong Answer', color: 'green' }
               : feedbackScore >= 70 ? { level: 'good', text: 'Good Response', color: 'yellow' }
-              : feedbackScore >= 55 ? { level: 'fair', text: 'Fair Attempt', color: 'orange' }
-              : { level: 'weak', text: 'Needs Improvement', color: 'red' };
+                : feedbackScore >= 55 ? { level: 'fair', text: 'Fair Attempt', color: 'orange' }
+                  : { level: 'weak', text: 'Needs Improvement', color: 'red' };
             setScoreCue({
               ...scoreBand,
               score: feedbackScore,
@@ -3096,20 +3524,25 @@ export function useInterviewSession(options = {}) {
             ? data.feedback
             : feedbackObject?.content || feedbackObject?.text || "",
         ).trim();
-        if (feedbackContent || feedbackScore) {
-          setConversation((prev) => [
-            ...prev,
-            {
+        if (!isSkippedQuestion && (feedbackContent || feedbackScore !== null)) {
+          const existingEvalFeedback = (conversationRef.current || []).find(
+            (m) => m.role === "feedback" && m.turnId === turnId && !m.isEstimated,
+          );
+          if (!existingEvalFeedback) {
+            upsertTurnFeedback({
               role: "feedback",
+              turnId,
               content: feedbackContent || "Answer recorded.",
               score: feedbackScore,
+              isEstimated: feedbackScore !== null && data.provider === "deterministic-fallback",
+              status: feedbackScore !== null ? (data.provider === "deterministic-fallback" ? "estimated" : "scored") : "not_scored",
               strengths: Array.isArray(data.strengths) ? data.strengths : [],
               improvements: Array.isArray(data.improvements) ? data.improvements : [],
               hint: data.hint || "",
               reaction: data.interviewerReaction || null,
               timestamp: Date.now(),
-            },
-          ]);
+            });
+          }
         }
 
         const followUpFallbackByStage = {
@@ -3171,7 +3604,7 @@ export function useInterviewSession(options = {}) {
         if (!isInterviewOver) {
           // Concurrent prefetch: pipeline the next question in the background
           // so it's ready while the micro-reaction is already speaking aloud
-          voiceAI.prefetch(continueQ).catch(() => {});
+          voiceAI.prefetch(continueQ).catch(() => { });
         }
 
         if (isInterviewOver) {
@@ -3298,21 +3731,22 @@ export function useInterviewSession(options = {}) {
             return;
           }
 
-          if (nextTurnDecision.action === 'follow_up' && typeof nextTurnDecision.nextTopicFollowUpCount === 'number') {
-            topicFollowUpCountRef.current = nextTurnDecision.nextTopicFollowUpCount;
-          } else if (
-            data?.nextAction === 'follow_up' ||
-            (topicFollowUpCountRef.current < 2 &&
-              (effectiveAnswerType === 'partial' || effectiveAnswerType === 'strong_complete'))
-          ) {
-            topicFollowUpCountRef.current += 1;
+          const finalDecisionAction = data?.nextAction || nextTurnDecision.action;
+          const staysOnSameTopic = finalDecisionAction === "follow_up" || finalDecisionAction === "clarification_response";
+          if (staysOnSameTopic) {
+            topicFollowUpCountRef.current =
+              typeof data?.topicFollowUpCount === "number"
+                ? data.topicFollowUpCount
+                : nextTurnDecision.nextTopicFollowUpCount;
           } else {
             topicFollowUpCountRef.current = 0;
           }
 
           currentQuestionIdRef.current = data.questionMeta?.id || null;
           setCurrentQuestion(continueQ);
-          setQuestionIndex((prev) => prev + 1);
+          if (!staysOnSameTopic) {
+            setQuestionIndex((prev) => prev + 1);
+          }
           voiceAI.resetVoicePinning?.();
           submittedQuestionKeyRef.current = null;
           setConversation((prev) => [
@@ -3321,6 +3755,7 @@ export function useInterviewSession(options = {}) {
               role: "interviewer",
               content: continueQ,
               turnId,
+              nextAction: finalDecisionAction,
               timestamp: Date.now(),
               answerType: effectiveAnswerType,
               quoteVerified: Boolean(data?.quoteVerified),
@@ -3334,7 +3769,7 @@ export function useInterviewSession(options = {}) {
           logInterviewTelemetry("spoken_turn_telemetry", {
             turnIndex: questionIndexRef.current,
             answerType: effectiveAnswerType,
-            turnAction: nextTurnDecision.action,
+            turnAction: finalDecisionAction,
             quoteVerified: Boolean(data?.quoteVerified),
             evidenceQuote: data?.evidenceQuote || '',
             voiceSource,
@@ -3350,6 +3785,16 @@ export function useInterviewSession(options = {}) {
           console.log("[Interview] Follow-up request was cleanly aborted for speech resumption.");
           return;
         }
+        const isOfflineDrop =
+          (typeof navigator !== "undefined" && navigator.onLine === false) ||
+          !isOnlineRef.current ||
+          (!getHttpStatus(error) && /network|failed to fetch|offline|connection/i.test(String(error?.message || "")));
+        if (isOfflineDrop && pendingFollowUpRef.current) {
+          setLoading(false);
+          updateLifecycle(INTERVIEW_LIFECYCLE.RECONNECTING, "connection_dropped_after_submit");
+          return;
+        }
+        pendingFollowUpRef.current = null;
         submittedQuestionKeyRef.current = null;
         const statusCode = getHttpStatus(error);
         if (statusCode !== 401)
@@ -3374,10 +3819,34 @@ export function useInterviewSession(options = {}) {
           Technical: pickTechnicalFollowUpFallback(questionIndex),
           HR: "Can you give one concrete example that shows this about you?",
         };
-        const fallbackQ =
+        const catchAction = nextTurnDecision.action;
+        const catchStaysOnSameTopic = catchAction === "follow_up" || catchAction === "clarification_response";
+        let fallbackQ =
           catchFollowUpFallbackByStage[resolvedStage] ||
-          "Can you tell me about the time and space complexity of your solution?";
-        const isInterviewOverFallback = questionIndex >= totalQuestions;
+          pickTechnicalFollowUpFallback(questionIndex);
+        if (catchAction === "clarification_response") {
+          fallbackQ = `Good question — focus on the core requirements of "${String(activeQuestionText || "this prompt").slice(0, 90)}" and walk me through your approach.`;
+        } else if (catchAction === "follow_up") {
+          if (classifiedAnswerType === "off_topic") {
+            fallbackQ = `Let's pause and bring that back to the question: ${String(activeQuestionText || "the original problem").slice(0, 140)}`;
+          } else if (classifiedAnswerType === "partial" || classifiedAnswerType === "wrong") {
+            const firstClause = String(rawAnswer || "")
+              .split(/[.?!]/)[0]
+              .trim()
+              .split(/\s+/)
+              .slice(0, 8)
+              .join(" ");
+            fallbackQ = isTradeOffFocus
+              ? `You mentioned "${firstClause || "that approach"}" — what specific trade-offs or failure modes would you weigh against an alternative?`
+              : firstClause.length >= 8
+                ? `You mentioned "${firstClause}" — can you walk through the concrete mechanism and any edge cases behind that?`
+                : `Can you clarify that part with a concrete example from how you would implement or verify it?`;
+          }
+        } else if (catchAction === "next_question" && isTradeOffFocus) {
+          fallbackQ = pickTechnicalFollowUpFallback(questionIndex + 1);
+        }
+
+        const isInterviewOverFallback = catchAction === "complete" || (!catchStaysOnSameTopic && questionIndex >= totalQuestions);
 
         if (isInterviewOverFallback) {
           const closingFallback =
@@ -3390,6 +3859,7 @@ export function useInterviewSession(options = {}) {
               role: "interviewer",
               content: closingFallback,
               turnId,
+              nextAction: "complete",
               timestamp: Date.now(),
             },
           ]);
@@ -3411,13 +3881,27 @@ export function useInterviewSession(options = {}) {
             console.log("[Interview] Fallback speech cancelled by candidate resumption. Retaining question counter.");
             return;
           }
+          if (catchStaysOnSameTopic) {
+            topicFollowUpCountRef.current = nextTurnDecision.nextTopicFollowUpCount;
+          } else {
+            topicFollowUpCountRef.current = 0;
+          }
           setConversation((prev) => [
             ...prev,
-            { role: "interviewer", content: fallbackQ, timestamp: Date.now() },
+            {
+              role: "interviewer",
+              content: fallbackQ,
+              turnId,
+              nextAction: catchAction,
+              answerType: classifiedAnswerType,
+              timestamp: Date.now(),
+            },
           ]);
           currentQuestionIdRef.current = null;
           setCurrentQuestion(fallbackQ);
-          setQuestionIndex((prev) => prev + 1);
+          if (!catchStaysOnSameTopic) {
+            setQuestionIndex((prev) => prev + 1);
+          }
           submittedQuestionKeyRef.current = null;
           handoffToCandidate();
         }
@@ -3429,6 +3913,11 @@ export function useInterviewSession(options = {}) {
 
   useEffect(() => {
     sendAnswerRef.current = sendAnswer;
+    resumePendingSubmissionRef.current = () => {
+      if (pendingFollowUpRef.current && !isSendingRef.current) {
+        sendAnswerRef.current?.(false, pendingFollowUpRef.current.rawAnswer, { resumePendingTurn: true });
+      }
+    };
   }, [sendAnswer]);
 
   // Stable entry point for memoized children. `sendAnswer` closes over a lot
@@ -4223,6 +4712,23 @@ export function useInterviewSession(options = {}) {
     triggerProactiveThoughtStarter,
     setCurrentDifficulty,
     setAdaptiveNotice,
+    setFocusArea,
+    startFocusedRound: (skillName) => {
+      setFocusArea(String(skillName || "").trim());
+      setPhase("lobby");
+      phaseRef.current = "lobby";
+      setSetupStep(5);
+      setElapsed(0);
+      setConversation([]);
+      setQuestionIndex(0);
+      setAnalysisResult(null);
+      setTranscript("");
+      setUserInput("");
+      pendingFollowUpRef.current = null;
+      pendingEvalsRef.current = [];
+      recordedTurnsRef.current = new Set();
+      cancelledTurnIdsRef.current = new Set();
+    },
     requestHint,
   }), [
     fetchNextQuestion,
@@ -4343,6 +4849,9 @@ export function useInterviewSession(options = {}) {
       workspacePanelOpen,
       workspaceDropdownOpen,
       questionSetCode,
+      focusArea,
+      isVoiceOnly,
+      hasPendingSubmission: Boolean(pendingFollowUpRef.current),
       customQuestionSet,
       questionSetLoading,
       questionSetError,

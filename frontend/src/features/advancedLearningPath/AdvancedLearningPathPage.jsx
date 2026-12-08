@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Sparkles, Target, CheckCircle, Flame, TrendingUp } from 'lucide-react';
 import useRoadmapState from './hooks/useRoadmapState.js';
 import { TRACK_LABELS } from './utils/roadmapData.js';
@@ -35,16 +35,24 @@ export default function AdvancedLearningPathPage() {
   const [localDailyBlockMin, setLocalDailyBlockMin] = useState(aiDailyBlockMin);
   const [localWeeks, setLocalWeeks] = useState(aiLastPlanWeeks);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState('');
   const [hasGenerated, setHasGenerated] = useState(Array.isArray(aiLastPlanWeeks) && aiLastPlanWeeks.length > 0);
+  const generateTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => clearTimeout(generateTimerRef.current);
+  }, []);
 
   const handleGenerate = useCallback((opts) => {
+    clearTimeout(generateTimerRef.current);
+    setGenerationError('');
     setIsGenerating(true);
     setAiSelectedTracks(opts.selectedTracks);
     setAiDaysPerWeek(opts.daysPerWeek);
     setAiCompanyMode(opts.companyMode);
     setAiDailyBlockMin(opts.dailyBlockMin);
 
-    setTimeout(() => {
+    generateTimerRef.current = setTimeout(() => {
       try {
         const result = generateAIRoadmap({
           selectedTracks: opts.selectedTracks,
@@ -59,12 +67,12 @@ export default function AdvancedLearningPathPage() {
         });
 
         if (!result) {
-          console.error('Roadmap generation returned null (deadline in past?)');
+          setGenerationError('Target interview date must be in the future. Please choose a later date or clear the target date.');
           setIsGenerating(false);
           return;
         }
 
-        const { weeks, _revisionWeeks,_totalWeekss } = result;
+        const { weeks } = result;
 
         setLocalWeeks(weeks);
         setLocalSelectedTracks(opts.selectedTracks);
@@ -76,6 +84,7 @@ export default function AdvancedLearningPathPage() {
         setAIRoadmapResult(`AI Generated Prep Plan (${opts.months} months)`, weeks);
       } catch (e) {
         console.error('Roadmap generation failed:', e);
+        setGenerationError(e?.message || 'Failed to generate roadmap. Please check your configuration and try again.');
       } finally {
         setIsGenerating(false);
       }
@@ -106,7 +115,9 @@ export default function AdvancedLearningPathPage() {
       const rows = [['Subject', 'Start Date', 'End Date', 'Description']];
       localWeeks.forEach(w => {
         w.dayPlan.forEach(d => {
-          rows.push([`Study: ${d.task} (${d.topic})`, d.dateISO, d.dateISO, `Week ${w.week} - ${w.chunk.map(c => c.title).join(', ')}`]);
+          const trackLabel = d.track ? (TRACK_LABELS[d.track] || d.track) : '';
+          const topicMeta = [trackLabel, d.topicId].filter(Boolean).join(' · ') || 'Review';
+          rows.push([`Study: ${d.task} (${topicMeta})`, d.dateISO, d.dateISO, `Week ${w.week} - ${w.chunk.map(c => c.title).join(', ')}`]);
         });
       });
       body = rows.map(r => r.map(c => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -116,7 +127,7 @@ export default function AdvancedLearningPathPage() {
       const data = localWeeks.map(w => ({
         week: w.week, track: w.track, confidence: w.confidence, startISO: w.startISO, endISO: w.endISO,
         chunk: w.chunk.map(c => ({ title: c.title, diff: c.diff })),
-        dayPlan: w.dayPlan.map(d => ({ dateISO: d.dateISO, task: d.task, topic: d.topic })),
+        dayPlan: w.dayPlan.map(d => ({ dateISO: d.dateISO, task: d.task, track: d.track, topicId: d.topicId })),
       }));
       body = JSON.stringify(data, null, 2);
       name = 'roadmap.json';
@@ -229,6 +240,24 @@ export default function AdvancedLearningPathPage() {
           isGenerating={isGenerating}
         />
 
+        {generationError && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: 20,
+              padding: '12px 16px',
+              borderRadius: 12,
+              background: 'rgba(239, 68, 68, 0.12)',
+              border: '1px solid rgba(239, 68, 68, 0.3)',
+              color: '#f87171',
+              fontSize: 14,
+              fontWeight: 600,
+            }}
+          >
+            {generationError}
+          </div>
+        )}
+
         {!hasGenerated && localWeeks.length === 0 && <EmptyState />}
 
         {localWeeks.length > 0 && (
@@ -238,6 +267,7 @@ export default function AdvancedLearningPathPage() {
             onToggleTask={toggleAIDayTask}
             onExport={handleExport}
             trackLabels={TRACK_LABELS}
+            dailyBlockMin={localDailyBlockMin}
           />
         )}
       </div>

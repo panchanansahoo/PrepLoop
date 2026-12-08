@@ -6,9 +6,20 @@ import { MessageSquare, X, Send } from 'lucide-react';
  * Migrated from inline styles to CSS classes.
  */
 function FeedbackCard({ msg }) {
-    const tier = msg.score >= 80 ? 'excellent' : msg.score >= 60 ? 'good' : 'needs-work';
-    const emoji = msg.score >= 80 ? '🌟' : msg.score >= 60 ? '👍' : '📝';
-    const label = msg.score >= 80 ? 'Excellent' : msg.score >= 60 ? 'Good' : 'Needs Work';
+    const isSkipped = Boolean(msg.isSkipped || msg.status === 'skipped');
+    const isEstimated = Boolean(msg.isEstimated || msg.status === 'estimated');
+    const hasNumericScore = typeof msg.score === 'number' && Number.isFinite(msg.score);
+    const isUnscored = Boolean(!isSkipped && (msg.isUnscored || msg.status === 'not_scored' || !hasNumericScore));
+    const tier = (isSkipped || isUnscored) ? 'needs-work' : msg.score >= 80 ? 'excellent' : msg.score >= 60 ? 'good' : 'needs-work';
+    const emoji = isSkipped ? '⏭️' : isUnscored ? '⏳' : msg.score >= 80 ? '🌟' : msg.score >= 60 ? '👍' : '📝';
+    const label = isSkipped ? 'Skipped' : isUnscored ? 'Not scored' : isEstimated ? 'Estimated' : msg.score >= 80 ? 'Excellent' : msg.score >= 60 ? 'Good' : 'Needs Work';
+    const scoreText = isSkipped
+        ? 'Skipped (excluded)'
+        : isUnscored
+            ? 'Not scored'
+            : isEstimated
+                ? `Estimated: ${msg.score}%`
+                : `Score: ${msg.score}%`;
 
     const ensureArray = (val) => Array.isArray(val) ? val : (typeof val === 'string' && val.trim().length > 0 ? [val] : []);
 
@@ -18,7 +29,7 @@ function FeedbackCard({ msg }) {
             <div className="ai-chat-feedback-header">
                 <div className="ai-chat-feedback-score">
                     {emoji}
-                    <span>Score: {msg.score}%</span>
+                    <span>{scoreText}</span>
                 </div>
                 <div className="ai-chat-feedback-label">
                     {label}
@@ -122,7 +133,7 @@ function ChatSidebar({
                 />
                 <button
                     className="ai-chat-send-btn"
-                    onClick={onSendAnswer}
+                    onClick={() => onSendAnswer?.()}
                     disabled={(!userInput.trim() && !code.trim()) || loading}
                 >
                     <Send size={14} />

@@ -66,12 +66,16 @@ export function safeSend(ws: WebSocket | any, payload: any): boolean {
 export class CollaborationService {
   sessions: Map<string, CollaborationSession>;
   users: Map<string, CollaborationUser>;
+  connections: Map<string, { connectionId: string; userId: string; ws: WebSocket | any }>;
+  userConnections: Map<string, Set<string>>;
   wss: WebSocketServer | null;
   heartbeatInterval: any | null;
 
   constructor() {
     this.sessions = new Map<string, CollaborationSession>();
     this.users = new Map<string, CollaborationUser>();
+    this.connections = new Map<string, { connectionId: string; userId: string; ws: WebSocket | any }>();
+    this.userConnections = new Map<string, Set<string>>();
     this.wss = null;
     this.heartbeatInterval = null;
   }
@@ -138,28 +142,44 @@ export class CollaborationService {
       return;
     }
 
+    const connectionId = crypto.randomUUID();
     (ws as any).isAlive = true;
+    (ws as any).connectionId = connectionId;
     ws.on('pong', () => {
       (ws as any).isAlive = true;
     });
 
-    this.users.set(userId, { ws, userId, sessionId: null });
+    this.connections.set(connectionId, { connectionId, userId, ws });
+    let connSet = this.userConnections.get(userId);
+    if (!connSet) {
+      connSet = new Set<string>();
+      this.userConnections.set(userId, connSet);
+    }
+    connSet.add(connectionId);
+
+    const existingUser = this.users.get(userId);
+    this.users.set(userId, {
+      ws,
+      userId,
+      sessionId: existingUser?.sessionId ?? null,
+    });
 
     ws.on('message', (data: Buffer) => {
       this.handleMessage(userId, data);
     });
 
     ws.on('close', () => {
-      this.handleDisconnect(userId);
+      this.handleDisconnect(userId, connectionId);
     });
 
     ws.on('error', (error: Error) => {
-      logger.error('WebSocket error', { userId, error: error.message });
+      logger.error('WebSocket error', { userId, connectionId, error: error.message });
     });
 
-    this.sendToUser(userId, {
+    safeSend(ws, {
       type: 'connected',
       userId,
+      connectionId,
     });
   }
 
@@ -374,12 +394,22 @@ export class CollaborationService {
   /**
    * Broadcast code changes
    */
-  broadcastCodeChange(userId: string, data: any): void {
+  broadcastCodeChange(userId: string, data: any = {}): void {
     const user = this.users.get(userId);
     if (!user || !user.sessionId) return;
 
     const session = this.sessions.get(user.sessionId);
-    if (!session) return;
+    if (!session || !session.participants.has(userId)) return;
+
+    if (!session.settings.allowEditing && userId !== session.host && session.roles?.[userId] !== 'interviewer') {
+      this.sendToUser(userId, {
+        type: 'error',
+        message: 'Editing is disabled for this session',
+      });
+      return;
+    }
+
+    if (typeof data?.code !== 'string') return;
 
     session.code = data.code;
 
@@ -459,8 +489,18 @@ export class CollaborationService {
     const user = this.users.get(senderId);
     if (!user || !user.sessionId) return;
 
+    const session = this.sessions.get(user.sessionId);
+    if (!session || !session.participants.has(senderId)) return;
+
     const targetUserId = data.targetUserId;
     if (targetUserId) {
+      if (!session.participants.has(targetUserId)) {
+        this.sendToUser(senderId, {
+          type: 'error',
+          message: 'Target user is not in your active session',
+        });
+        return;
+      }
       this.sendToUser(targetUserId, {
         type: signalType,
         senderId,
@@ -486,12 +526,27 @@ export class CollaborationService {
     const user = this.users.get(userId);
     if (!user || !user.sessionId) return;
     const session = this.sessions.get(user.sessionId);
-    if (!session) return;
+    if (!session || !session.participants.has(userId)) return;
+
+    if (session.host !== userId && session.roles?.[userId] !== 'interviewer') {
+      this.sendToUser(userId, {
+        type: 'error',
+        message: 'Unauthorized: Only the session host or interviewer can set roles',
+      });
+      return;
+    }
 
     if (!session.roles) {
       session.roles = {};
     }
     const targetUserId = data.targetUserId || userId;
+    if (!session.participants.has(targetUserId)) {
+      this.sendToUser(userId, {
+        type: 'error',
+        message: 'Target user is not in this session',
+      });
+      return;
+    }
     session.roles[targetUserId] = data.role || 'candidate';
 
     this.broadcastToSession(session.id, {
@@ -509,7 +564,15 @@ export class CollaborationService {
     const user = this.users.get(userId);
     if (!user || !user.sessionId) return;
     const session = this.sessions.get(user.sessionId);
-    if (!session) return;
+    if (!session || !session.participants.has(userId)) return;
+
+    if (session.host !== userId && session.roles?.[userId] !== 'interviewer') {
+      this.sendToUser(userId, {
+        type: 'error',
+        message: 'Unauthorized: Only the session host or interviewer can submit evaluation',
+      });
+      return;
+    }
 
     session.evaluation = {
       submittedBy: userId,
@@ -527,16 +590,54 @@ export class CollaborationService {
   /**
    * Handle disconnect
    */
-  handleDisconnect(userId: string): void {
+  handleDisconnect(userId: string, connectionId?: string): void {
+    if (connectionId) {
+      this.connections.delete(connectionId);
+      const connSet = this.userConnections.get(userId);
+      if (connSet) {
+        connSet.delete(connectionId);
+        if (connSet.size > 0) {
+          const fallbackConnId = connSet.values().next().value;
+          const fallbackConn = fallbackConnId ? this.connections.get(fallbackConnId) : null;
+          const existingUser = this.users.get(userId);
+          if (existingUser && fallbackConn) {
+            existingUser.ws = fallbackConn.ws;
+          }
+          logger.info('WebSocket connection closed (other tabs still active)', { userId, connectionId });
+          return;
+        }
+        this.userConnections.delete(userId);
+      }
+    } else {
+      const connSet = this.userConnections.get(userId);
+      if (connSet) {
+        for (const cid of connSet) {
+          this.connections.delete(cid);
+        }
+        this.userConnections.delete(userId);
+      }
+    }
+
     this.leaveSession(userId);
     this.users.delete(userId);
     logger.info('User disconnected', { userId });
   }
 
   /**
-   * Send message to specific user
+   * Send message to specific user (all active connections for that user)
    */
   sendToUser(userId: string, message: any): void {
+    const connSet = this.userConnections.get(userId);
+    if (connSet && connSet.size > 0) {
+      for (const cid of connSet) {
+        const conn = this.connections.get(cid);
+        if (conn?.ws) {
+          safeSend(conn.ws, message);
+        }
+      }
+      return;
+    }
+
     const user = this.users.get(userId);
     if (user && user.ws) {
       safeSend(user.ws, message);
@@ -658,6 +759,8 @@ export class CollaborationService {
     }
     this.sessions.clear();
     this.users.clear();
+    this.connections.clear();
+    this.userConnections.clear();
   }
 }
 

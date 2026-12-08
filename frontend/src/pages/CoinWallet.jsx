@@ -46,6 +46,7 @@ export default function CoinWallet() {
   const [ledger, setLedger] = useState([]);
   const [summary, setSummary] = useState({ totalEarned: 0, totalSpent: 0, totalRedeemed: 0 });
   const [page, setPage] = useState(1);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -118,7 +119,7 @@ export default function CoinWallet() {
     return () => {
       cancelled = true;
     };
-  }, [filter, page, search]);
+  }, [filter, page, search, refreshNonce]);
 
   const totals = useMemo(() => ([
     { label: 'Balance', value: coins, icon: Coins, tone: 'balance' },
@@ -134,6 +135,7 @@ export default function CoinWallet() {
         refreshBalance(),
       ]);
       setPage(1);
+      setRefreshNonce((prev) => prev + 1);
     } finally {
       setRefreshing(false);
     }
@@ -148,6 +150,7 @@ export default function CoinWallet() {
       setRedeemFeedback({ type: 'success', text: `${option.title} redeemed successfully.` });
       await Promise.all([refreshBalance()]);
       setPage(1);
+      setRefreshNonce((prev) => prev + 1);
     } else {
       setRedeemFeedback({ type: 'error', text: result?.error || 'Redeem failed. Try again.' });
     }
@@ -204,7 +207,7 @@ export default function CoinWallet() {
               <div key={item.label} className={`coin-wallet-stat ${item.tone}`}>
                 <div className="coin-wallet-stat-icon"><Icon size={15} /></div>
                 <div className="coin-wallet-stat-label">{item.label}</div>
-                <div className="coin-wallet-stat-value">{item.value.toLocaleString()}</div>
+                <div className="coin-wallet-stat-value">{(item.value ?? 0).toLocaleString()}</div>
               </div>
             );
           })}

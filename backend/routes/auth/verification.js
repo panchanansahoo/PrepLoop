@@ -8,15 +8,17 @@ import {
   isTokenExpired,
   getVerificationEmailHTML,
 } from '../../utils/emailVerification.js';
+import { findAuthUserByEmail } from './helpers.js';
 
 const router = express.Router();
 
 router.post('/verify-email', verificationLimiter, async (req, res) => {
-  const { token, email } = req.body;
+  const { token, email } = req.body || {};
 
-  if (!token || !email) {
+  if (!token || !email || typeof token !== 'string' || typeof email !== 'string') {
     return res.status(400).json({ error: 'Token and email are required' });
   }
+  const normalizedEmail = email.trim().toLowerCase();
 
   try {
     const { data: profile, error: profileError } = await supabaseAdmin
@@ -29,7 +31,7 @@ router.post('/verify-email', verificationLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Invalid verification token' });
     }
 
-    if (typeof profile.email === 'string' && profile.email.length > 0 && profile.email !== email) {
+    if (typeof profile.email === 'string' && profile.email.length > 0 && profile.email.trim().toLowerCase() !== normalizedEmail) {
       return res.status(400).json({ error: 'Email does not match token' });
     }
 
@@ -88,8 +90,7 @@ router.post(['/resend-verification-email', '/resend-verification'], verification
 
   try {
     const normalizedEmail = email.trim().toLowerCase();
-    const { data: usersData } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    const user = usersData?.users?.find(u => u.email?.toLowerCase() === normalizedEmail);
+    const user = await findAuthUserByEmail(normalizedEmail);
 
     if (!user) {
       return res.json({ message: 'If an account with that email exists and is unverified, we have sent a verification email.' });

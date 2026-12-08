@@ -152,10 +152,10 @@ export async function getDueReviews(
   const nowIso = new Date().toISOString();
 
   try {
-    const [{ data: dueRows, error: dueErr }, { count: totalCount, error: countErr }] = await Promise.all([
+    const [{ data: dueRows, count: dueCount, error: dueErr }, { count: totalCount, error: countErr }] = await Promise.all([
       (supabaseAdmin as any)
         .from('user_problem_reviews')
-        .select('*')
+        .select('*', { count: 'exact' })
         .eq('user_id', userId)
         .lte('next_review_at', nowIso)
         .order('next_review_at', { ascending: true })
@@ -174,7 +174,7 @@ export async function getDueReviews(
 
     const dueProblems = dueRows || [];
     return {
-      dueCount: dueProblems.length,
+      dueCount: typeof dueCount === 'number' ? dueCount : dueProblems.length,
       totalTracked: totalCount ?? dueProblems.length,
       dueProblems,
     };

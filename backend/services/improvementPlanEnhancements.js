@@ -65,7 +65,7 @@ const ACHIEVEMENTS = {
  * @returns {string} Difficulty level (beginner, intermediate, or advanced)
  */
 function calculateDifficulty(userProgress) {
-  if (!userProgress || userProgress.completedTasks === 0) {
+  if (!userProgress || !userProgress.completedTasks || !userProgress.totalTasks || userProgress.totalTasks <= 0) {
     return 'beginner';
   }
 
@@ -90,6 +90,7 @@ function calculateDifficulty(userProgress) {
  * @returns {string} Adjusted difficulty level
  */
 function adjustDayDifficulty(baseDifficulty, day, totalDays) {
+  if (!totalDays || totalDays <= 0) return baseDifficulty;
   // Gradually increase difficulty as plan progresses
   const progress = day / totalDays;
 
@@ -122,7 +123,9 @@ function calculateTaskPoints(difficulty, intensity) {
     low: 0.75
   };
 
-  return Math.round(basePoints[difficulty] * intensityMultiplier[intensity]);
+  const base = basePoints[difficulty] ?? 10;
+  const mult = intensityMultiplier[intensity] ?? 1.0;
+  return Math.round(base * mult);
 }
 
 /**
@@ -153,44 +156,39 @@ function getPotentialAchievements(timeframe) {
  * @returns {number} Current streak length
  */
 function calculateStreak(completedTasks) {
-  if (!completedTasks || completedTasks.length === 0) {
+  if (!Array.isArray(completedTasks) || completedTasks.length === 0) {
     return 0;
   }
 
-  // Sort tasks by completion date
-  const sortedTasks = [...completedTasks].sort(
-    (a, b) => new Date(a.completedAt) - new Date(b.completedAt)
-  );
+  const uniqueDays = Array.from(
+    new Set(
+      completedTasks
+        .map((task) => {
+          const parsed = new Date(task?.completedAt);
+          return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+        })
+        .filter(Boolean)
+    )
+  ).sort();
 
-  let streak = 0;
-  let currentDay = null;
-  let maxStreak = 0;
+  if (uniqueDays.length === 0) return 0;
 
-  sortedTasks.forEach(task => {
-    const taskDate = new Date(task.completedAt).toDateString();
+  let streak = 1;
+  let maxStreak = 1;
 
-    if (currentDay === null) {
-      currentDay = taskDate;
-      streak = 1;
-    } else if (taskDate === currentDay) {
-      // Same day, don't increment streak
+  for (let i = 1; i < uniqueDays.length; i++) {
+    const prevUtc = Date.parse(`${uniqueDays[i - 1]}T00:00:00Z`);
+    const currUtc = Date.parse(`${uniqueDays[i]}T00:00:00Z`);
+    const diffDays = Math.round((currUtc - prevUtc) / 86400000);
+    if (diffDays === 1) {
+      streak++;
+      if (streak > maxStreak) maxStreak = streak;
     } else {
-      const prevDate = new Date(currentDay);
-      const currDate = new Date(taskDate);
-      const diffDays = Math.floor((currDate - prevDate) / (1000 * 60 * 60 * 24));
-
-      if (diffDays === 1) {
-        streak++;
-        currentDay = taskDate;
-      } else {
-        maxStreak = Math.max(maxStreak, streak);
-        streak = 1;
-        currentDay = taskDate;
-      }
+      streak = 1;
     }
-  });
+  }
 
-  return Math.max(maxStreak, streak);
+  return maxStreak;
 }
 
 export {

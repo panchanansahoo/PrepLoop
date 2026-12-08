@@ -1,4 +1,5 @@
 import express from 'express';
+import { SignupRequestSchema } from '@preploop/contracts/auth';
 import { supabaseAdmin } from '../../db/supabaseClient.js';
 import { markEmailSent, signupLimiter, verificationLimiter } from '../../middleware/rateLimiter.js';
 import { sendEmail, isEmailConfigured } from '../../services/emailService.js';
@@ -13,6 +14,7 @@ import {
   isMissingEmailVerificationSchema,
   AUTH_ERROR_CODES,
   isDuplicateEmailError,
+  findAuthUserByEmail,
 } from './helpers.js';
 import { verifyCaptcha } from '../../utils/captcha.js';
 import { isAdminEmail } from '../../middleware/auth.ts';
@@ -44,12 +46,13 @@ async function sendVerificationEmailWithRetry(emailOptions, maxRetries = 3) {
 const router = express.Router();
 
 router.post('/signup', signupLimiter, async (req, res) => {
-  const { email, password, fullName, captchaToken } = req.body;
+  const { email, password, fullName, name, captchaToken } = req.body || {};
+  const rawName = fullName ?? name;
 
-  if (!email || !password || !fullName) {
+  if (!email || !password || !rawName) {
     return res.status(400).json({ error: 'Email, password, and full name are required' });
   }
-  if (typeof email !== 'string' || typeof fullName !== 'string') {
+  if (typeof email !== 'string' || typeof rawName !== 'string') {
     return res.status(400).json({ error: 'Email and full name must be text' });
   }
 
@@ -59,12 +62,18 @@ router.post('/signup', signupLimiter, async (req, res) => {
     return res.status(400).json({ error: captchaResult.error });
   }
 
-  const normalizedEmail = email.trim().toLowerCase();
-  const trimmedFullName = fullName.trim();
-
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-    return res.status(400).json({ error: 'Please enter a valid email address' });
+  const parsedSignup = SignupRequestSchema.safeParse({
+    email,
+    password,
+    fullName: rawName,
+    name: rawName,
+  });
+  if (!parsedSignup.success) {
+    return res.status(400).json({ error: parsedSignup.error.issues?.[0]?.message || 'Invalid signup input' });
   }
+
+  const normalizedEmail = parsedSignup.data.email;
+  const trimmedFullName = (parsedSignup.data.fullName || parsedSignup.data.name || '').trim();
 
   // SECURITY: Prevent self-registration of administrative email addresses
   if (isAdminEmail(normalizedEmail)) {
@@ -283,10 +292,18 @@ router.post('/activate-account', verificationLimiter, async (req, res) => {
   }
 
   try {
+    const authAccount = await findAuthUserByEmail(normalizedEmail);
+    if (!authAccount) {
+      if (isAdmin) {
+        return res.status(404).json({ error: 'Account not found with this email' });
+      }
+      return res.status(400).json({ error: 'Invalid activation token or email' });
+    }
+
     const { data: profile, error: profileErr } = await supabaseAdmin
       .from('profiles')
-      .select('id, email, verification_token, email_verified, token_expires_at')
-      .eq('email', normalizedEmail)
+      .select('id, verification_token, email_verified, token_expires_at')
+      .eq('id', authAccount.id)
       .maybeSingle();
 
     if (profileErr) {

@@ -159,8 +159,11 @@ class QuotaGuard {
     this.providerCounters = {};
     // Per-user tracking: Map<userId, { interviews, turns, dateKey }>
     this.userCounters = new Map();
-    // Per-IP tracking: Map<ip, { interviews, turns, dateKey }>
+    // Per-IP tracking for authenticated users: Map<ip, { interviews, turns, dateKey }>
     this.ipCounters = new Map();
+    // Separate per-IP tracking for unauthenticated guests so NAT traffic doesn't pool with auth users
+    this.guestIpCounters = new Map();
+    this._bootLoaded = false;
 
     // Provider server reset telemetry: { remainingTokens, limitTokens, remainingRequests, resetTokens, resetRequests, lastSyncAt }
     this.serverRateLimitState = {};
@@ -212,6 +215,7 @@ class QuotaGuard {
       this._initializeCounters();
       this.userCounters.clear();
       this.ipCounters.clear();
+      this.guestIpCounters.clear();
       this.failingProviders.clear();
       this.serverRateLimitState = {};
     }
@@ -231,6 +235,9 @@ class QuotaGuard {
       const ipUsageObj = {};
       for (const [k, v] of this.ipCounters.entries()) {
         if (v.dateKey === today) ipUsageObj[k] = { interviews: v.interviews, turns: v.turns };
+      }
+      for (const [k, v] of this.guestIpCounters.entries()) {
+        if (v.dateKey === today) ipUsageObj[`guest:${k}`] = { interviews: v.interviews, turns: v.turns };
       }
 
       const modelTokensObj = {};
@@ -301,38 +308,60 @@ class QuotaGuard {
 
       if (error || !data) return;
 
+      const isNewDate = this.currentDateKey !== today;
       this.currentDateKey = today;
-      this.totalTokensToday = Number(data.total_tokens_used) || 0;
+      const persistedTotal = Number(data.total_tokens_used) || 0;
+      if (isNewDate || !this._bootLoaded) {
+        this.totalTokensToday = isNewDate ? persistedTotal : (persistedTotal + this.totalTokensToday);
+        this._bootLoaded = true;
+      } else {
+        this.totalTokensToday = Math.max(this.totalTokensToday, persistedTotal);
+      }
 
       if (data.model_tokens && typeof data.model_tokens === 'object') {
         for (const [m, tokens] of Object.entries(data.model_tokens)) {
           if (!this.modelCounters[m]) this.modelCounters[m] = { dailyTokens: 0, minuteWindow: [] };
-          this.modelCounters[m].dailyTokens = Number(tokens) || 0;
+          const dbVal = Number(tokens) || 0;
+          this.modelCounters[m].dailyTokens = isNewDate
+            ? dbVal
+            : Math.max(this.modelCounters[m].dailyTokens, dbVal);
         }
       }
 
       if (data.provider_tokens && typeof data.provider_tokens === 'object') {
         for (const [p, tokens] of Object.entries(data.provider_tokens)) {
           if (!this.providerCounters[p]) this.providerCounters[p] = { dailyTokens: 0, minuteWindow: [] };
-          this.providerCounters[p].dailyTokens = Number(tokens) || 0;
+          const dbVal = Number(tokens) || 0;
+          this.providerCounters[p].dailyTokens = isNewDate
+            ? dbVal
+            : Math.max(this.providerCounters[p].dailyTokens, dbVal);
         }
       }
 
       if (data.user_usage && typeof data.user_usage === 'object') {
         for (const [u, val] of Object.entries(data.user_usage)) {
+          const prev = !isNewDate ? this.userCounters.get(u) : null;
+          const baseInterviews = prev && prev.dateKey === today ? prev.interviews : 0;
+          const baseTurns = prev && prev.dateKey === today ? prev.turns : 0;
           this.userCounters.set(u, {
-            interviews: val.interviews || 0,
-            turns: val.turns || 0,
+            interviews: Math.max(baseInterviews, val.interviews || 0),
+            turns: Math.max(baseTurns, val.turns || 0),
             dateKey: today,
           });
         }
       }
 
       if (data.ip_usage && typeof data.ip_usage === 'object') {
-        for (const [ip, val] of Object.entries(data.ip_usage)) {
-          this.ipCounters.set(ip, {
-            interviews: val.interviews || 0,
-            turns: val.turns || 0,
+        for (const [rawIpKey, val] of Object.entries(data.ip_usage)) {
+          const isGuest = rawIpKey.startsWith('guest:');
+          const ipKey = isGuest ? rawIpKey.slice('guest:'.length) : rawIpKey;
+          const targetMap = isGuest ? this.guestIpCounters : this.ipCounters;
+          const prev = !isNewDate ? targetMap.get(ipKey) : null;
+          const baseInterviews = prev && prev.dateKey === today ? prev.interviews : 0;
+          const baseTurns = prev && prev.dateKey === today ? prev.turns : 0;
+          targetMap.set(ipKey, {
+            interviews: Math.max(baseInterviews, val.interviews || 0),
+            turns: Math.max(baseTurns, val.turns || 0),
             dateKey: today,
           });
         }
@@ -473,11 +502,11 @@ class QuotaGuard {
       }
     }
 
-    // 2. IP Abuse Limiter (High ceiling for shared campus / corporate Wi-Fi)
+    // 2. IP Abuse Limiter (High ceiling for shared campus / corporate Wi-Fi, separate bucket for guests)
     if (ip) {
-      const ipEntry = this.ipCounters.get(ip);
+      const targetIpMap = userId ? this.ipCounters : this.guestIpCounters;
+      const ipEntry = targetIpMap.get(ip);
       if (ipEntry && ipEntry.dateKey === today) {
-        // If unauthenticated guest, use guest ceiling
         const maxInterviewsForIp = userId ? MAX_IP_DAILY_INTERVIEWS : MAX_GUEST_DAILY_INTERVIEWS;
         const maxTurnsForIp = userId ? MAX_IP_DAILY_TURNS : MAX_GUEST_DAILY_TURNS;
 
@@ -530,10 +559,11 @@ class QuotaGuard {
     }
 
     if (ip) {
-      const ipEntry = this.ipCounters.get(ip) || { interviews: 0, turns: 0, dateKey: today };
+      const targetIpMap = userId ? this.ipCounters : this.guestIpCounters;
+      const ipEntry = targetIpMap.get(ip) || { interviews: 0, turns: 0, dateKey: today };
       if (ipEntry.dateKey !== today) { ipEntry.interviews = 0; ipEntry.turns = 0; ipEntry.dateKey = today; }
       ipEntry.interviews++;
-      this.ipCounters.set(ip, ipEntry);
+      targetIpMap.set(ip, ipEntry);
     }
 
     this._queueSync();
@@ -553,10 +583,11 @@ class QuotaGuard {
     }
 
     if (ip) {
-      const ipEntry = this.ipCounters.get(ip) || { interviews: 0, turns: 0, dateKey: today };
+      const targetIpMap = userId ? this.ipCounters : this.guestIpCounters;
+      const ipEntry = targetIpMap.get(ip) || { interviews: 0, turns: 0, dateKey: today };
       if (ipEntry.dateKey !== today) { ipEntry.interviews = 0; ipEntry.turns = 0; ipEntry.dateKey = today; }
       ipEntry.turns++;
-      this.ipCounters.set(ip, ipEntry);
+      targetIpMap.set(ip, ipEntry);
     }
 
     this._queueSync();
@@ -738,6 +769,8 @@ class QuotaGuard {
     this._initializeCounters();
     this.userCounters.clear();
     this.ipCounters.clear();
+    this.guestIpCounters.clear();
+    this._bootLoaded = false;
     this.failingProviders.clear();
     this.failingExpiry.clear();
     this.serverRateLimitState = {};

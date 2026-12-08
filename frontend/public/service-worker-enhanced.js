@@ -22,34 +22,37 @@ const CACHEABLE_API_ROUTES = [
   /\/api\/dsa\/problems/,
   /\/api\/company-interview/,
   /\/api\/system-design/,
-  /\/api\/notes/,
 ];
 
 // Installation: Pre-cache core shell assets
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(STATIC_CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS).catch((err) => {
-        console.warn('[SW-Enhanced] Pre-caching non-fatal warning:', err.message);
-      });
-    })
+    caches
+      .open(STATIC_CACHE_NAME)
+      .then((cache) => {
+        return cache.addAll(STATIC_ASSETS).catch((err) => {
+          console.warn('[SW-Enhanced] Pre-caching non-fatal warning:', err.message);
+        });
+      })
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
 // Activation: Purge stale caches
 self.addEventListener('activate', (event) => {
   const allowedCaches = new Set([STATIC_CACHE_NAME, DYNAMIC_CACHE_NAME, API_CACHE_NAME]);
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames
-          .filter((name) => !allowedCaches.has(name))
-          .map((name) => caches.delete(name))
-      );
-    })
+    caches
+      .keys()
+      .then((cacheNames) => {
+        return Promise.all(
+          cacheNames
+            .filter((name) => !allowedCaches.has(name))
+            .map((name) => caches.delete(name))
+        );
+      })
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 // Fetch event listener: Intelligent routing & caching
@@ -74,9 +77,14 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(async () => {
-          const cached = await caches.match('/index.html');
-          if (cached) return cached;
-          return caches.match('/');
+          const cached = (await caches.match('/index.html')) || (await caches.match('/'));
+          return (
+            cached ||
+            new Response('Offline — please reconnect to load PrepLoop.', {
+              status: 503,
+              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            })
+          );
         })
     );
     return;
@@ -95,7 +103,16 @@ self.addEventListener('fetch', (event) => {
             }
             return response;
           })
-          .catch(() => caches.match(request))
+          .catch(() =>
+            caches.match(request).then(
+              (cached) =>
+                cached ||
+                new Response(JSON.stringify({ success: false, error: 'Offline' }), {
+                  status: 503,
+                  headers: { 'Content-Type': 'application/json' },
+                })
+            )
+          )
       );
     }
     return;
@@ -109,13 +126,15 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
-        return fetch(request).then((response) => {
-          if (response.status === 200) {
-            const copy = response.clone();
-            caches.open(DYNAMIC_CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        });
+        return fetch(request)
+          .then((response) => {
+            if (response.status === 200) {
+              const copy = response.clone();
+              caches.open(DYNAMIC_CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          })
+          .catch(() => new Response('', { status: 503 }));
       })
     );
     return;

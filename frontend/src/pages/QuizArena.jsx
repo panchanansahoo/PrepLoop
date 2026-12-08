@@ -496,7 +496,7 @@ export default function QuizArena() {
             )}
 
             {/* Active question */}
-            {started && currentQuestion && (
+            {started && !submitted && currentQuestion && (
               <>
                 {/* Progress bar */}
                 <div className="qa-progress">

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { sanitizeHttpUrl } from './portfolioRendererService.js';
 
 const RECENT_ACTIVITY_DAYS = 120;
 const DEFAULT_FEATURED_COUNT = 5;
@@ -145,8 +146,8 @@ const mapGitHubProjects = (github = {}) => {
         repo.language,
         ...toArray(repo.topics),
       ]),
-      repoUrl: repo.html_url || null,
-      liveUrl: repo.homepage || null,
+      repoUrl: sanitizeHttpUrl(repo.html_url) || null,
+      liveUrl: sanitizeHttpUrl(repo.homepage) || null,
       screenshots: [],
       impact: '',
       sourceId: 'github',
@@ -202,19 +203,19 @@ export const mergePortfolioProfile = ({ resume = {}, linkedin = {}, github = {} 
     basicInfo: {
       fullName: resumeBasics.fullName || linkedinBasics.fullName || github.profile?.name || null,
       headline: linkedinBasics.headline || resumeBasics.headline || resumeBasics.title || null,
-      photo: linkedinBasics.photo || github.profile?.avatar_url || resumeBasics.photo || null,
+      photo: sanitizeHttpUrl(linkedinBasics.photo || github.profile?.avatar_url || resumeBasics.photo) || null,
       email: resumeBasics.email || linkedinBasics.email || null,
       phone: resumeBasics.phone || linkedinBasics.phone || null,
       location: resumeBasics.location || linkedinBasics.location || null,
       summary: linkedinBasics.summary || resumeBasics.summary || github.profile?.bio || null,
-      website: resumeBasics.website || linkedinBasics.website || github.profile?.blog || null,
+      website: sanitizeHttpUrl(resumeBasics.website || linkedinBasics.website || github.profile?.blog) || null,
     },
     socials: {
-      linkedin: linkedin.url || linkedinBasics.linkedin || null,
+      linkedin: sanitizeHttpUrl(linkedin.url || linkedinBasics.linkedin) || null,
       github: github.username || github.profile?.login || null,
       twitter: linkedinBasics.twitter || resumeBasics.twitter || null,
       leetcode: resumeBasics.leetcode || null,
-      portfolioLink: resumeBasics.portfolioLink || null,
+      portfolioLink: sanitizeHttpUrl(resumeBasics.portfolioLink) || null,
     },
     skills: collectSkillGroups({ resume, linkedin, github }),
     experience: mergeExperience(resume.experience, linkedin.experience),

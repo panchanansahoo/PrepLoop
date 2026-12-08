@@ -95,11 +95,24 @@ router.get('/', authenticateToken, async (req, res) => {
       }
     }
 
+    const safeCount = (promise) => promise
+      .then((r) => (!r.error && typeof r.count === 'number' ? r.count : 0))
+      .catch(() => 0);
+
+    const [subCount, mockCount, sessionCount, postCount] = await Promise.all([
+      safeCount(supabaseAdmin.from('submissions').select('id', { count: 'exact', head: true }).eq('user_id', userId)),
+      safeCount(supabaseAdmin.from('mock_interviews').select('id', { count: 'exact', head: true }).eq('user_id', userId)),
+      safeCount(supabaseAdmin.from('interview_sessions').select('id', { count: 'exact', head: true }).eq('user_id', userId)),
+      safeCount(supabaseAdmin.from('community_posts').select('id', { count: 'exact', head: true }).eq('user_id', userId)),
+    ]);
+
     const feed = merged
       .sort((a, b) => safeDateSortKey(b) - safeDateSortKey(a))
       .slice(parsedOffset, parsedOffset + parsedLimit);
-    
-    res.json({ feed, total: feed.length });
+
+    const total = Math.max(merged.length, subCount + mockCount + sessionCount + postCount);
+
+    res.json({ feed, total });
   } catch (error) {
     logger.error('Feed error', { error: error.message });
     res.status(500).json({ error: 'Failed to fetch activity feed' });

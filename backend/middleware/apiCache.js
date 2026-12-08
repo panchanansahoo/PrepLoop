@@ -11,10 +11,22 @@ import performanceMonitor from '../utils/performanceMonitor.js';
 const logger = createLogger('api-cache');
 
 const DEFAULT_TTL = 5 * 60 * 1000; // 5 minutes
+const MAX_CACHE_ENTRIES = 1000;
 
-// Simple in-memory maps used as a local L1 cache fallback for this middleware
+// Simple bounded in-memory maps used as a local L1 cache fallback for this middleware
 const cache = new Map();
 const cacheTimestamps = new Map();
+
+const apiCacheSweepInterval = setInterval(() => {
+  const now = Date.now();
+  for (const [key, timestamp] of cacheTimestamps.entries()) {
+    if (now - timestamp > DEFAULT_TTL) {
+      cache.delete(key);
+      cacheTimestamps.delete(key);
+    }
+  }
+}, DEFAULT_TTL);
+apiCacheSweepInterval.unref?.();
 
 const isStale = (timestamp, ttl) => (Date.now() - timestamp) > ttl;
 
@@ -48,7 +60,7 @@ export function apiCacheMiddleware(options = {}) {
       }
       // This middleware runs before route authentication. Never cache requests
       // carrying credentials because the cache cannot safely identify the user.
-      if (req.headers.authorization || req.headers.cookie) return next();
+      if (req.headers.authorization || req.headers.cookie || req.headers['x-api-key']) return next();
 
       const key = getCacheKey(req);
 
@@ -74,6 +86,14 @@ export function apiCacheMiddleware(options = {}) {
         try {
           const cacheControl = String(res.getHeader?.('Cache-Control') || '');
           if (res.statusCode >= 200 && res.statusCode < 300 && !/\b(?:private|no-store|no-cache)\b/i.test(cacheControl)) {
+            // Enforce bounded L1 cache size
+            if (!cache.has(key) && cache.size >= MAX_CACHE_ENTRIES) {
+              const oldestKey = cache.keys().next().value;
+              if (oldestKey !== undefined) {
+                cache.delete(oldestKey);
+                cacheTimestamps.delete(oldestKey);
+              }
+            }
             // Store in L1 memory cache
             cache.set(key, { body, status: res.statusCode });
             cacheTimestamps.set(key, Date.now());

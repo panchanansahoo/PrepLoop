@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { HelpCircle, X } from 'lucide-react';
+import './InlineHelp.css';
 
 const TOOLTIPS = {
     star: {

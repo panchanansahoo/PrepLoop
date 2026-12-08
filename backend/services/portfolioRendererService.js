@@ -5,6 +5,21 @@ const escapeHtml = (input) => String(input || '')
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&#39;');
 
+export function sanitizeHttpUrl(url) {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Block javascript:, data:, vbscript:, and malformed URLs
+  }
+  return '';
+}
+
 const fonts = new Set([
   "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif",
   "'Poppins', sans-serif",
@@ -35,6 +50,8 @@ export function normalizePortfolioAppearance(template, theme) {
 const renderProjectCard = (project) => {
   const stack = Array.isArray(project.stack) ? project.stack : [];
   const stackHtml = stack.map((item) => `<span class="chip">${escapeHtml(item)}</span>`).join('');
+  const safeRepoUrl = sanitizeHttpUrl(project.repoUrl);
+  const safeLiveUrl = sanitizeHttpUrl(project.liveUrl);
 
   return `
     <article class="project">
@@ -42,8 +59,8 @@ const renderProjectCard = (project) => {
       <p>${escapeHtml(project.description || '')}</p>
       <div class="stack">${stackHtml}</div>
       <div class="links">
-        ${project.repoUrl ? `<a href="${escapeHtml(project.repoUrl)}" target="_blank" rel="noreferrer">Repository</a>` : ''}
-        ${project.liveUrl ? `<a href="${escapeHtml(project.liveUrl)}" target="_blank" rel="noreferrer">Live Demo</a>` : ''}
+        ${safeRepoUrl ? `<a href="${escapeHtml(safeRepoUrl)}" target="_blank" rel="noopener noreferrer">Repository</a>` : ''}
+        ${safeLiveUrl ? `<a href="${escapeHtml(safeLiveUrl)}" target="_blank" rel="noopener noreferrer">Live Demo</a>` : ''}
       </div>
     </article>
   `;

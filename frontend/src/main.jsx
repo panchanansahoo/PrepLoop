@@ -39,12 +39,14 @@ try {
           The application cannot start due to missing or invalid configuration.<br/>
           Check the browser console for detailed error information.
         </p>
-        <p style="margin: 20px 0 0; font-family: monospace; color: #888; font-size: 12px;">
-          Error: ${error.message}
-        </p>
+        <p id="runtime-config-error-msg" style="margin: 20px 0 0; font-family: monospace; color: #888; font-size: 12px;"></p>
       </div>
     </div>
   `;
+  const errorMsgEl = document.getElementById('runtime-config-error-msg');
+  if (errorMsgEl) {
+    errorMsgEl.textContent = `Error: ${error?.message || 'Unknown error'}`;
+  }
   throw error;
 }
 

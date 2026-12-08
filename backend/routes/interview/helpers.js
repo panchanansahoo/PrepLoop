@@ -28,35 +28,58 @@ export const spendCoinsForInterviewStart = async (userId, cost, referenceKey = n
     return { ok: true, newBalance: atomicResult.balance };
   }
 
-  const { data: profile, error: fetchError } = await supabaseAdmin
-    .from('profiles')
-    .select('coins')
-    .eq('id', userId)
-    .single();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: profile, error: fetchError } = await supabaseAdmin
+      .from('profiles')
+      .select('coins')
+      .eq('id', userId)
+      .single();
 
-  if (fetchError) throw fetchError;
+    if (fetchError) throw fetchError;
 
-  const currentCoins = profile?.coins || 0;
-  if (currentCoins < cost) {
-    return { ok: false, currentCoins };
+    const currentCoins = profile?.coins || 0;
+    if (currentCoins < cost) {
+      return { ok: false, currentCoins };
+    }
+
+    const newBalance = currentCoins - cost;
+    const { data: updatedProfile, error: updateError } = await supabaseAdmin
+      .from('profiles')
+      .update({ coins: newBalance })
+      .eq('id', userId)
+      .eq('coins', currentCoins)
+      .gte('coins', cost)
+      .select('coins')
+      .maybeSingle();
+
+    if (updateError) throw updateError;
+    if (!updatedProfile) continue; // Concurrent update detected; retry CAS
+
+    const { error: txnError } = await supabaseAdmin.from('coin_transactions').insert({
+      user_id: userId,
+      amount: cost,
+      type: 'spend',
+      description: 'AI interview session start',
+      ...(referenceKey ? { reference_key: referenceKey } : {}),
+    });
+
+    if (txnError) {
+      // Roll back balance if transaction log fails (e.g. duplicate referenceKey)
+      await supabaseAdmin
+        .from('profiles')
+        .update({ coins: currentCoins })
+        .eq('id', userId)
+        .eq('coins', updatedProfile.coins);
+      if (txnError.code === '23505') {
+        return { ok: false, currentCoins, duplicate: true };
+      }
+      throw txnError;
+    }
+
+    return { ok: true, newBalance: updatedProfile.coins };
   }
 
-  const newBalance = currentCoins - cost;
-  const { error: updateError } = await supabaseAdmin
-    .from('profiles')
-    .update({ coins: newBalance })
-    .eq('id', userId);
-
-  if (updateError) throw updateError;
-
-  await supabaseAdmin.from('coin_transactions').insert({
-    user_id: userId,
-    amount: cost,
-    type: 'spend',
-    description: 'AI interview session start',
-  });
-
-  return { ok: true, newBalance };
+  throw new Error('Concurrent coin balance update conflict');
 };
 
 export const refundCoinsForInterviewStartFailure = async (userId, cost, referenceKey = null) => {
@@ -75,32 +98,53 @@ export const refundCoinsForInterviewStartFailure = async (userId, cost, referenc
     return atomicResult.balance;
   }
 
-  const { data: profile, error: fetchError } = await supabaseAdmin
-    .from('profiles')
-    .select('coins')
-    .eq('id', userId)
-    .single();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: profile, error: fetchError } = await supabaseAdmin
+      .from('profiles')
+      .select('coins')
+      .eq('id', userId)
+      .single();
 
-  if (fetchError) throw fetchError;
+    if (fetchError) throw fetchError;
 
-  const currentCoins = profile?.coins || 0;
-  const refundedBalance = currentCoins + cost;
+    const currentCoins = profile?.coins || 0;
+    const refundedBalance = currentCoins + cost;
 
-  const { error: updateError } = await supabaseAdmin
-    .from('profiles')
-    .update({ coins: refundedBalance })
-    .eq('id', userId);
+    const { data: updatedProfile, error: updateError } = await supabaseAdmin
+      .from('profiles')
+      .update({ coins: refundedBalance })
+      .eq('id', userId)
+      .eq('coins', currentCoins)
+      .select('coins')
+      .maybeSingle();
 
-  if (updateError) throw updateError;
+    if (updateError) throw updateError;
+    if (!updatedProfile) continue;
 
-  await supabaseAdmin.from('coin_transactions').insert({
-    user_id: userId,
-    amount: cost,
-    type: 'earn',
-    description: 'AI interview refund (start failed)',
-  });
+    const { error: txnError } = await supabaseAdmin.from('coin_transactions').insert({
+      user_id: userId,
+      amount: cost,
+      type: 'earn',
+      description: 'AI interview refund (start failed)',
+      ...(referenceKey ? { reference_key: referenceKey } : {}),
+    });
 
-  return refundedBalance;
+    if (txnError) {
+      if (txnError.code === '23505') {
+        await supabaseAdmin
+          .from('profiles')
+          .update({ coins: currentCoins })
+          .eq('id', userId)
+          .eq('coins', updatedProfile.coins);
+        return currentCoins;
+      }
+      throw txnError;
+    }
+
+    return updatedProfile.coins;
+  }
+
+  throw new Error('Concurrent coin refund update conflict');
 };
 
 export const getFallbackQuestions = (type, difficulty) => {

@@ -533,11 +533,11 @@ router.get('/weakness/heatmap', authenticateToken, async (req, res) => {
       .eq('user_id', req.user.id)
       .limit(limit);
 
-    let { data: sessions, error } = await querySessions('overall_score');
+    let { data: sessions, error } = await querySessions('overall_score, performance_metrics, interview_type');
 
     // Backward compatibility for older schema that used interview_score.
     if (error && String(error.message || '').includes('overall_score')) {
-      ({ data: sessions, error } = await querySessions('interview_score'));
+      ({ data: sessions, error } = await querySessions('interview_score, performance_metrics, interview_type'));
     }
 
     if (error) throw error;
@@ -1012,11 +1012,28 @@ router.get('/mentor/slots', optionalAuth, async (req, res) => {
 
 router.post('/mentor/slots', authenticateToken, async (req, res) => {
   try {
-    const startsAt = req.body.startsAt;
-    const endsAt = req.body.endsAt;
+    const userRole = String(req.user?.role || '').toLowerCase();
+    if (!['mentor', 'admin'].includes(userRole)) {
+      return res.status(403).json({ error: 'Mentor or admin role required to create mentor slots' });
+    }
+
+    const startsAt = req.body?.startsAt;
+    const endsAt = req.body?.endsAt;
 
     if (!startsAt || !endsAt) {
       return res.status(400).json({ error: 'startsAt and endsAt are required' });
+    }
+
+    const startMs = new Date(startsAt).getTime();
+    const endMs = new Date(endsAt).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+      return res.status(400).json({ error: 'Invalid startsAt or endsAt timestamp' });
+    }
+    if (endMs <= startMs) {
+      return res.status(400).json({ error: 'endsAt must be after startsAt' });
+    }
+    if (startMs <= Date.now()) {
+      return res.status(400).json({ error: 'Mentor slot start time must be in the future' });
     }
 
     const payload = {
@@ -1026,8 +1043,8 @@ router.post('/mentor/slots', authenticateToken, async (req, res) => {
       language: asString(req.body.language, 'english'),
       skill_band: normalizeSkillLevel(req.body.skillBand),
       topic: asString(req.body.topic, ''),
-      starts_at: startsAt,
-      ends_at: endsAt,
+      starts_at: new Date(startMs).toISOString(),
+      ends_at: new Date(endMs).toISOString(),
       is_booked: false,
     };
 
@@ -1203,11 +1220,14 @@ router.get('/doubts/:threadId/replies', optionalAuth, async (req, res) => {
 router.post('/doubts/:threadId/replies', authenticateToken, async (req, res) => {
   try {
     const threadId = Number(req.params.threadId);
-    const content = asString(req.body.content, '');
+    const content = asString(req.body?.content, '');
 
     if (!Number.isFinite(threadId) || !content) {
       return res.status(400).json({ error: 'Valid thread id and content are required' });
     }
+
+    const userRole = String(req.user?.role || '').toLowerCase();
+    const isMentorReply = ['mentor', 'admin'].includes(userRole);
 
     const { data, error } = await supabaseAdmin
       .from('doubt_replies')
@@ -1215,7 +1235,7 @@ router.post('/doubts/:threadId/replies', authenticateToken, async (req, res) => 
         thread_id: threadId,
         user_id: req.user.id,
         content,
-        is_mentor_reply: Boolean(req.body.isMentorReply),
+        is_mentor_reply: isMentorReply,
       })
       .select('*')
       .single();
@@ -1247,14 +1267,22 @@ router.post('/doubts/:threadId/upvote', authenticateToken, async (req, res) => {
       const { error: deleteError } = await supabaseAdmin
         .from('doubt_votes')
         .delete()
-        .eq('id', existingVote.id);
+        .eq('id', existingVote.id)
+        .eq('user_id', req.user.id)
+        .select('id');
       if (deleteError) throw deleteError;
       action = 'removed';
     } else {
       const { error: insertError } = await supabaseAdmin
         .from('doubt_votes')
         .insert({ thread_id: threadId, user_id: req.user.id });
-      if (insertError) throw insertError;
+      if (insertError) {
+        if (insertError.code === '23505') {
+          action = 'upvoted';
+        } else {
+          throw insertError;
+        }
+      }
     }
 
     const { count: votesCount, error: countError } = await supabaseAdmin

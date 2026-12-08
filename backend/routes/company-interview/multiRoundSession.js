@@ -29,11 +29,19 @@ router.post('/multi-round/session', optionalAuth, async (req, res) => {
 
     // 1. If resume requested, try to retrieve existing in-progress session
     if (resume) {
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          error: 'Authentication required to resume a multi-round session'
+        });
+      }
+
       if (sessionId && isValidUUID(sessionId)) {
         const { data: existing, error: findError } = await supabaseAdmin
           .from('multi_round_sessions')
           .select('*')
           .eq('id', sessionId)
+          .eq('user_id', userId)
           .maybeSingle();
 
         if (existing && !findError) {
@@ -43,7 +51,7 @@ router.post('/multi-round/session', optionalAuth, async (req, res) => {
             session: existing
           });
         }
-      } else if (userId) {
+      } else {
         // Find latest active session for this user and company
         const { data: latestActive, error: activeErr } = await supabaseAdmin
           .from('multi_round_sessions')
@@ -161,6 +169,14 @@ router.put('/multi-round/session/:id', optionalAuth, async (req, res) => {
         .maybeSingle();
 
       if (!error && data) {
+        if (data.user_id) {
+          if (!userId) {
+            return res.status(401).json({ success: false, error: 'Authentication required to update multi-round session' });
+          }
+          if (data.user_id !== userId) {
+            return res.status(403).json({ success: false, error: 'Access denied to multi-round session' });
+          }
+        }
         existingSession = data;
       }
     }
@@ -213,10 +229,15 @@ router.put('/multi-round/session/:id', optionalAuth, async (req, res) => {
         .from('multi_round_sessions')
         .update(updatePayload)
         .eq('id', sessionId)
+        .eq('user_id', userId)
         .select()
         .maybeSingle();
 
-      if (!updateError && updated) {
+      if (updateError) {
+        console.error('[multi-round] DB update error:', updateError.message);
+        return res.status(500).json({ success: false, error: 'Failed to update multi-round session' });
+      }
+      if (updated) {
         return res.json({
           success: true,
           session: updated,
@@ -286,9 +307,14 @@ router.get('/multi-round/session/:id', optionalAuth, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Multi-round session not found' });
     }
 
-    // Optional user authorization check: if user_id is set, ensure matching user
-    if (data.user_id && req.user?.id && data.user_id !== req.user.id) {
-      return res.status(403).json({ success: false, error: 'Access denied to multi-round session' });
+    // Authorization check: if user_id is set, require matching authenticated user
+    if (data.user_id) {
+      if (!req.user?.id) {
+        return res.status(401).json({ success: false, error: 'Authentication required to access multi-round session' });
+      }
+      if (data.user_id !== req.user.id) {
+        return res.status(403).json({ success: false, error: 'Access denied to multi-round session' });
+      }
     }
 
     return res.json({

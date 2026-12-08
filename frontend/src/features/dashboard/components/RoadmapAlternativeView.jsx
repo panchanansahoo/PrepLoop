@@ -2,25 +2,34 @@ import { useState, useMemo } from 'react';
 import { Grid3X3, List, ChevronRight, CheckCircle2, Circle, BookOpen, Zap, Award } from 'lucide-react';
 import './roadmap-alternative-view.css';
 
-export default function RoadmapAlternativeView({ enrichedRoots, view = 'mindmap', _onViewChange, guideProgressById = {} }) {
+export default function RoadmapAlternativeView({
+    enrichedRoots = [],
+    view = 'mindmap',
+    _onViewChange,
+    guideProgressById = new Map(),
+    onSelectGuide,
+}) {
     const [gridLayout, setGridLayout] = useState('grid'); // grid or list
 
     // Flatten and enrich guides for card view
     const guides = useMemo(() => {
+        if (!Array.isArray(enrichedRoots)) return [];
         const allGuides = [];
         const collectGuides = (nodes) => {
             nodes.forEach((node) => {
                 if (node.guide) {
-                    const progress = guideProgressById[node.guide.id] || {};
+                    const progress = (guideProgressById instanceof Map
+                        ? guideProgressById.get(node.guide.id)
+                        : guideProgressById?.[node.guide.id]) || {};
                     allGuides.push({
                         ...node.guide,
                         nodeId: node.id,
                         completed: progress.isComplete || false,
                         solvedCount: progress.solvedCount || 0,
-                        totalCount: progress.solvedCount ? progress.solvedCount + progress.remainingCount : node.guide.problemCount || 0,
-                        difficulty: node.difficulty || 'Medium',
+                        totalCount: progress.solvedCount ? progress.solvedCount + (progress.remainingCount || 0) : node.guide.problemCount || 0,
+                        difficulty: node.difficulty || node.guide.difficulty || 'Medium',
                         lineage: node.lineage || [],
-                        branch: node.lineage?.[0]?.label || 'Other',
+                        branch: node.lineage?.[0]?.label || node.guide.category || 'Other',
                     });
                 }
                 if (node.children?.length) {
@@ -113,6 +122,7 @@ export default function RoadmapAlternativeView({ enrichedRoots, view = 'mindmap'
                                         guide={guide}
                                         getDifficultyColor={getDifficultyColor}
                                         getDifficultyIcon={getDifficultyIcon}
+                                        onSelectGuide={onSelectGuide}
                                     />
                                 ))}
                             </div>
@@ -124,6 +134,7 @@ export default function RoadmapAlternativeView({ enrichedRoots, view = 'mindmap'
                                         guide={guide}
                                         getDifficultyColor={getDifficultyColor}
                                         getDifficultyIcon={getDifficultyIcon}
+                                        onSelectGuide={onSelectGuide}
                                     />
                                 ))}
                             </div>
@@ -135,7 +146,7 @@ export default function RoadmapAlternativeView({ enrichedRoots, view = 'mindmap'
     );
 }
 
-function GuideCard({ guide, getDifficultyColor, getDifficultyIcon }) {
+function GuideCard({ guide, getDifficultyColor, getDifficultyIcon, onSelectGuide }) {
     const progress = guide.totalCount > 0 ? Math.round((guide.solvedCount / guide.totalCount) * 100) : 0;
 
     return (
@@ -192,7 +203,7 @@ function GuideCard({ guide, getDifficultyColor, getDifficultyIcon }) {
             </div>
 
             {/* Action Button */}
-            <button className="card-action">
+            <button type="button" className="card-action" onClick={() => onSelectGuide?.(guide)}>
                 Start Guide
                 <ChevronRight size={16} />
             </button>
@@ -200,7 +211,7 @@ function GuideCard({ guide, getDifficultyColor, getDifficultyIcon }) {
     );
 }
 
-function GuideListItem({ guide, getDifficultyColor, getDifficultyIcon }) {
+function GuideListItem({ guide, getDifficultyColor, getDifficultyIcon, onSelectGuide }) {
     const progress = guide.totalCount > 0 ? Math.round((guide.solvedCount / guide.totalCount) * 100) : 0;
 
     return (
@@ -246,7 +257,12 @@ function GuideListItem({ guide, getDifficultyColor, getDifficultyIcon }) {
             </div>
 
             {/* Action */}
-            <button className="item-action">
+            <button
+                type="button"
+                className="item-action"
+                onClick={() => onSelectGuide?.(guide)}
+                aria-label={`Open ${guide.name || guide.label}`}
+            >
                 <ChevronRight size={16} />
             </button>
         </div>

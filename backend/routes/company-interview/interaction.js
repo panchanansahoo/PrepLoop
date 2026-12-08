@@ -17,7 +17,15 @@ import nvidiaVoiceService from '../../services/nvidiaVoiceService.js';
 import { groq, createGroqChatCompletion, _safeDeleteUploadFile, _MAX_HISTORY_TURNS, truncateConversationHistory, deterministicScore, deterministicPick, safeJsonParse, _UPLOAD_DIR, _upload, _COMPANY_CATEGORIES, _getCompanyCategory, _PERSONA_PROFILES, _DEFAULT_ADVANCED_OPTIONS, _INTERVIEW_RUNTIME_MODES, normalizeInterviewRuntimeMode, buildInterviewRuntime, _STAGE_ALIASES, resolveInterviewStage, resolveResumeInterviewModeForExperience, normalizeAdvancedOptions, _formatResumeContext, FRESHER_INTERVIEW_TOTAL_QUESTIONS, HR_CLOSING_MESSAGE, _STATIC_INTERVIEW_QUESTIONS, _STATIC_INTERVIEW_CLOSINGS, FRESHER_HR_FIXED, _FRESHER_HR_TOPICS, FRESHER_HR_CLOSINGS, FRESHER_TECHNICAL_FIXED, _FRESHER_TECHNICAL_TOPICS, getStaticInterviewQuestions, getStaticInterviewQuestion, getStaticInterviewClosing, _getFresherTechnicalQuestion, getFresherTechnicalAIPrompt, _getFresherHRQuestion, _getFresherHRAIPrompt, getFresherHRClosing, _INTERVIEWER_NAMES, _pickFallbackInterviewerName, _getResumeProjectPrompt, _getTopSkillPrompt, buildHrResponseSnippet, _getFresherScriptedQuestion, _getFresherQuestionTopic, _getFresherFallbackQuestion, isFinalNoAnswer, getInterviewerPersona, _getCompanyChallengeProfile, getAdaptiveDifficultyPrompt, buildInterviewMemoryPrompt, buildFocusSignal, generateFresherHRQuestion, generateFresherTechnicalQuestion, generateFresherScriptedQuestion } from './helpers.js';
 import { computeNextMood, getMoodProfile, getMicroReaction, MOODS } from '../../services/interviewerMoodEngine.js';
 import { getCompanyInterviewStyle } from '../../data/companyInterviewStyles.js';
-import { callFastReply, callTurnScoring } from '../../services/llmRouter.js';
+import {
+  callFastReply,
+  callTurnScoring,
+  detectDeterministicAnswerType,
+  detectTradeOffsCovered,
+  decideNextTurnAction,
+  buildDecisionAlignedFollowUp,
+  isTradeOffFocusArea,
+} from '../../services/llmRouter.js';
 import quotaGuard from '../../services/quotaGuard.js';
 import { correctSttTechnicalTerms, stripFillersForLlm, getGenericFollowUp } from '../../utils/technicalPronunciation.js';
 import { matchExpectedTopics } from '../../utils/privateInterviewAccess.js';
@@ -56,7 +64,7 @@ export const MAX_FOLLOW_UP_HISTORY_ENTRIES = 50;
 
 router.post('/follow-up', customInterviewLimiter, optionalAuth, async (req, res) => {
   const requestStartTime = Date.now();
-  const { company, role, stage: rawStage, interviewMode, interviewRuntimeMode, interviewType, difficulty, previousQuestion, userAnswer, conversationHistory: rawConversationHistory, questionNumber = 2, totalQuestions = 8, lastScore, averageScore, cumulativeScores, sessionScores, code, codeLanguage, useRealQuestions = false, questionBankIds, currentQuestionId, advancedOptions, resumeContext, experienceLevel = 'fresher', questionSource, allQuestions: providedQuestions, questionSetCode: rawQuestionSetCode, token, attemptId, interviewerMood: clientMood = MOODS.NEUTRAL, wasRescued = false, rescueCount = 0 } = req.body || {};
+  const { company, role, stage: rawStage, interviewMode, interviewRuntimeMode, interviewType, difficulty, previousQuestion, userAnswer, conversationHistory: rawConversationHistory, questionNumber = 2, totalQuestions = 8, lastScore, averageScore, cumulativeScores, sessionScores, code, codeLanguage, useRealQuestions = false, questionBankIds, currentQuestionId, advancedOptions, resumeContext, experienceLevel = 'fresher', questionSource, allQuestions: providedQuestions, questionSetCode: rawQuestionSetCode, token, attemptId, interviewerMood: clientMood = MOODS.NEUTRAL, wasRescued = false, rescueCount = 0, topicFollowUpCount: rawTopicFollowUpCount = 0, answerType: explicitAnswerType = null, tradeOffsCovered: explicitTradeOffsCovered = null, isLastQuestion: explicitIsLastQuestion = null, focusArea = '' } = req.body || {};
   const _questionSetCode = token || rawQuestionSetCode;
   let allQuestions = providedQuestions;
 
@@ -659,12 +667,49 @@ router.post('/follow-up', customInterviewLimiter, optionalAuth, async (req, res)
       };
       const questions = stageQuestions[stage] || stageQuestions['Technical'];
       const qIdx = ((safeQuestionNumber || 1) - 1) % questions.length;
-      const isLast = safeQuestionNumber > safeTotalQuestions;
+      const isLast = explicitIsLastQuestion === true || ((explicitIsLastQuestion === null || explicitIsLastQuestion === undefined) && safeQuestionNumber > safeTotalQuestions);
+      const detAnswerTypeNoGroq = detectDeterministicAnswerType(userAnswer, previousQuestion, {
+        explicitAnswerType,
+        code,
+        conversationHistory: rawConversationHistory,
+      });
+      const detTradeOffsNoGroq = detectTradeOffsCovered(userAnswer, explicitTradeOffsCovered);
+      const decisionNoGroq = decideNextTurnAction({
+        topicFollowUpCount: Number(rawTopicFollowUpCount) || 0,
+        answerType: detAnswerTypeNoGroq,
+        isLastQuestion: isLast,
+        tradeOffsCovered: detTradeOffsNoGroq,
+      });
+      const shouldWrapUpNoGroq = decisionNoGroq.action === 'complete';
+      const alignedResultNoGroq = shouldWrapUpNoGroq
+        ? null
+        : buildDecisionAlignedFollowUp({
+            answerType: detAnswerTypeNoGroq,
+            decision: decisionNoGroq,
+            userAnswer,
+            previousQuestion,
+            stage,
+            company,
+            questionNumber: safeQuestionNumber,
+            totalQuestions: safeTotalQuestions,
+            topicFollowUpCount: Number(rawTopicFollowUpCount) || 0,
+            tradeOffsCovered: detTradeOffsNoGroq,
+            focusArea,
+            nextRealQuestion: {
+              question: nextRealQuestion?.question || (isTradeOffFocusArea(focusArea) && decisionNoGroq.action === 'next_question' ? '' : questions[qIdx]),
+            },
+          });
 
       return res.json(withRuntime({
         feedback: deterministicPick(reactions, safeQuestionNumber),
-        followUpQuestion: isLast ? '' : (nextRealQuestion ? nextRealQuestion.question : questions[qIdx]),
-        closingRemark: isLast ? `Thank you so much for your time today! You've given some really thoughtful answers. We'll be in touch soon with next steps. Best of luck!` : undefined,
+        followUpQuestion: alignedResultNoGroq?.followUpQuestion || '',
+        closingRemark: shouldWrapUpNoGroq ? `Thank you so much for your time today! You've given some really thoughtful answers. We'll be in touch soon with next steps. Best of luck!` : undefined,
+        complete: shouldWrapUpNoGroq,
+        answerType: detAnswerTypeNoGroq,
+        nextAction: decisionNoGroq.action,
+        topicFollowUpCount: decisionNoGroq.nextTopicFollowUpCount,
+        needsRedirect: detAnswerTypeNoGroq === 'off_topic',
+        neutralReaction: detAnswerTypeNoGroq === 'off_topic' || detAnswerTypeNoGroq === 'dont_know' || detAnswerTypeNoGroq === 'skipped',
         score: deterministicScore(65, 25, safeQuestionNumber + (userAnswer?.length || 0)),
         strengths: [
           deterministicPick(['Clear communication', 'Structured thinking', 'Good examples'], safeQuestionNumber),
@@ -683,7 +728,19 @@ router.post('/follow-up', customInterviewLimiter, optionalAuth, async (req, res)
     }
 
     const effectiveTotalQuestions = fresherScriptMode ? FRESHER_INTERVIEW_TOTAL_QUESTIONS : safeTotalQuestions;
-    const isLastQuestion = safeQuestionNumber > effectiveTotalQuestions;
+    const isLastQuestion = explicitIsLastQuestion === true || ((explicitIsLastQuestion === null || explicitIsLastQuestion === undefined) && safeQuestionNumber > effectiveTotalQuestions);
+    const detAnswerType = detectDeterministicAnswerType(userAnswer, previousQuestion, {
+      explicitAnswerType,
+      code,
+      conversationHistory: rawConversationHistory,
+    });
+    const detTradeOffsCovered = detectTradeOffsCovered(userAnswer, explicitTradeOffsCovered);
+    const turnDecision = decideNextTurnAction({
+      topicFollowUpCount: Number(rawTopicFollowUpCount) || 0,
+      answerType: detAnswerType,
+      isLastQuestion,
+      tradeOffsCovered: detTradeOffsCovered,
+    });
 
     // ─── Dead-End Detection & Rescue (Phase 3B) ───
     const answerWords = String(userAnswer || '').trim().split(/\s+/).filter(Boolean);
@@ -696,7 +753,7 @@ router.post('/follow-up', customInterviewLimiter, optionalAuth, async (req, res)
     const isTooShort = answerWords.length > 0 && answerWords.length < 15 && !code;
     const isStuckAnswer = isExplicitDeadEnd || isTooShort;
 
-    if (isStuckAnswer && !wasRescued && Number(rescueCount || 0) === 0 && !isLastQuestion && previousQuestion) {
+    if (turnDecision.action === 'follow_up' && isStuckAnswer && !wasRescued && Number(rescueCount || 0) === 0 && !isLastQuestion && previousQuestion) {
       const scaffoldHint = stage.includes('Coding') || stage.includes('DSA')
         ? "Let me rephrase that — what if I told you the answer involves a hash map or two-pointer approach? How would you structure that?"
         : stage.includes('System Design')
@@ -723,6 +780,11 @@ router.post('/follow-up', customInterviewLimiter, optionalAuth, async (req, res)
         difficultyLevel: "easy",
         adaptiveNote: "Candidate stuck. Rescue mode activated with scaffolding.",
         complete: false,
+        answerType: detAnswerType,
+        nextAction: turnDecision.action,
+        topicFollowUpCount: turnDecision.nextTopicFollowUpCount,
+        needsRedirect: false,
+        neutralReaction: true,
       }));
     }
 
@@ -825,6 +887,16 @@ Include your evaluation in "codeFeedback" in the JSON response.` : '';
   If signal is "under-answered" or "empty":
   - Ask one simpler anchor question.
   - Offer one short cue, then stop talking.
+
+  ## Turn Routing Decision & Practice Focus
+  - Detected Answer Type: ${detAnswerType}
+  - Turn Decision: ${turnDecision.action} (next topicFollowUpCount: ${turnDecision.nextTopicFollowUpCount})
+  ${focusArea ? `- Targeted Practice Focus: "${focusArea}". ${isTradeOffFocusArea(focusArea) ? 'When transitioning to a new question or probing deeper, prioritize comparison questions (e.g., comparing two approaches/architectures and explicitly weighing pros, cons, latency, cost, or complexity).' : 'Tailor your question and probing specifically around this skill.'}` : ''}
+  - Follow the turn decision strictly:
+    * If action is "follow_up" and answerType is "off_topic": redirect firmly back to "${previousQuestion}" without moving topics.
+    * If action is "follow_up" and answerType is "partial" or "wrong": probe one specific claim or clarify the vague point in their answer.
+    * If action is "clarification_response": answer their clarifying question briefly and hand the same question back to them.
+    * If action is "next_question": acknowledge briefly and advance cleanly to the next topic/question.
   `;
 
     // Build reference answer context if using real questions
@@ -970,19 +1042,25 @@ Respond as JSON:
       `Thank you so much for your time today. We'll be in touch within a week with our decision and next steps.`,
     ] : null;
 
+    const shouldComplete = turnDecision.action === 'complete';
     res.json(withRuntime({
       ...normalizedResult,
       score: resolvedScore,
       companyStyle,
       // Completion is decided by the server's question budget, never by the
       // model: without this the frontend never learns the interview is over.
-      complete: isLastQuestion,
-      followUpQuestion: isLastQuestion ? '' : normalizedResult.followUpQuestion,
-      closingRemark: isLastQuestion
+      complete: shouldComplete,
+      followUpQuestion: shouldComplete ? '' : normalizedResult.followUpQuestion,
+      answerType: detAnswerType,
+      nextAction: turnDecision.action,
+      topicFollowUpCount: turnDecision.nextTopicFollowUpCount,
+      needsRedirect: detAnswerType === 'off_topic',
+      neutralReaction: detAnswerType === 'off_topic' || detAnswerType === 'dont_know' || detAnswerType === 'skipped',
+      closingRemark: shouldComplete
         ? (result.closingRemark || getStaticInterviewClosing(stage))
         : undefined,
-      closingSequence: isLastQuestion ? wrapUpSequence : undefined,
-      multiPartClosing: isLastQuestion ? wrapUpSequence : undefined,
+      closingSequence: shouldComplete ? wrapUpSequence : undefined,
+      multiPartClosing: shouldComplete ? wrapUpSequence : undefined,
       interviewerReaction: result.interviewerReaction || 'neutral',
       interviewerMood: nextMood,
       moodProfile: getMoodProfile(nextMood),
@@ -1071,7 +1149,39 @@ Respond as JSON:
     const fallbackWordCount = String(userAnswer || '').trim().split(/\s+/).filter(Boolean).length;
     const fallbackMoodResult = computeNextMood(clientMood, { score: fallbackScore, wordCount: fallbackWordCount });
     const fallbackMicroReaction = getMicroReaction(fallbackMoodResult.nextMood, { seed: safeQuestionNumber });
-    const fallbackIsComplete = safeQuestionNumber > safeTotalQuestions;
+    const fallbackIsLast = explicitIsLastQuestion === true || ((explicitIsLastQuestion === null || explicitIsLastQuestion === undefined) && safeQuestionNumber > safeTotalQuestions);
+    const fallbackAnswerType = detectDeterministicAnswerType(userAnswer, previousQuestion, {
+      explicitAnswerType,
+      code,
+      conversationHistory: rawConversationHistory,
+    });
+    const fallbackTradeOffs = detectTradeOffsCovered(userAnswer, explicitTradeOffsCovered);
+    const fallbackDecision = decideNextTurnAction({
+      topicFollowUpCount: Number(rawTopicFollowUpCount) || 0,
+      answerType: fallbackAnswerType,
+      isLastQuestion: fallbackIsLast,
+      tradeOffsCovered: fallbackTradeOffs,
+    });
+    const fallbackIsComplete = fallbackDecision.action === 'complete';
+    const fallbackNextSeed = fallbackFollowUps[stage] || defaultFallbackByExperience;
+    const fallbackAlignedResult = fallbackIsComplete
+      ? null
+      : buildDecisionAlignedFollowUp({
+          answerType: fallbackAnswerType,
+          decision: fallbackDecision,
+          userAnswer,
+          previousQuestion,
+          stage,
+          company,
+          questionNumber: safeQuestionNumber,
+          totalQuestions: safeTotalQuestions,
+          topicFollowUpCount: Number(rawTopicFollowUpCount) || 0,
+          tradeOffsCovered: fallbackTradeOffs,
+          focusArea,
+          nextRealQuestion: {
+            question: isTradeOffFocusArea(focusArea) && fallbackDecision.action === 'next_question' ? '' : fallbackNextSeed,
+          },
+        });
     const fallbackCompanyStyle = getCompanyInterviewStyle(company);
     const fallbackClosingSeq = fallbackIsComplete ? [
       "That is all the formal questions I have for you today.",
@@ -1083,9 +1193,12 @@ Respond as JSON:
       ...fallbackFeedback,
       companyStyle: fallbackCompanyStyle,
       complete: fallbackIsComplete,
-      followUpQuestion: fallbackIsComplete
-        ? ''
-        : (fallbackFollowUps[stage] || defaultFallbackByExperience),
+      followUpQuestion: fallbackAlignedResult?.followUpQuestion || '',
+      answerType: fallbackAnswerType,
+      nextAction: fallbackDecision.action,
+      topicFollowUpCount: fallbackDecision.nextTopicFollowUpCount,
+      needsRedirect: fallbackAnswerType === 'off_topic',
+      neutralReaction: fallbackAnswerType === 'off_topic' || fallbackAnswerType === 'dont_know' || fallbackAnswerType === 'skipped',
       closingRemark: fallbackIsComplete
         ? getStaticInterviewClosing(stage)
         : undefined,
@@ -1496,6 +1609,12 @@ router.post('/fast-reply', customInterviewLimiter, optionalAuth, async (req, res
     cumulativeScores,
     conversationHistory = [],
     runningSummary = '',
+    topicFollowUpCount: rawTopicFollowUpCount = 0,
+    answerType: explicitAnswerType = null,
+    tradeOffsCovered: explicitTradeOffsCovered = null,
+    isLastQuestion: explicitIsLastQuestion = null,
+    focusArea = '',
+    code = '',
   } = req.body || {};
 
   const stage = resolveInterviewStage(rawStage, interviewMode, interviewType);
@@ -1509,9 +1628,22 @@ router.post('/fast-reply', customInterviewLimiter, optionalAuth, async (req, res
     ? Math.min(20, Math.floor(parsedTotalQuestions))
     : 8;
 
-  const isLastQuestion = safeQuestionNumber >= safeTotalQuestions;
+  const isLastQuestion = explicitIsLastQuestion === true || ((explicitIsLastQuestion === null || explicitIsLastQuestion === undefined) && safeQuestionNumber > safeTotalQuestions);
+  const topicFollowUpCount = Number(rawTopicFollowUpCount) || 0;
+  const detAnswerType = detectDeterministicAnswerType(userAnswer, previousQuestion, {
+    explicitAnswerType,
+    code,
+    conversationHistory,
+  });
+  const detTradeOffsCovered = detectTradeOffsCovered(userAnswer, explicitTradeOffsCovered);
+  const turnDecision = decideNextTurnAction({
+    topicFollowUpCount,
+    answerType: detAnswerType,
+    isLastQuestion,
+    tradeOffsCovered: detTradeOffsCovered,
+  });
 
-  if (isLastQuestion) {
+  if (turnDecision.action === 'complete') {
     const closingRemark = "That is all the formal questions I have for you today. Thank you so much for your time!";
     const wrapUpSequence = [
       "That is all the formal questions I have for you today.",
@@ -1519,6 +1651,9 @@ router.post('/fast-reply', customInterviewLimiter, optionalAuth, async (req, res
       "Thank you so much for your time today. We'll be in touch within a week with our decision.",
     ];
     return res.json({
+      answerType: detAnswerType,
+      nextAction: 'complete',
+      topicFollowUpCount: 0,
       microReaction: "Thank you for walking me through that.",
       followUpQuestion: "",
       closingRemark,
@@ -1543,7 +1678,12 @@ router.post('/fast-reply', customInterviewLimiter, optionalAuth, async (req, res
       stage,
       questionNumber: safeQuestionNumber,
       totalQuestions: safeTotalQuestions,
-      topicFollowUpCount: Number(req.body?.topicFollowUpCount) || 0,
+      topicFollowUpCount,
+      answerType: detAnswerType,
+      tradeOffsCovered: detTradeOffsCovered,
+      isLastQuestion,
+      focusArea,
+      code,
       adaptivePrompt,
       history: conversationHistory,
       runningSummary,
@@ -1558,22 +1698,44 @@ router.post('/fast-reply', customInterviewLimiter, optionalAuth, async (req, res
     if (clientAbortController.signal.aborted || res.writableEnded) return;
     console.warn('[Fast Reply] Router exception, using fallback:', err.message?.substring(0, 100));
 
-    const fallbackTransitions = [
-      'Got it, thanks for walking me through that.',
-      'Understood, that makes sense.',
-      'I see where you are going with that.',
-      'Fair enough, that gives me good context.',
-    ];
+    const fallbackTransitions = detAnswerType === 'off_topic' || detAnswerType === 'dont_know' || detAnswerType === 'skipped'
+      ? ['Understood, let us adjust from there.']
+      : [
+          'Got it, thanks for walking me through that.',
+          'Understood, that makes sense.',
+          'I see where you are going with that.',
+          'Fair enough, that gives me good context.',
+        ];
     const microReaction = deterministicPick(fallbackTransitions, safeQuestionNumber);
-    const followUpFallback = getGenericFollowUp(safeQuestionNumber);
+    const followUpFallbackObj = buildDecisionAlignedFollowUp({
+      answerType: detAnswerType,
+      decision: turnDecision,
+      userAnswer,
+      previousQuestion,
+      stage,
+      company,
+      questionNumber: safeQuestionNumber,
+      totalQuestions: safeTotalQuestions,
+      topicFollowUpCount,
+      tradeOffsCovered: detTradeOffsCovered,
+      focusArea,
+      nextRealQuestion: {
+        question: isTradeOffFocusArea(focusArea) && turnDecision.action === 'next_question' ? '' : getGenericFollowUp(safeQuestionNumber),
+      },
+    });
 
     return res.json({
-      answerType: !userAnswer || String(userAnswer).trim().length < 15 ? 'stuck_silence' : 'partial',
-      evidenceQuote: '',
-      quoteVerified: false,
-      microReaction,
-      followUpQuestion: followUpFallback,
-      complete: false,
+      answerType: detAnswerType,
+      nextAction: turnDecision.action,
+      topicFollowUpCount: turnDecision.nextTopicFollowUpCount,
+      needsRedirect: detAnswerType === 'off_topic',
+      neutralReaction: detAnswerType === 'off_topic' || detAnswerType === 'dont_know' || detAnswerType === 'skipped',
+      evidenceQuote: followUpFallbackObj.evidenceQuote || '',
+      quoteVerified: Boolean(followUpFallbackObj.quoteVerified),
+      microReaction: followUpFallbackObj.microReaction || microReaction,
+      followUpQuestion: followUpFallbackObj.followUpQuestion || '',
+      closingRemark: followUpFallbackObj.closingRemark,
+      complete: Boolean(followUpFallbackObj.complete),
       thinkTime: 45,
       latencyMs: Date.now() - startTime,
       modelUsed: 'deterministic-fallback',
@@ -1604,6 +1766,8 @@ router.post('/evaluate-turn', customInterviewLimiter, optionalAuth, async (req, 
     questionDifficulty = '',
     interviewerMood: clientMood = MOODS.NEUTRAL,
     sessionId = null,
+    turnId = null,
+    focusArea = '',
   } = req.body || {};
 
   const userCapCheck = quotaGuard.checkUserCap({
@@ -1654,6 +1818,7 @@ router.post('/evaluate-turn', customInterviewLimiter, optionalAuth, async (req, 
       questionNumber: safeQuestionNumber,
       difficultyTag,
       sessionId,
+      focusArea,
       signal: clientAbortController.signal,
       userId: req.user?.id || null,
       ip: req.ip || null,
@@ -1677,6 +1842,7 @@ router.post('/evaluate-turn', customInterviewLimiter, optionalAuth, async (req, 
 
     return res.json({
       ...evalResult,
+      turnId,
       interviewerMood: moodResult.nextMood,
       questionDifficulty: difficultyTag,
       scoreDistribution: scoreDistributionStats,
@@ -1696,6 +1862,7 @@ router.post('/evaluate-turn', customInterviewLimiter, optionalAuth, async (req, 
     recordTurnScore(fallbackScore);
     return res.json({
       score: fallbackScore,
+      turnId,
       dimensions: { correctness: 3, depth: 3, communication: 3, rawWeighted: 3.0 },
       evalModelUsed: 'heuristic-fallback',
       evalProvider: 'heuristic-fallback',

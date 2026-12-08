@@ -4,7 +4,7 @@ import {Lightbulb, Target, TrendingUp, CheckCircle, ArrowRight} from 'lucide-rea
 import { authFetch } from '../utils/authFetch';
 import { API_URL } from '../config/api.js';
 
-export default function InterviewRecommendations() {
+export default function InterviewRecommendations({ onStartRecommended }) {
   const [recommendations, setRecommendations] = useState(null);
   const [loading, setLoading] = useState(true);
   const [completedTips, setCompletedTips] = useState([]);
@@ -133,7 +133,7 @@ export default function InterviewRecommendations() {
                           <span className="text-2xl">{getAreaIcon(rec.area)}</span>
                           <h3 className="text-lg font-bold">{rec.title}</h3>
                           <span className="text-xs font-bold px-2 py-1 rounded-full bg-current/20">
-                            {getPriorityIcon(rec.priority)} {rec.priority.toUpperCase()}
+                            {getPriorityIcon(rec.priority)} {(rec.priority || 'medium').toUpperCase()}
                           </span>
                         </div>
                         <p className="text-sm opacity-90 mt-1">{rec.description}</p>
@@ -228,10 +228,15 @@ export default function InterviewRecommendations() {
                   </div>
                 )}
 
-                <button className="w-full mt-4 px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-500 text-white font-bold rounded-lg hover:from-blue-700 hover:to-blue-600 transition-all flex items-center justify-center gap-2">
-                  Start {recommendations.nextSuggestedInterviewType} Interview
-                  <ArrowRight className="w-5 h-5" />
-                </button>
+                {onStartRecommended && (
+                  <button
+                    onClick={() => onStartRecommended(recommendations.nextSuggestedInterviewType)}
+                    className="w-full mt-4 px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-500 text-white font-bold rounded-lg hover:from-blue-700 hover:to-blue-600 transition-all flex items-center justify-center gap-2"
+                  >
+                    Start {recommendations.nextSuggestedInterviewType} Interview
+                    <ArrowRight className="w-5 h-5" />
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -295,22 +300,22 @@ export default function InterviewRecommendations() {
             <h2 className="text-xl font-bold text-white">📚 Recommended Resources</h2>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <a href="#" className="p-4 bg-slate-700 hover:bg-slate-600 rounded-lg transition-all flex items-center justify-between">
-                <span className="text-white font-bold">LeetCode Problem Set</span>
+              <a href="/problems" className="p-4 bg-slate-700 hover:bg-slate-600 rounded-lg transition-all flex items-center justify-between">
+                <span className="text-white font-bold">DSA Problem Set</span>
                 <ArrowRight className="w-5 h-5 text-slate-400" />
               </a>
               
-              <a href="#" className="p-4 bg-slate-700 hover:bg-slate-600 rounded-lg transition-all flex items-center justify-between">
+              <a href="/system-design" className="p-4 bg-slate-700 hover:bg-slate-600 rounded-lg transition-all flex items-center justify-between">
                 <span className="text-white font-bold">System Design Patterns</span>
                 <ArrowRight className="w-5 h-5 text-slate-400" />
               </a>
 
-              <a href="#" className="p-4 bg-slate-700 hover:bg-slate-600 rounded-lg transition-all flex items-center justify-between">
+              <a href="/hr-interview" className="p-4 bg-slate-700 hover:bg-slate-600 rounded-lg transition-all flex items-center justify-between">
                 <span className="text-white font-bold">Communication Guide</span>
                 <ArrowRight className="w-5 h-5 text-slate-400" />
               </a>
 
-              <a href="#" className="p-4 bg-slate-700 hover:bg-slate-600 rounded-lg transition-all flex items-center justify-between">
+              <a href="/company-interview" className="p-4 bg-slate-700 hover:bg-slate-600 rounded-lg transition-all flex items-center justify-between">
                 <span className="text-white font-bold">Behavioral Questions</span>
                 <ArrowRight className="w-5 h-5 text-slate-400" />
               </a>

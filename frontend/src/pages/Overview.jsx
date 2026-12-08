@@ -84,6 +84,9 @@ export default function Dashboard() {
   }
 
   const stats = data?.stats || {};
+  const numericAvgScore = stats.avg_score !== null && stats.avg_score !== undefined && stats.avg_score !== ''
+    ? Number(stats.avg_score)
+    : NaN;
   const progress = data?.progress?.stats || {};
   const userName = user?.fullName || user?.email?.split('@')[0] || 'Explorer';
   const getGreeting = () => {
@@ -130,7 +133,7 @@ export default function Dashboard() {
             <TrendingUp size={28} color="var(--green)" />
           </div>
           <div className="stat-content">
-            <h3>{stats.avg_score?.toFixed(1) || 'N/A'}</h3>
+            <h3>{Number.isFinite(numericAvgScore) ? numericAvgScore.toFixed(1) : 'N/A'}</h3>
             <p>Avg. Score</p>
           </div>
         </div>
@@ -166,7 +169,7 @@ export default function Dashboard() {
                     </div>
                     <div className="activity-details">
                       <div className="activity-title">{activity.title || activity.detail}</div>
-                      <div className="activity-meta">{new Date(activity.timestamp).toLocaleDateString()} â€¢ {activity.type === 'interview' ? 'Mock Interview' : 'Code Practice'}</div>
+                      <div className="activity-meta">{new Date(activity.timestamp).toLocaleDateString()} • {activity.type === 'interview' ? 'Mock Interview' : 'Code Practice'}</div>
                     </div>
                     <ChevronRight size={16} className="text-muted" />
                   </div>

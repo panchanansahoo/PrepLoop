@@ -44,12 +44,12 @@
                     "data": [
                         {
                             "scheme": "https",
-                            "host": "preploop.com",
+                            "host": "preploop.me",
                             "pathPrefix": "/problems"
                         },
                         {
                             "scheme": "https",
-                            "host": "preploop.com",
+                            "host": "preploop.me",
                             "pathPrefix": "/interview"
                         },
                         {

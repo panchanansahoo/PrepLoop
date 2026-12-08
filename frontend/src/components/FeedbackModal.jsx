@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Send, MessageSquare, Bug, Lightbulb, Star } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCoins } from '../context/CoinContext';
@@ -13,6 +13,15 @@ export default function FeedbackModal({ isOpen, onClose }) {
     const [message, setMessage] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isSuccess, setIsSuccess] = useState(false);
+    const [submitError, setSubmitError] = useState('');
+    const closeTimerRef = useRef(null);
+
+    useEffect(() => {
+        if (!isOpen) {
+            clearTimeout(closeTimerRef.current);
+        }
+        return () => clearTimeout(closeTimerRef.current);
+    }, [isOpen]);
 
     if (!isOpen) return null;
 
@@ -21,6 +30,7 @@ export default function FeedbackModal({ isOpen, onClose }) {
         if (!message.trim()) return;
 
         setIsSubmitting(true);
+        setSubmitError('');
         try {
             const token = localStorage.getItem('token');
             const headers = {
@@ -42,7 +52,8 @@ export default function FeedbackModal({ isOpen, onClose }) {
             });
 
             if (!response.ok) {
-                throw new Error('Failed to submit feedback');
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.error || 'Failed to submit feedback');
             }
 
             // We can also trigger context update for coins if response indicates success
@@ -53,7 +64,8 @@ export default function FeedbackModal({ isOpen, onClose }) {
             }
             
             setIsSuccess(true);
-            setTimeout(() => {
+            clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = setTimeout(() => {
                 onClose();
                 setIsSuccess(false);
                 setMessage('');
@@ -61,6 +73,7 @@ export default function FeedbackModal({ isOpen, onClose }) {
             }, 2500);
         } catch (error) {
             console.error("Failed to submit feedback", error);
+            setSubmitError(error?.message || 'Could not submit feedback. Please try again.');
         } finally {
             setIsSubmitting(false);
         }
@@ -300,10 +313,24 @@ export default function FeedbackModal({ isOpen, onClose }) {
                                         "Share your thoughts on how we can improve..."
                                     }
                                     value={message}
-                                    onChange={(e) => setMessage(e.target.value)}
+                                    onChange={(e) => { setMessage(e.target.value); if (submitError) setSubmitError(''); }}
                                     autoFocus
                                 />
                             </div>
+
+                            {submitError && (
+                                <div role="alert" style={{
+                                    marginBottom: '16px',
+                                    padding: '10px 14px',
+                                    borderRadius: '10px',
+                                    background: 'rgba(239, 68, 68, 0.1)',
+                                    border: '1px solid rgba(239, 68, 68, 0.3)',
+                                    color: '#f87171',
+                                    fontSize: '13px',
+                                }}>
+                                    {submitError}
+                                </div>
+                            )}
 
                             {/* Submit Button */}
                             <button 

@@ -27,7 +27,6 @@ import {
 import {
     INTERVIEW_LABELS,
     INTERVIEW_PRESETS,
-    _clampInterviewScore,
     buildInterviewSummaryFallback,
     normalizeFeedbackList,
 } from './companyInterviewConfig';
@@ -137,6 +136,10 @@ export default function CompanyInterview() {
     const autoSendTimerRef = useRef(null);
     const autoSendCountdownRef = useRef(null);
     const interviewerPauseRef = useRef(null);
+    const autoEndTimerRef = useRef(null);
+    const visibilityTimerRef = useRef(null);
+    const endInterviewRef = useRef(null);
+    const latestStateRef = useRef({});
 
     // Refs
     const videoRef = useRef(null);
@@ -403,7 +406,7 @@ export default function CompanyInterview() {
         if (timeLimitTriggeredRef.current) return;
 
         timeLimitTriggeredRef.current = true;
-        endInterview();
+        endInterviewRef.current?.();
     }, [phase, isFresherHrTechMode, remainingSeconds]);
 
     const uploadResumeForInterview = async (file) => {
@@ -582,10 +585,14 @@ export default function CompanyInterview() {
             clearTimeout(silenceStageTimerRef.current);
             clearInterval(activeListeningTimerRef.current);
             clearInterval(typingSoundIntervalRef.current);
+            clearTimeout(autoEndTimerRef.current);
+            clearTimeout(visibilityTimerRef.current);
             window.speechSynthesis?.cancel();
             if (audioPlayerRef.current) {
+                const prevSrc = audioPlayerRef.current.src;
                 audioPlayerRef.current.pause();
                 audioPlayerRef.current.src = '';
+                if (prevSrc?.startsWith('blob:')) URL.revokeObjectURL(prevSrc);
             }
             if (audioCtxRef.current) {
                 audioCtxRef.current.close().catch(() => {});
@@ -719,28 +726,33 @@ export default function CompanyInterview() {
                 const audioUrl = URL.createObjectURL(blob);
 
                 if (audioPlayerRef.current) {
+                    const prevSrc = audioPlayerRef.current.src;
                     audioPlayerRef.current.pause();
-                    URL.revokeObjectURL(audioPlayerRef.current.src);
+                    if (prevSrc?.startsWith('blob:')) URL.revokeObjectURL(prevSrc);
                 }
 
                 const audio = new Audio(audioUrl);
                 audioPlayerRef.current = audio;
 
                 audio.onended = () => {
+                    URL.revokeObjectURL(audioUrl);
                     if (!isMountedRef.current || phaseRef.current !== 'interview') return;
                     setAiSpeaking(false);
                     setAiSpeechCaption('');
-                    URL.revokeObjectURL(audioUrl);
                     if (onComplete) setTimeout(() => onComplete(), 100);
                 };
 
                 audio.onerror = (e) => {
+                    URL.revokeObjectURL(audioUrl);
                     if (!isMountedRef.current || phaseRef.current !== 'interview') return;
                     console.warn('Audio playback error, falling back to browser TTS', e);
                     fallbackSpeakText(spokenText, ttsPersona, onComplete);
                 };
 
-                if (!isMountedRef.current || phaseRef.current !== 'interview') return;
+                if (!isMountedRef.current || phaseRef.current !== 'interview') {
+                    URL.revokeObjectURL(audioUrl);
+                    return;
+                }
                 await audio.play();
                 return; // Success, exit early
             } else {
@@ -1080,7 +1092,7 @@ export default function CompanyInterview() {
                 setIsListening(false);
             }
         }
-    }, [initSpeechRecognition, speechStartTime, startSilenceHandling, startActiveListening]);
+    }, [initSpeechRecognition, config.format, aiSpeaking, stopAiSpeech, startSilenceHandling, startActiveListening]);
 
     useEffect(() => {
         latestUserInputRef.current = userInput;
@@ -1221,7 +1233,9 @@ export default function CompanyInterview() {
         setLoading(false);
     };
 
-    const sendAnswer = async (isAutoSkip = false, isInterrupted = false) => {
+    const sendAnswer = async (isAutoSkipArg = false, isInterruptedArg = false) => {
+        const isAutoSkip = isAutoSkipArg === true;
+        const isInterrupted = isInterruptedArg === true;
         const answerSnapshot = buildVoiceAnswerSnapshot({
             userInput: latestUserInputRef.current || userInput,
             accumulatedTranscript: accumulatedTranscriptRef.current,
@@ -1326,7 +1340,8 @@ export default function CompanyInterview() {
             { role: 'interviewer', content: compliment, tips: [], reaction: 'encouraging', timestamp: new Date().toISOString() }
             ]);
             speakText(compliment);
-            setTimeout(() => { endInterview(); }, 8000);
+            clearTimeout(autoEndTimerRef.current);
+            autoEndTimerRef.current = setTimeout(() => { endInterviewRef.current?.(); }, 8000);
             return;
         }
 
@@ -1493,7 +1508,8 @@ export default function CompanyInterview() {
                 }]);
                 playChime('end');
                 speakText(closingMsg);
-                setTimeout(() => { endInterview(); }, 6000);
+                clearTimeout(autoEndTimerRef.current);
+                autoEndTimerRef.current = setTimeout(() => { endInterviewRef.current?.(); }, 6000);
             }
         } catch {
             if (phaseRef.current !== 'interview') return;
@@ -1548,14 +1564,38 @@ export default function CompanyInterview() {
             setSpeechFeedback(data);
         } catch {
             setSpeechFeedback({
-                wpm: Math.round((text.split(/\s+/).length / duration) * 60),
+                wpm: duration > 0 ? Math.round((text.split(/\s+/).length / duration) * 60) : 0,
                 paceAssessment: 'Analysis unavailable', totalFillers: 0, clarityScore: 75,
                 tips: ['Keep practicing']
             });
         }
     };
 
+    latestStateRef.current = {
+        config,
+        conversation,
+        sessionScores,
+        questionCount,
+        speechMetrics,
+        emotionMetrics,
+        proctoringViolations,
+        elapsed,
+        speechHistory,
+    };
+
     const endInterview = async () => {
+        const {
+            config: latestConfig,
+            conversation: latestConversation,
+            sessionScores: latestScores,
+            questionCount: latestQuestionCount,
+            speechMetrics: latestSpeechMetrics,
+            emotionMetrics: latestEmotionMetrics,
+            proctoringViolations: latestViolations,
+            elapsed: latestElapsed,
+            speechHistory: latestSpeechHistory,
+        } = latestStateRef.current;
+
         setLoading(true);
         setPhase('summary'); // Immediately show loading summary UI
         phaseRef.current = 'summary'; // Immediately lock phase to prevent async bleeding
@@ -1563,8 +1603,11 @@ export default function CompanyInterview() {
         // Stop ALL voice, timers, and media immediately
         window.speechSynthesis?.cancel();
         if (audioPlayerRef.current) {
+            const prevSrc = audioPlayerRef.current.src;
             audioPlayerRef.current.pause();
             audioPlayerRef.current.currentTime = 0;
+            audioPlayerRef.current.src = '';
+            if (prevSrc?.startsWith('blob:')) URL.revokeObjectURL(prevSrc);
         }
         setAiSpeaking(false);
         clearInterval(timerRef.current);
@@ -1573,16 +1616,10 @@ export default function CompanyInterview() {
         clearTimeout(inactivityTimerRef.current);
         clearInterval(autoSendCountdownRef.current);
         clearTimeout(interviewerPauseRef.current);
+        clearTimeout(autoEndTimerRef.current);
+        clearTimeout(visibilityTimerRef.current);
         setAutoSendCountdown(0);
         setThinkTimeLeft(0);
-
-        // Stop voice playback entirely
-        window.speechSynthesis?.cancel();
-        if (audioPlayerRef.current) {
-            audioPlayerRef.current.pause();
-            audioPlayerRef.current.currentTime = 0;
-        }
-        setAiSpeaking(false);
         setIsTranscribing(false);
 
         // Stop speech recognition
@@ -1592,33 +1629,32 @@ export default function CompanyInterview() {
         }
         isListeningRef.current = false;
         setIsListening(false);
+        stopMedia();
 
-        const avg = sessionScores.length > 0 ? Math.round(sessionScores.reduce((a, b) => a + b, 0) / sessionScores.length) : 70;
+        const avg = latestScores.length > 0 ? Math.round(latestScores.reduce((a, b) => a + b, 0) / latestScores.length) : 70;
         let reportData = null;
 
         try {
             const res = await authFetch(`${API_URL}/api/company-interview/detailed-report`, {
                 method: 'POST',
                 body: JSON.stringify({
-                    company: config.company,
-                    role: config.role,
-                    stage: config.stage,
-                    conversation,
-                    sessionScores,
-                    speechHistory: speechHistory || []
+                    company: latestConfig.company,
+                    role: latestConfig.role,
+                    stage: latestConfig.stage,
+                    conversation: latestConversation,
+                    sessionScores: latestScores,
+                    speechHistory: latestSpeechHistory || []
                 })
             });
             if (!res.ok) throw new Error('Detailed report request failed');
             reportData = await res.json();
         } catch {
-            reportData = buildInterviewSummaryFallback(avg, config, questionCount, speechHistory || []);
+            reportData = buildInterviewSummaryFallback(avg, latestConfig, latestQuestionCount, latestSpeechHistory || []);
         }
 
         setSummaryData(reportData);
         setDetailedReportData(reportData);
 
-        // Release camera and microphone
-        stopMedia();
         setPhase('summary');
         setLoading(false);
 
@@ -1630,20 +1666,20 @@ export default function CompanyInterview() {
             id: localSessionId,
             session_id: localSessionId,
             session_type: 'single',
-            company: config.company || 'General',
-            role: config.role || 'Software Engineer',
-            stage: config.stage || 'Technical',
-            difficulty: config.difficulty || 'medium',
+            company: latestConfig.company || 'General',
+            role: latestConfig.role || 'Software Engineer',
+            stage: latestConfig.stage || 'Technical',
+            difficulty: latestConfig.difficulty || 'medium',
             overall_score: overall,
             score: overall,
-            scores: sessionScores || [],
-            conversation: conversation || [],
+            scores: latestScores || [],
+            conversation: latestConversation || [],
             summary: reportData?.summary || reportData?.feedback || '',
             summary_data: reportData || {},
-            speech_metrics: speechMetrics || null,
-            emotion_data: emotionMetrics || null,
-            proctoring_violations: proctoringViolations || [],
-            duration: elapsed || null,
+            speech_metrics: latestSpeechMetrics || null,
+            emotion_data: latestEmotionMetrics || null,
+            proctoring_violations: latestViolations || [],
+            duration: latestElapsed || null,
             completed_at: new Date().toISOString(),
             created_at: new Date().toISOString()
         };
@@ -1659,23 +1695,25 @@ export default function CompanyInterview() {
                 body: JSON.stringify({
                     sessionId: localSessionId,
                     type: 'single',
-                    company: config.company || 'General',
-                    role: config.role || 'Software Engineer',
-                    stage: config.stage || 'Technical',
-                    difficulty: config.difficulty || 'medium',
-                    conversation,
-                    scores: sessionScores,
+                    company: latestConfig.company || 'General',
+                    role: latestConfig.role || 'Software Engineer',
+                    stage: latestConfig.stage || 'Technical',
+                    difficulty: latestConfig.difficulty || 'medium',
+                    conversation: latestConversation,
+                    scores: latestScores,
                     overallScore: overall,
                     summaryData: reportData || {},
-                    speechMetrics: speechMetrics || null,
-                    emotionData: emotionMetrics || null,
-                    proctoringViolations: proctoringViolations || [],
-                    duration: elapsed || null,
+                    speechMetrics: latestSpeechMetrics || null,
+                    emotionData: latestEmotionMetrics || null,
+                    proctoringViolations: latestViolations || [],
+                    duration: latestElapsed || null,
                     completedAt: new Date().toISOString()
                 })
             }).catch(e => console.warn('Session save failed (non-critical):', e.message));
         } catch { /* empty */ } // silently fail — session save is best-effort
     };
+
+    endInterviewRef.current = endInterview;
 
     const resetInterview = () => {
         timeLimitTriggeredRef.current = false;
@@ -1693,6 +1731,8 @@ export default function CompanyInterview() {
         consecutiveSkipsRef.current = 0;
         clearInterval(thinkTimerRef.current);
         clearTimeout(interviewerPauseRef.current);
+        clearTimeout(autoEndTimerRef.current);
+        clearTimeout(visibilityTimerRef.current);
         setThinkTimeLeft(0);
         // Stop voice
         window.speechSynthesis?.cancel();
@@ -1731,12 +1771,12 @@ export default function CompanyInterview() {
                 recognitionRef.current?.stop();
                 setAutoSendCountdown(0);
                 // Trigger send
-                sendAnswer(isAutoSkip, isInterrupted);
+                sendAnswerRef.current?.(isAutoSkip, isInterrupted);
             }
         };
         document.addEventListener('interview-auto-send', handleAutoSend);
         return () => document.removeEventListener('interview-auto-send', handleAutoSend);
-    }, [sendAnswer]);
+    }, []);
 
     // Elapsed timer
     useEffect(() => {
@@ -1785,7 +1825,8 @@ export default function CompanyInterview() {
                 // If we should be listening but recognition stopped, restart it
                 if (phase === 'interview' && config.format === 'voice' && !aiSpeaking && !loading) {
                     if (!isListeningRef.current && questionCount > 0) {
-                        setTimeout(() => {
+                        clearTimeout(visibilityTimerRef.current);
+                        visibilityTimerRef.current = setTimeout(() => {
                             if (phaseRef.current === 'interview' && !isListeningRef.current) {
                                 toggleListening(true);
                             }
@@ -1824,14 +1865,14 @@ export default function CompanyInterview() {
             }
             if (e.code === 'Enter' && !e.shiftKey && !loading) {
                 e.preventDefault();
-                if (userInput.trim() || accumulatedTranscriptRef.current.trim()) {
-                    sendAnswer();
+                if (latestUserInputRef.current.trim() || accumulatedTranscriptRef.current.trim()) {
+                    sendAnswerRef.current?.(false);
                 }
             }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [phase, config.format, aiSpeaking, loading, userInput, toggleListening, sendAnswer]);
+    }, [phase, config.format, aiSpeaking, loading, toggleListening]);
 
     // Cleanup on unmount
     useEffect(() => {
@@ -1841,10 +1882,14 @@ export default function CompanyInterview() {
             clearInterval(thinkTimerRef.current);
             clearInterval(timerRef.current);
             clearTimeout(interviewerPauseRef.current);
+            clearTimeout(autoEndTimerRef.current);
+            clearTimeout(visibilityTimerRef.current);
             window.speechSynthesis?.cancel();
             if (audioPlayerRef.current) {
+                const prevSrc = audioPlayerRef.current.src;
                 audioPlayerRef.current.pause();
                 audioPlayerRef.current.src = "";
+                if (prevSrc?.startsWith('blob:')) URL.revokeObjectURL(prevSrc);
             }
             recognitionRef.current?.stop();
         };
@@ -2308,7 +2353,18 @@ export default function CompanyInterview() {
     // ═══════════════════════════════════════════
     //  SUMMARY PHASE
     // ═══════════════════════════════════════════
-    if (phase === 'summary' && summaryData) {
+    if (phase === 'summary') {
+        if (!summaryData) {
+            return (
+                <div className="ti-summary-page">
+                    <div className="ti-summary" style={{ textAlign: 'center', padding: '4rem 1.5rem' }}>
+                        <Loader size={36} className="spin" style={{ margin: '0 auto 1rem' }} />
+                        <h2>Compiling Your Interview Report...</h2>
+                        <p>Analyzing responses and generating personalized feedback.</p>
+                    </div>
+                </div>
+            );
+        }
         return (
             <CompanyInterviewSummary
                 summaryData={summaryData}
@@ -2434,15 +2490,10 @@ export default function CompanyInterview() {
                 isActive={phase === 'interview'}
                 emotionMetrics={emotionMetrics}
                 onViolation={(v) => {
+                    const priorFaceWarnings = proctoringViolations.filter(vi => vi.type === 'face_not_detected').length;
                     setProctoringViolations(prev => [...prev, v]);
-                    if (v.type === 'face_not_detected' && phase === 'interview' && !aiSpeaking) {
-                        setProctoringViolations(prev => {
-                            const faceWarnings = prev.filter(vi => vi.type === 'face_not_detected').length;
-                            if (faceWarnings < 3) {
-                                speakText("Please ensure you're looking at the camera during the interview.");
-                            }
-                            return prev;
-                        });
+                    if (v.type === 'face_not_detected' && phase === 'interview' && !aiSpeaking && priorFaceWarnings < 3) {
+                        speakText("Please ensure you're looking at the camera during the interview.");
                     }
                 }}
                 violations={proctoringViolations}
@@ -2738,7 +2789,7 @@ export default function CompanyInterview() {
                                     />
                                     <button
                                         className="ci-chat-send-btn"
-                                        onClick={sendAnswer}
+                                        onClick={() => sendAnswer(false)}
                                         disabled={!userInput.trim() || loading}
                                     >
                                         <Send size={16} />
@@ -2871,7 +2922,7 @@ export default function CompanyInterview() {
                     language={editorLanguage}
                     onLanguageChange={setEditorLanguage}
                     codeFeedback={codeFeedback}
-                    onSubmitCode={sendAnswer}
+                    onSubmitCode={() => sendAnswer(false)}
                     loading={loading}
                 />
               </Suspense>

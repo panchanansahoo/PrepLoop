@@ -39,8 +39,18 @@ const PerformanceAnalyticsComponent = () => {
       ]);
 
       setTrends(trendsData);
-      setInterviews(interviewsData.data || interviewsData);
-      setReviews(reviewsData.data || reviewsData);
+      const nextInterviews = Array.isArray(interviewsData?.data)
+        ? interviewsData.data
+        : Array.isArray(interviewsData)
+        ? interviewsData
+        : [];
+      const nextReviews = Array.isArray(reviewsData?.data)
+        ? reviewsData.data
+        : Array.isArray(reviewsData)
+        ? reviewsData
+        : [];
+      setInterviews(nextInterviews);
+      setReviews(nextReviews);
     } catch (err) {
       console.error('Error loading analytics:', err);
       setError(err.message || 'Failed to load performance analytics');
@@ -127,7 +137,7 @@ const PerformanceAnalyticsComponent = () => {
             <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-lg p-4">
               <p className="text-sm text-gray-600 mb-2">Average Score</p>
               <p className="text-3xl font-bold text-green-600">
-                {trends.average_score?.toFixed(1) || 0}/10
+                {Number.isFinite(Number(trends.average_score)) ? Number(trends.average_score).toFixed(1) : 0}/10
               </p>
               <p className="text-xs text-gray-500 mt-2">
                 {trends.score_trend === 'up' ? '📈 Improving' : '📉 Declining'}
@@ -141,7 +151,7 @@ const PerformanceAnalyticsComponent = () => {
                 {trends.best_category?.replace(/_/g, ' ') || 'N/A'}
               </p>
               <p className="text-xs text-gray-500 mt-2">
-                Score: {trends.best_category_score?.toFixed(1)}/10
+                Score: {Number.isFinite(Number(trends.best_category_score)) ? Number(trends.best_category_score).toFixed(1) : 'N/A'}/10
               </p>
             </div>
 
@@ -152,7 +162,7 @@ const PerformanceAnalyticsComponent = () => {
                 {trends.needs_work_category?.replace(/_/g, ' ') || 'None'}
               </p>
               <p className="text-xs text-gray-500 mt-2">
-                Score: {trends.needs_work_score?.toFixed(1)}/10
+                Score: {Number.isFinite(Number(trends.needs_work_score)) ? Number(trends.needs_work_score).toFixed(1) : 'N/A'}/10
               </p>
             </div>
           </div>
@@ -171,12 +181,12 @@ const PerformanceAnalyticsComponent = () => {
                       <div className="w-full bg-gray-200 rounded-full h-2">
                         <div
                           className="bg-blue-600 h-2 rounded-full transition-all"
-                          style={{ width: `${Math.min(stats.average_score * 10, 100)}%` }}
+                          style={{ width: `${Math.min((Number(stats?.average_score) || 0) * 10, 100)}%` }}
                         />
                       </div>
                     </div>
                     <p className="text-sm font-bold text-gray-700 ml-4">
-                      {stats.average_score?.toFixed(1)}/10
+                      {Number.isFinite(Number(stats?.average_score)) ? Number(stats.average_score).toFixed(1) : 'N/A'}/10
                     </p>
                   </div>
                 ))}
@@ -214,7 +224,11 @@ const PerformanceAnalyticsComponent = () => {
                 </div>
                 <div className="text-right">
                   <div className="text-2xl font-bold text-blue-600">
-                    {interview.score?.toFixed(1) || interview.overall_score?.toFixed(1) || 'N/A'}/10
+                    {Number.isFinite(Number(interview.score))
+                      ? Number(interview.score).toFixed(1)
+                      : Number.isFinite(Number(interview.overall_score))
+                      ? Number(interview.overall_score).toFixed(1)
+                      : 'N/A'}/10
                   </div>
                   <p className="text-xs text-gray-600 mt-1">
                     {interview.status || 'completed'}
@@ -255,7 +269,7 @@ const PerformanceAnalyticsComponent = () => {
                 </div>
                 <div className="text-right">
                   <div className="text-2xl font-bold text-green-600">
-                    {review.overall_score?.toFixed(1) || 'N/A'}/10
+                    {Number.isFinite(Number(review.overall_score)) ? Number(review.overall_score).toFixed(1) : 'N/A'}/10
                   </div>
                   <p className="text-xs text-gray-600 mt-1">
                     {review.performance_level || 'Good'}

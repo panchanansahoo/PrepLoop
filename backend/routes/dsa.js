@@ -5,6 +5,7 @@ import { aiEndpointsLimiter } from '../middleware/apiRateLimiter.js';
 import { usageQuota } from '../middleware/usageQuota.ts';
 import { all425Problems } from '../data/allProblems.js';
 import { aiCallWithRetry } from '../utils/aiClient.js';
+import { sanitizeDocumentForPrompt, fenceUntrustedContent } from '../utils/promptInjectionGuard.js';
 import cacheManager from '../utils/cacheManager.js';
 import Groq from 'groq-sdk';
 
@@ -83,6 +84,9 @@ const buildFallbackSolution = async (problem) => {
 
   if (!groq) return null;
 
+  const safeTitle = sanitizeDocumentForPrompt(String(problem?.title || ''), 200);
+  const safeDescription = sanitizeDocumentForPrompt(String(problem?.description || ''), 1500);
+
   const prompt = `
 You are an expert algorithm software engineer.
 Write the optimal solution to the following DSA problem in 4 languages: Python, JavaScript, C++, and Java.
@@ -91,16 +95,22 @@ For Python, write classical \`class Solution:\` with \`def functionName(self, ..
 Return the output ONLY as a minified valid JSON object containing exactly 4 keys: "python", "javascript", "cpp", "java", where each value is a raw string of the raw code.
 Do NOT include any extra text. Make sure the JSON is totally valid.
 
-Problem Title: ${String(problem?.title || '').substring(0, 200)}
+Problem Title: ${safeTitle}
 Problem Description:
-${String(problem?.description || '').substring(0, 1500)}
+${safeDescription}
 `;
 
-  const completion = await groq.chat.completions.create({
-    model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-    ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
-    messages: [{ role: 'user', content: prompt }],
-    response_format: { type: 'json_object' },
+  const completion = await aiCallWithRetry({
+    operation: () => groq.chat.completions.create({
+      model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
+      ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+      messages: [{ role: 'user', content: prompt }],
+      response_format: { type: 'json_object' },
+      max_tokens: 2048,
+    }),
+    timeoutMs: 12000,
+    maxRetries: 1,
+    baseDelayMs: 250,
   });
 
   let parsed;
@@ -296,7 +306,7 @@ router.get('/problems/:id/explore', optionalAuth, async (req, res) => {
   }
 });
 
-router.get('/problems/:id/solution', authenticateToken, async (req, res) => {
+router.get('/problems/:id/solution', authenticateToken, aiEndpointsLimiter, async (req, res) => {
   try {
     const { id } = req.params;
     const canonicalProblemId = await resolveProblemId(id);
@@ -316,7 +326,12 @@ router.get('/problems/:id/solution', authenticateToken, async (req, res) => {
     }
 
     if (!isCompleteSolution(problem.solution_code)) {
-      const fallbackSolution = await buildFallbackSolution(problem);
+      let fallbackSolution = null;
+      try {
+        fallbackSolution = await buildFallbackSolution(problem);
+      } catch (aiErr) {
+        console.warn('Fallback solution generation failed:', aiErr?.message || aiErr);
+      }
 
       if (fallbackSolution) {
         await supabaseAdmin
@@ -328,7 +343,7 @@ router.get('/problems/:id/solution', authenticateToken, async (req, res) => {
       }
     }
 
-    res.json({ solution: problem.solution_code });
+    res.json({ solution: problem.solution_code || null });
   } catch (error) {
     console.error('Error fetching solution:', error);
     res.status(500).json({ error: 'Failed to fetch solution' });
@@ -356,19 +371,20 @@ router.get('/progress', authenticateToken, async (req, res) => {
     }).filter(Boolean);
     const uniqueSortedDates = [...new Set(solveDates)].sort().reverse();
     let currentStreak = 0;
+    const now = new Date();
+    const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const yesterdayUtc = new Date(todayUtc.getTime() - 86400000);
     if (uniqueSortedDates.length > 0) {
-      const today = new Date().toISOString().slice(0, 10);
-      const yesterdayDate = new Date();
-      yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-      const yesterday = yesterdayDate.toISOString().slice(0, 10);
+      const today = todayUtc.toISOString().slice(0, 10);
+      const yesterday = yesterdayUtc.toISOString().slice(0, 10);
 
       if (uniqueSortedDates[0] === today || uniqueSortedDates[0] === yesterday) {
-        const cursorDate = new Date(uniqueSortedDates[0] === yesterday ? yesterdayDate : new Date());
+        const cursorDate = new Date(uniqueSortedDates[0] === yesterday ? yesterdayUtc.getTime() : todayUtc.getTime());
         for (let i = 0; i < uniqueSortedDates.length; i++) {
           const expectedStr = cursorDate.toISOString().slice(0, 10);
           if (uniqueSortedDates[i] === expectedStr) {
             currentStreak++;
-            cursorDate.setDate(cursorDate.getDate() - 1);
+            cursorDate.setUTCDate(cursorDate.getUTCDate() - 1);
           } else {
             break;
           }
@@ -376,8 +392,7 @@ router.get('/progress', authenticateToken, async (req, res) => {
       }
     }
 
-    const weekAgo = new Date();
-    weekAgo.setDate(weekAgo.getDate() - 7);
+    const weekAgo = new Date(todayUtc.getTime() - 7 * 86400000);
     const weekSolvedCount = solved.filter(i => {
       if (!i.solved_at) return false;
       const d = new Date(i.solved_at);
@@ -483,17 +498,19 @@ Guidelines:
 - Use markdown formatting with code blocks when showing code
 - Do NOT write the entire solution unless the user asks for it`;
 
+    const safePrompt = sanitizeDocumentForPrompt(prompt.trim(), 4000);
     const contextParts = [];
     if (resolvedProblemTitle || problemId) {
       const titleStr = resolvedProblemTitle || problemId;
       const diffStr = resolvedDifficulty ? ` (${resolvedDifficulty})` : '';
-      const descStr = resolvedProblemDescription ? `\nDescription: ${resolvedProblemDescription.slice(0, 1000)}` : '';
+      const descStr = resolvedProblemDescription ? `\nDescription: ${sanitizeDocumentForPrompt(resolvedProblemDescription, 1000)}` : '';
       contextParts.push(`### Problem Context:\nProblem: ${titleStr}${diffStr}${descStr}`);
     }
     if (typeof code === 'string' && code.trim()) {
-      contextParts.push(`### Candidate's Code (${language || 'unknown'}):\n\`\`\`${language || ''}\n${code}\n\`\`\``);
+      const fencedCode = fenceUntrustedContent(code, `candidate_code_${language || 'unknown'}`, 8000);
+      contextParts.push(`### Candidate's Code (${language || 'unknown'}):\n${fencedCode}`);
     }
-    contextParts.push(`### Candidate Query:\n${prompt}`);
+    contextParts.push(`### Candidate Query:\n${safePrompt}`);
 
     const userMessageContent = contextParts.join('\n\n');
 

@@ -50,13 +50,15 @@ export default function ImprovementPlanWidget() {
   }
 
   const { plan_data, progress } = plan;
-  const totalTasks = plan_data.dailyPlan.reduce((sum, day) => sum + day.tasks.length, 0);
+  const dailyPlan = plan_data?.dailyPlan || [];
+  const totalTasks = dailyPlan.reduce((sum, day) => sum + (day.tasks?.length || 0), 0);
   const completedCount = progress?.completedTasks?.length || 0;
-  const completionRate = Math.round((completedCount / totalTasks) * 100);
-  const currentDay = Math.min(
-    Math.floor((Date.now() - new Date(plan.created_at).getTime()) / (1000 * 60 * 60 * 24)) + 1,
-    plan_data.timeframe
-  );
+  const completionRate = totalTasks > 0 ? Math.round((completedCount / totalTasks) * 100) : 0;
+  const timeframe = plan_data?.timeframe || dailyPlan.length || 1;
+  const rawDay = Math.floor((Date.now() - new Date(plan.created_at).getTime()) / (1000 * 60 * 60 * 24)) + 1;
+  const currentDay = Math.max(1, Math.min(Number.isFinite(rawDay) ? rawDay : 1, timeframe));
+  const topWeakness = plan_data?.topWeaknesses?.[0];
+  const todaysPlan = dailyPlan[currentDay - 1];
 
   return (
     <div className="bg-white rounded-lg shadow p-6 border border-gray-200">
@@ -65,7 +67,7 @@ export default function ImprovementPlanWidget() {
           🎯 Your Improvement Plan
         </h3>
         <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded">
-          Day {currentDay}/{plan_data.timeframe}
+          Day {currentDay}/{timeframe}
         </span>
       </div>
 
@@ -88,32 +90,34 @@ export default function ImprovementPlanWidget() {
         <p className="text-sm text-gray-600 mb-2">Top Focus Area:</p>
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium capitalize">
-            {plan_data.topWeaknesses[0]?.area.replace(/_/g, ' ')}
+            {(topWeakness?.area || 'General').replace(/_/g, ' ')}
           </span>
-          <span
-            className={`text-xs px-2 py-0.5 rounded ${
-              plan_data.topWeaknesses[0]?.intensity === 'high'
-                ? 'bg-red-100 text-red-800'
-                : plan_data.topWeaknesses[0]?.intensity === 'medium'
-                ? 'bg-yellow-100 text-yellow-800'
-                : 'bg-green-100 text-green-800'
-            }`}
-          >
-            {plan_data.topWeaknesses[0]?.intensity}
-          </span>
+          {topWeakness?.intensity && (
+            <span
+              className={`text-xs px-2 py-0.5 rounded ${
+                topWeakness.intensity === 'high'
+                  ? 'bg-red-100 text-red-800'
+                  : topWeakness.intensity === 'medium'
+                  ? 'bg-yellow-100 text-yellow-800'
+                  : 'bg-green-100 text-green-800'
+              }`}
+            >
+              {topWeakness.intensity}
+            </span>
+          )}
         </div>
       </div>
 
       {/* Today's Tasks */}
-      {plan_data.dailyPlan[currentDay - 1] && (
+      {todaysPlan && (
         <div className="mb-4 p-3 bg-blue-50 rounded-lg border border-blue-100">
           <p className="text-xs font-medium text-blue-800 mb-1">Today's Focus:</p>
           <p className="text-sm text-gray-700 capitalize">
-            {plan_data.dailyPlan[currentDay - 1].focusArea.replace(/_/g, ' ')}
+            {(todaysPlan.focusArea || 'General practice').replace(/_/g, ' ')}
           </p>
           <p className="text-xs text-gray-600 mt-1">
-            {plan_data.dailyPlan[currentDay - 1].tasks.length} tasks • ~
-            {plan_data.dailyPlan[currentDay - 1].estimatedTime} min
+            {todaysPlan.tasks?.length || 0} tasks • ~
+            {todaysPlan.estimatedTime || 0} min
           </p>
         </div>
       )}

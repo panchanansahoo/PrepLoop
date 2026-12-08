@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import {Play, Pause, Download, Share2, MessageCircle, ThumbsUp, ArrowLeft} from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import {Play, Pause, Download, Share2, ThumbsUp, ArrowLeft} from 'lucide-react';
 
 import { authFetch } from '../utils/authFetch';
 import { buildApiUrl } from '../utils/safeApiUrl';
@@ -13,9 +13,11 @@ export default function InterviewReplay() {
   const buildInterviewApiUrl = (path) => buildApiUrl(path, { rawBaseUrl: API_BASE_URL, apiPrefix: '/api' });
   const [interviews, setInterviews] = useState([]);
   const [selectedInterview, setSelectedInterview] = useState(null);
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [playingIdx, setPlayingIdx] = useState(null);
+  const [helpfulIds, setHelpfulIds] = useState({});
   const [loading, setLoading] = useState(true);
   const [sortBy, setSortBy] = useState('recent');
+  const audioRefs = useRef({});
 
   useEffect(() => {
     fetchInterviews();
@@ -25,10 +27,22 @@ export default function InterviewReplay() {
     try {
       setLoading(true);
       const response = await authFetch(`${buildInterviewApiUrl('/interviews')}?sort=${sortBy}`);
+      if (!response.ok) {
+        setInterviews([]);
+        return;
+      }
       const data = await response.json();
-      setInterviews(data);
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.interviews)
+        ? data.interviews
+        : Array.isArray(data?.data)
+        ? data.data
+        : [];
+      setInterviews(list);
     } catch (error) {
       console.error('Error fetching interviews:', error);
+      setInterviews([]);
     } finally {
       setLoading(false);
     }
@@ -66,8 +80,7 @@ export default function InterviewReplay() {
       });
     } else {
       // Fallback: copy to clipboard
-      navigator.clipboard.writeText(text);
-      alert('Link copied to clipboard!');
+      navigator.clipboard?.writeText(text).catch(() => {});
     }
   };
 
@@ -88,7 +101,7 @@ export default function InterviewReplay() {
             </button>
             <div className="flex-1">
               <h1 className="text-3xl font-bold text-gray-900">
-                {interview.type.charAt(0).toUpperCase() + interview.type.slice(1)} Interview
+                {((interview.type || 'interview').charAt(0).toUpperCase() + (interview.type || 'interview').slice(1))} Interview
               </h1>
               <p className="text-gray-600">
                 {new Date(interview.created_at).toLocaleDateString()} • {interview.duration} mins
@@ -175,13 +188,33 @@ export default function InterviewReplay() {
                   {qa.audio_url && (
                     <div className="mt-4 flex items-center gap-3">
                       <button
-                        onClick={() => setIsPlaying(!isPlaying)}
+                        onClick={() => {
+                          const target = audioRefs.current[idx];
+                          if (!target) return;
+                          if (playingIdx === idx) {
+                            target.pause();
+                            setPlayingIdx(null);
+                          } else {
+                            if (playingIdx !== null && audioRefs.current[playingIdx]) {
+                              audioRefs.current[playingIdx].pause();
+                            }
+                            target.play().catch(() => {});
+                            setPlayingIdx(idx);
+                          }
+                        }}
                         className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold transition-all"
                       >
-                        {isPlaying ? <Pause size={18} /> : <Play size={18} />}
-                        {isPlaying ? 'Pause' : 'Play'} Recording
+                        {playingIdx === idx ? <Pause size={18} /> : <Play size={18} />}
+                        {playingIdx === idx ? 'Pause' : 'Play'} Recording
                       </button>
-                      <audio ref={(audio) => audio && isPlaying && audio.play()} src={qa.audio_url} />
+                      <audio
+                        ref={(el) => {
+                          if (el) audioRefs.current[idx] = el;
+                          else delete audioRefs.current[idx];
+                        }}
+                        onEnded={() => setPlayingIdx(null)}
+                        src={qa.audio_url}
+                      />
                     </div>
                   )}
                 </div>
@@ -219,7 +252,7 @@ export default function InterviewReplay() {
           </div>
 
           {/* Action Buttons */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <button
               onClick={() => downloadInterview(interview.id)}
               className="flex items-center justify-center gap-2 px-4 py-3 bg-white hover:bg-gray-50 rounded-lg border border-gray-300 text-gray-700 font-semibold transition-all"
@@ -234,13 +267,16 @@ export default function InterviewReplay() {
               <Share2 size={18} />
               <span className="hidden sm:inline">Share</span>
             </button>
-            <button className="flex items-center justify-center gap-2 px-4 py-3 bg-white hover:bg-gray-50 rounded-lg border border-gray-300 text-gray-700 font-semibold transition-all">
-              <MessageCircle size={18} />
-              <span className="hidden sm:inline">Comment</span>
-            </button>
-            <button className="flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold transition-all">
+            <button
+              onClick={() => setHelpfulIds(prev => ({ ...prev, [interview.id]: !prev[interview.id] }))}
+              className={`flex items-center justify-center gap-2 px-4 py-3 rounded-lg font-semibold transition-all ${
+                helpfulIds[interview.id]
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              }`}
+            >
               <ThumbsUp size={18} />
-              <span className="hidden sm:inline">Helpful</span>
+              <span className="hidden sm:inline">{helpfulIds[interview.id] ? 'Marked Helpful' : 'Helpful'}</span>
             </button>
           </div>
         </div>
@@ -303,7 +339,7 @@ export default function InterviewReplay() {
                       {new Date(interview.created_at).toLocaleDateString()}
                     </p>
                     <h3 className="text-lg font-bold text-gray-900">
-                      {interview.type.charAt(0).toUpperCase() + interview.type.slice(1)}
+                      {((interview.type || 'interview').charAt(0).toUpperCase() + (interview.type || 'interview').slice(1))}
                     </h3>
                   </div>
 
@@ -315,7 +351,7 @@ export default function InterviewReplay() {
                       interview.difficulty === 'medium' ? 'bg-yellow-100 text-yellow-800' :
                       'bg-red-100 text-red-800'
                     }`}>
-                      {interview.difficulty.charAt(0).toUpperCase() + interview.difficulty.slice(1)}
+                      {((interview.difficulty || 'medium').charAt(0).toUpperCase() + (interview.difficulty || 'medium').slice(1))}
                     </div>
                   </div>
 

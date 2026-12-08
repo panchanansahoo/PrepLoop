@@ -29,8 +29,8 @@ export function filterAndSortProblems({
     const filtered = problems.filter((problem) => {
         const problemPatterns = problem.patterns || [];
 
-        if (showBookmarksOnly && !bookmarks.has(problem.id)) return false;
-        if (hideSolved && solvedSet.has(problem.id)) return false;
+        if (showBookmarksOnly && !bookmarks.has(problem.id) && !bookmarks.has(String(problem.id))) return false;
+        if (hideSolved && (solvedSet.has(problem.id) || solvedSet.has(String(problem.id)))) return false;
         if (plan && !plan.filter(problem)) return false;
 
         if (searchNeedle) {

@@ -32,11 +32,14 @@ async function findQuestionSetByCodeOrInvite(code) {
     return { data: matchingSet, singleUseInvite };
   }
 
-  const { data: qsData, error: qsError } = await supabaseAdmin
+  const qsQuery = supabaseAdmin
     .from('admin_question_sets')
     .select('id, title, description, share_code, interview_type, difficulty, requires_login, questions, settings, is_active, passcode_hash, expires_at, max_attempts, attempts_started, allowed_emails, scheduled_at, scheduled_duration_minutes')
-    .eq('share_code', cleanCode)
-    .maybeSingle();
+    .eq('share_code', cleanCode);
+
+  const { data: qsData, error: qsError } = typeof qsQuery.maybeSingle === 'function'
+    ? await qsQuery.maybeSingle()
+    : await qsQuery.single();
 
   if (qsError || !qsData) return { data: null, singleUseInvite: null };
   return { data: qsData, singleUseInvite: null };
@@ -225,19 +228,26 @@ router.post('/question-set/:code/submit', customInterviewSubmissionLimiter, opti
     const {
       attemptId, duration,
       userName, userEmail
-    } = req.body;
+    } = req.body || {};
 
-    const { data: questionSet, error: fetchError } = await supabaseAdmin
-      .from('admin_question_sets')
-      .select('id, title, is_active, requires_login, allowed_emails, settings')
-      .eq('share_code', code)
-      .single();
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!attemptId || typeof attemptId !== 'string' || !UUID_REGEX.test(attemptId)) {
+      return res.status(400).json({ error: 'A valid interview attempt is required' });
+    }
 
-    if (fetchError || !questionSet) {
+    const { data: questionSet, singleUseInvite } = await findQuestionSetByCodeOrInvite(code);
+
+    if (!questionSet) {
       return res.status(404).json({ error: 'Question set not found' });
+    }
+    if (singleUseInvite?.status === 'completed') {
+      return res.status(410).json({ error: 'This single-use invitation link has already been used and completed' });
     }
     if (!questionSet.is_active) {
       return res.status(410).json({ error: 'This interview is no longer available' });
+    }
+    if (isInterviewLinkExpired(questionSet.expires_at)) {
+      return res.status(410).json({ error: 'This interview link has expired' });
     }
     if (questionSet.requires_login && !req.user) {
       return res.status(401).json({ error: 'Login required for this interview' });
@@ -255,7 +265,7 @@ router.post('/question-set/:code/submit', customInterviewSubmissionLimiter, opti
     const { data: attempt, error: attemptError } = await supabaseAdmin
       .from('admin_interview_attempts')
       .select('id, question_set_id, user_id, stage, responses, expires_at, completed_at, submitted_at, question_snapshot')
-      .eq('id', attemptId || '')
+      .eq('id', attemptId)
       .eq('question_set_id', questionSet.id)
       .single();
     if (attemptError || !attempt) {
@@ -272,10 +282,6 @@ router.post('/question-set/:code/submit', customInterviewSubmissionLimiter, opti
     }
     if (attempt.user_id && attempt.user_id !== req.user?.id) {
       return res.status(403).json({ error: 'Interview attempt belongs to another user' });
-    }
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (!attemptId || !UUID_REGEX.test(attemptId)) {
-      return res.status(400).json({ error: 'A valid interview attempt is required' });
     }
     const serverResponses = Array.isArray(attempt.responses) ? attempt.responses : [];
     if (serverResponses.length > 100 || JSON.stringify(serverResponses).length > 200000) {
@@ -412,6 +418,29 @@ router.post('/question-set/:code/submit', customInterviewSubmissionLimiter, opti
       console.error('Failed to finalize custom interview attempt:', markSubmittedError.code || markSubmittedError.message);
     }
 
+    // Invalidate single-use invite token if candidate used one
+    const usedInviteToken = code.startsWith('inv_') ? code : (req.body?.inviteToken || null);
+    if (usedInviteToken && questionSet.settings?.candidateInvites?.[usedInviteToken]) {
+      const updatedInvites = {
+        ...questionSet.settings.candidateInvites,
+        [usedInviteToken]: {
+          ...questionSet.settings.candidateInvites[usedInviteToken],
+          status: 'completed',
+          submittedAt: new Date().toISOString(),
+          submissionId: data?.id,
+        },
+      };
+      await supabaseAdmin
+        .from('admin_question_sets')
+        .update({
+          settings: {
+            ...questionSet.settings,
+            candidateInvites: updatedInvites,
+          },
+        })
+        .eq('id', questionSet.id);
+    }
+
     const webhookUrl = questionSet.settings?.webhookUrl;
     if (webhookUrl) {
       dispatchInterviewWebhook(webhookUrl, questionSet.settings?.webhookSecret, {
@@ -453,7 +482,12 @@ router.post('/token/:token/submit', customInterviewSubmissionLimiter, optionalAu
     const {
       attemptId, duration,
       userName, userEmail
-    } = req.body;
+    } = req.body || {};
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!attemptId || typeof attemptId !== 'string' || !UUID_REGEX.test(attemptId)) {
+      return res.status(400).json({ error: 'A valid interview attempt is required' });
+    }
 
     const { data: questionSet, singleUseInvite } = await findQuestionSetByCodeOrInvite(code);
 
@@ -465,6 +499,9 @@ router.post('/token/:token/submit', customInterviewSubmissionLimiter, optionalAu
     }
     if (!questionSet.is_active) {
       return res.status(410).json({ error: 'This interview is no longer available' });
+    }
+    if (isInterviewLinkExpired(questionSet.expires_at)) {
+      return res.status(410).json({ error: 'This interview link has expired' });
     }
     if (questionSet.requires_login && !req.user) {
       return res.status(401).json({ error: 'Login required for this interview' });
@@ -482,7 +519,7 @@ router.post('/token/:token/submit', customInterviewSubmissionLimiter, optionalAu
     const { data: attempt, error: attemptError } = await supabaseAdmin
       .from('admin_interview_attempts')
       .select('id, question_set_id, user_id, stage, responses, expires_at, completed_at, submitted_at, question_snapshot')
-      .eq('id', attemptId || '')
+      .eq('id', attemptId)
       .eq('question_set_id', questionSet.id)
       .single();
     if (attemptError || !attempt) {
@@ -500,10 +537,6 @@ router.post('/token/:token/submit', customInterviewSubmissionLimiter, optionalAu
     if (attempt.user_id && attempt.user_id !== req.user?.id) {
       return res.status(403).json({ error: 'Interview attempt belongs to another user' });
     }
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (!attemptId || !UUID_REGEX.test(attemptId)) {
-      return res.status(400).json({ error: 'A valid interview attempt is required' });
-    }
     const serverResponses = Array.isArray(attempt.responses) ? attempt.responses : [];
     if (serverResponses.length > 100 || JSON.stringify(serverResponses).length > 200000) {
       return res.status(400).json({ error: 'Interview responses are too large' });
@@ -520,10 +553,11 @@ router.post('/token/:token/submit', customInterviewSubmissionLimiter, optionalAu
       ? Math.min(86400, Math.max(0, Math.round(parsedDuration)))
       : 0;
     const candidateAnswers = serverResponses
+      .filter((entry) => entry && (!entry.role || entry.role === 'candidate'))
       .map((entry, index) => ({
         index: index + 1,
         question: entry.question || entry.text || '',
-        answer: entry.answer || entry.userAnswer || '',
+        answer: String(entry.content ?? entry.answer ?? entry.userAnswer ?? '').trim(),
       }))
       .filter((qa) => Boolean(qa.answer));
 
@@ -610,23 +644,30 @@ router.post('/token/:token/submit', customInterviewSubmissionLimiter, optionalAu
     };
     if (candidateAnswers.length > 0) {
       try {
-        const evaluation = await evaluateFresherAnswer({
-          question: candidateAnswers[0].question,
-          answer: candidateAnswers.map((item) => `Q: ${item.question}\nA: ${item.answer}`).join('\n\n'),
-          role: questionSet.settings?.roleName || 'Software Engineer',
-          company: questionSet.settings?.companyName || 'General Practice',
-          expectedTopics: questionSet.settings?.expectedTopics || [],
-          experienceLevel: questionSet.settings?.experienceLevel || 'fresher',
-        });
-        if (evaluation && typeof evaluation.overallScore === 'number') {
-          overallScore = evaluation.overallScore;
+        const combinedAnswers = candidateAnswers.map((item) => `Q: ${item.question}\nA: ${item.answer}`).join('\n\n');
+        const evaluation = await evaluateFresherAnswer(
+          combinedAnswers,
+          attempt.stage || questionSet.interview_type || 'Technical',
+          '',
+          {
+            role: questionSet.settings?.roleName || 'Software Engineer',
+            company: questionSet.settings?.companyName || 'General Practice',
+            expectedTopics: questionSet.settings?.expectedTopics || [],
+            experienceLevel: questionSet.settings?.experienceLevel || 'fresher',
+          }
+        );
+        const evalScore = typeof evaluation?.overallScore === 'number'
+          ? evaluation.overallScore
+          : evaluation?.score;
+        if (evaluation && typeof evalScore === 'number') {
+          overallScore = evalScore;
           scores = {
             ...scores,
-            clarity: evaluation.clarity || 0,
-            relevance: evaluation.relevance || 0,
-            depth: evaluation.depth || 0,
-            structure: evaluation.structure || 0,
-            evaluationMethod: 'llm_rubric',
+            clarity: evaluation.clarity ?? evaluation.rubric?.clarity ?? 0,
+            relevance: evaluation.relevance ?? evaluation.rubric?.specificity ?? 0,
+            depth: evaluation.depth ?? evaluation.rubric?.depth ?? 0,
+            structure: evaluation.structure ?? evaluation.rubric?.starStructure ?? 0,
+            evaluationMethod: 'semantic_rubric',
           };
         }
       } catch (evalErr) {
@@ -779,13 +820,47 @@ async function handleTurnEvaluation(req, res) {
       answer = '',
       currentQuestion = '',
       code: candidateCode = '',
-    } = req.body;
+    } = req.body || {};
 
     const answerText = String(userAnswer || answer || '').trim();
 
     const { data: questionSet } = await findQuestionSetByCodeOrInvite(code);
     if (!questionSet) {
       return res.status(404).json({ error: 'Question set not found' });
+    }
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    let verifiedAttempt = null;
+    if (attemptId) {
+      if (typeof attemptId !== 'string' || !UUID_REGEX.test(attemptId)) {
+        return res.status(400).json({ error: 'Invalid attemptId format' });
+      }
+      const { data: attempt, error: attemptError } = await supabaseAdmin
+        .from('admin_interview_attempts')
+        .select('id, question_set_id, user_id, responses, expires_at, completed_at, submitted_at')
+        .eq('id', attemptId)
+        .eq('question_set_id', questionSet.id)
+        .maybeSingle();
+
+      if (attemptError) {
+        return res.status(500).json({ error: 'Failed to verify interview attempt' });
+      }
+      if (!attempt) {
+        return res.status(404).json({ error: 'Interview attempt not found' });
+      }
+      if (attempt.user_id && attempt.user_id !== req.user?.id) {
+        return res.status(403).json({ error: 'Interview attempt belongs to another user' });
+      }
+      if (attempt.expires_at && new Date(attempt.expires_at).getTime() <= Date.now()) {
+        return res.status(410).json({ error: 'This interview attempt has expired' });
+      }
+      if (attempt.submitted_at) {
+        return res.status(409).json({ error: 'This interview has already been submitted' });
+      }
+      if (attempt.completed_at) {
+        return res.status(409).json({ error: 'This interview attempt is already completed' });
+      }
+      verifiedAttempt = attempt;
     }
 
     const probingMode = Boolean(questionSet.settings?.probingMode);
@@ -806,36 +881,30 @@ async function handleTurnEvaluation(req, res) {
       stage: questionSet.interview_type || 'Technical',
     });
 
-    if (attemptId) {
-      try {
-        const { data: attempt } = await supabaseAdmin
-          .from('admin_interview_attempts')
-          .select('id, responses')
-          .eq('id', attemptId)
-          .maybeSingle();
+    if (verifiedAttempt) {
+      const currentResponses = Array.isArray(verifiedAttempt.responses) ? verifiedAttempt.responses : [];
+      const updatedResponses = [
+        ...currentResponses,
+        {
+          role: 'candidate',
+          status: answerText ? 'answered' : 'skipped',
+          questionIndex,
+          question: typeof questionItem === 'string' ? questionItem : (questionItem?.question || currentQuestion),
+          content: answerText,
+          code: candidateCode || undefined,
+          isProbe: probingResult.isProbe,
+          timestamp: new Date().toISOString(),
+        },
+      ];
+      const { error: updateErr } = await supabaseAdmin
+        .from('admin_interview_attempts')
+        .update({ responses: updatedResponses })
+        .eq('id', verifiedAttempt.id)
+        .is('completed_at', null)
+        .is('submitted_at', null);
 
-        if (attempt) {
-          const currentResponses = Array.isArray(attempt.responses) ? attempt.responses : [];
-          const updatedResponses = [
-            ...currentResponses,
-            {
-              role: 'candidate',
-              status: answerText ? 'answered' : 'skipped',
-              questionIndex,
-              question: typeof questionItem === 'string' ? questionItem : (questionItem?.question || currentQuestion),
-              content: answerText,
-              code: candidateCode || undefined,
-              isProbe: probingResult.isProbe,
-              timestamp: new Date().toISOString(),
-            },
-          ];
-          await supabaseAdmin
-            .from('admin_interview_attempts')
-            .update({ responses: updatedResponses })
-            .eq('id', attemptId);
-        }
-      } catch (_dbErr) {
-        // Non-blocking attempt record
+      if (updateErr) {
+        return res.status(500).json({ error: 'Failed to record interview turn response' });
       }
     }
 

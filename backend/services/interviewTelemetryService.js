@@ -54,15 +54,39 @@ export class InterviewTelemetryService {
 
     if (data && data.sessionId) {
       const sid = String(data.sessionId);
+      const MAX_BUFFER_SESSIONS = 500;
+      const MAX_EVENTS_PER_SESSION = 200;
+      const BUFFER_TTL_MS = 2 * 60 * 60 * 1000;
+
+      // Evict stale un-flushed sessions periodically
+      if (this._eventBuffer.size >= MAX_BUFFER_SESSIONS) {
+        const cutoff = Date.now() - BUFFER_TTL_MS;
+        for (const [key, list] of this._eventBuffer) {
+          const lastTs = list?.[list.length - 1]?.created_at ? new Date(list[list.length - 1].created_at).getTime() : 0;
+          if (!lastTs || lastTs < cutoff) {
+            this._eventBuffer.delete(key);
+          }
+        }
+        while (this._eventBuffer.size >= MAX_BUFFER_SESSIONS) {
+          const oldestKey = this._eventBuffer.keys().next().value;
+          if (!oldestKey) break;
+          this._eventBuffer.delete(oldestKey);
+        }
+      }
+
       if (!this._eventBuffer.has(sid)) {
         this._eventBuffer.set(sid, []);
       }
-      this._eventBuffer.get(sid).push({
+      const sessionEvents = this._eventBuffer.get(sid);
+      sessionEvents.push({
         session_id: sid,
         event_name: entry.event,
         payload: entry,
         created_at: entry.timestamp,
       });
+      if (sessionEvents.length > MAX_EVENTS_PER_SESSION) {
+        sessionEvents.splice(0, sessionEvents.length - MAX_EVENTS_PER_SESSION);
+      }
     }
   }
 

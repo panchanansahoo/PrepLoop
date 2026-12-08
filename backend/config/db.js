@@ -162,12 +162,4 @@ export const closePool = async () => {
   pool = null;
 };
 
-process.on('SIGTERM', async () => {
-  await closePool();
-});
-
-process.on('SIGINT', async () => {
-  await closePool();
-});
-
 export default { query, getClient, transaction, getPoolStats, closePool };

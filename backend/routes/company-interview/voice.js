@@ -27,7 +27,8 @@ router.post('/speech-feedback', optionalAuth, (req, res) => {
     }
     const words = transcript.split(/\s+/).filter(Boolean);
     const wordCount = words.length;
-    const wpm = duration > 0 ? Math.round((wordCount / duration) * 60) : 0;
+    const hasValidDuration = Number.isFinite(Number(duration)) && Number(duration) > 0;
+    const wpm = hasValidDuration ? Math.round((wordCount / Number(duration)) * 60) : null;
 
     const fillerWords = ['um', 'uh', 'like', 'you know', 'basically', 'actually', 'literally', 'so', 'right', 'i mean', 'kind of', 'sort of'];
     const fillerCount = {};
@@ -44,30 +45,32 @@ router.post('/speech-feedback', optionalAuth, (req, res) => {
 
     const fillerRate = wordCount > 0 ? (totalFillers / wordCount * 100).toFixed(1) : 0;
 
-    let paceAssessment = 'Good';
-    if (wpm < 100) paceAssessment = 'Too slow — try to speak more confidently';
-    else if (wpm > 180) paceAssessment = 'Too fast — slow down for clarity';
-    else if (wpm >= 130 && wpm <= 160) paceAssessment = 'Excellent pace!';
+    let paceAssessment = hasValidDuration ? 'Good' : 'Duration unavailable';
+    if (wpm !== null) {
+      if (wpm < 100) paceAssessment = 'Too slow — try to speak more confidently';
+      else if (wpm > 180) paceAssessment = 'Too fast — slow down for clarity';
+      else if (wpm >= 130 && wpm <= 160) paceAssessment = 'Excellent pace!';
+    }
 
     let clarityScore = 85;
     if (totalFillers > 5) clarityScore -= totalFillers * 2;
-    if (wpm < 90 || wpm > 190) clarityScore -= 10;
+    if (wpm !== null && (wpm < 90 || wpm > 190)) clarityScore -= 10;
     clarityScore = Math.max(0, Math.min(100, clarityScore));
 
     const avgWordLength = words.length > 0 ? words.reduce((a, w) => a + w.length, 0) / words.length : 0;
     let confidenceScore = 70;
-    if (wpm >= 120 && wpm <= 170) confidenceScore += 10;
+    if (wpm !== null && wpm >= 120 && wpm <= 170) confidenceScore += 10;
     if (totalFillers <= 2) confidenceScore += 10;
     if (avgWordLength > 4.5) confidenceScore += 5;
     if (wordCount > 50) confidenceScore += 5;
     confidenceScore = Math.min(100, confidenceScore);
 
     res.json({
-      wordCount, wpm, paceAssessment, fillerCount, totalFillers,
+      wordCount, wpm: wpm ?? 0, paceAssessment, fillerCount, totalFillers,
       fillerRate: `${fillerRate}%`, clarityScore, confidenceScore,
       tips: [
         totalFillers > 3 ? `Reduce filler words (found ${totalFillers}: ${Object.keys(fillerCount).join(', ')})` : 'Great job minimizing filler words!',
-        wpm < 120 ? 'Speak a bit faster to maintain engagement' : wpm > 170 ? 'Slow down slightly' : 'Your pace is great!',
+        wpm === null ? 'Duration not provided — pace measurement skipped' : (wpm < 120 ? 'Speak a bit faster to maintain engagement' : wpm > 170 ? 'Slow down slightly' : 'Your pace is great!'),
         'Pause briefly between key points for emphasis',
         confidenceScore < 70 ? 'Try to sound more assertive' : 'Good confidence level!'
       ]

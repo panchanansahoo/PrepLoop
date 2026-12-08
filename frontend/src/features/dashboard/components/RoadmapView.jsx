@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
     ArrowLeft,
     ArrowUpRight,
@@ -612,10 +612,14 @@ export default function RoadmapView({
     searchPlaceholder = 'Search roadmap',
 }) {
     const { theme } = useTheme();
+    const navigate = useNavigate();
     const isLight = theme === 'light';
     const [query, setQuery] = useState('');
     const [debouncedQuery, setDebouncedQuery] = useState('');
     const [flowInstance, setFlowInstance] = useState(null);
+    const fitViewTimeoutRef = useRef(null);
+
+    useEffect(() => () => clearTimeout(fitViewTimeoutRef.current), []);
 
     // Debounce search input for performance
     const [debouncedSetQuery] = useDebounce((value) => {
@@ -754,13 +758,37 @@ export default function RoadmapView({
 
     const handleExpandAll = useCallback(() => {
         setCollapsedNodeIds(new Set());
-        setTimeout(() => flowInstance?.fitView({ padding: 0.06, duration: 400 }), 100);
+        clearTimeout(fitViewTimeoutRef.current);
+        fitViewTimeoutRef.current = setTimeout(() => flowInstance?.fitView({ padding: 0.06, duration: 400 }), 100);
     }, [flowInstance]);
 
     const handleCollapseAll = useCallback(() => {
         setCollapsedNodeIds(new Set(defaultCollapsedNodeIds));
-        setTimeout(() => flowInstance?.fitView({ padding: 0.14, duration: 400 }), 100);
+        clearTimeout(fitViewTimeoutRef.current);
+        fitViewTimeoutRef.current = setTimeout(() => flowInstance?.fitView({ padding: 0.14, duration: 400 }), 100);
     }, [defaultCollapsedNodeIds, flowInstance]);
+
+    const handleSelectGuide = useCallback((guideOrId) => {
+        if (!guideOrId) return;
+        if (typeof guideOrId === 'object' && guideOrId.route) {
+            navigate(guideOrId.route);
+            return;
+        }
+        const guideId = typeof guideOrId === 'object' ? guideOrId.id : guideOrId;
+        if (!guideId) return;
+        const findRoute = (nodes) => {
+            for (const node of nodes || []) {
+                if (node.guide?.id === guideId && node.guide?.route) return node.guide.route;
+                if (node.children?.length) {
+                    const nested = findRoute(node.children);
+                    if (nested) return nested;
+                }
+            }
+            return null;
+        };
+        const route = findRoute(enrichedRoots) || `/patterns/${guideId}`;
+        navigate(route);
+    }, [enrichedRoots, navigate]);
 
     if (isCompact) {
         return (
@@ -945,7 +973,7 @@ export default function RoadmapView({
                         recommendations={recommendations}
                         stats={recommendationStats}
                         insights={insights}
-                        onSelectGuide={() => {}}
+                        onSelectGuide={handleSelectGuide}
                         isExpanded={completedGuideCount > 0}
                     />
                 </div>
@@ -1132,13 +1160,10 @@ export default function RoadmapView({
                 </div>
                 ) : (
                     <RoadmapAlternativeView
-                        guides={filteredRoots}
-                        gridLayout={currentView === 'grid'}
+                        enrichedRoots={filteredRoots}
+                        view={currentView}
                         guideProgressById={guideProgressById}
-                        onSelectGuide={(guideId) => {
-                            // Optional: navigate to guide in mindmap
-                            console.log('Selected guide:', guideId);
-                        }}
+                        onSelectGuide={handleSelectGuide}
                     />
                 )}
             </div>

@@ -416,6 +416,11 @@ export function useVoiceAI({
   const voiceSessionEpochRef = useRef(0);
   const mediaRecorderRef = useRef(null);
   const pendingWhisperBlobRef = useRef(null);
+  const [hasPendingTranscription, setHasPendingTranscription] = useState(false);
+  const setPendingWhisperBlob = useCallback((blob) => {
+    pendingWhisperBlobRef.current = blob || null;
+    setHasPendingTranscription(Boolean(blob));
+  }, []);
   const processRecorderOnStopRef = useRef(false);
   const recorderSubmissionMetaRef = useRef({});
 
@@ -951,14 +956,14 @@ export function useVoiceAI({
   const submitWhisperTranscript = useCallback((transcribed) => {
     const completeAnswer = [finalTextRef.current, interimRef.current, transcribed].filter(Boolean).join(" ").trim();
     const meta = { ...recorderSubmissionMetaRef.current, sttSource: "groq-whisper" };
-    pendingWhisperBlobRef.current = null;
+    setPendingWhisperBlob(null);
     armAnswerResume(completeAnswer, meta);
     setFinalTranscript(completeAnswer);
     setTranscript(completeAnswer);
     setInterimText("");
     transcriptListener?.(completeAnswer);
     onAnswer?.(completeAnswer, meta);
-  }, [armAnswerResume, onAnswer, transcriptListener]);
+  }, [armAnswerResume, onAnswer, setPendingWhisperBlob, transcriptListener]);
 
   const startWhisperFallback = useCallback(async () => {
     const sessionEpoch = voiceSessionEpochRef.current;
@@ -1093,7 +1098,7 @@ export function useVoiceAI({
 
         setState("processing");
         stateRef.current = "processing";
-        pendingWhisperBlobRef.current = audioBlob;
+        setPendingWhisperBlob(audioBlob);
         try {
           const formData = new FormData();
           const extension = mimeType.includes("mp4") ? "mp4" : "webm";
@@ -1124,6 +1129,7 @@ export function useVoiceAI({
                 ? "Speech transcription is temporarily unavailable. Your recording is kept in this session; retry transcription or record your answer again."
                 : "We couldn't recognize that answer. Your recording is kept in this session; try speaking again.",
             );
+            setErrorCode("transcription-failed");
             setState("error");
             stateRef.current = "error";
           }
@@ -1131,7 +1137,7 @@ export function useVoiceAI({
           if (voiceSessionEpochRef.current !== sessionEpoch || !activeRef.current) return;
           console.warn("[useVoiceAI] Whisper fallback STT failed:", err);
           setErrorMessage(withSavedRecordingMessage(transcriptionNetworkError(err)));
-          setErrorCode("network");
+          setErrorCode("transcription-failed");
           setState("error");
           stateRef.current = "error";
         } finally {
@@ -1183,7 +1189,7 @@ export function useVoiceAI({
     // A new capture session must never inherit a submit lock from a previous
     // one — a stale lock makes every later submitAnswer() a silent no-op.
     isSubmittingRef.current = false;
-    pendingWhisperBlobRef.current = null;
+    setPendingWhisperBlob(null);
     closeAnswerResumeWindow();
     activeRef.current = true;
     setState("listening");
@@ -2578,7 +2584,7 @@ export function useVoiceAI({
     } catch (error) {
       if (voiceSessionEpochRef.current !== sessionEpoch) return false;
       setErrorMessage(withSavedRecordingMessage(transcriptionNetworkError(error)));
-      setErrorCode("network");
+      setErrorCode("transcription-failed");
       setState("error");
       stateRef.current = "error";
       activeRef.current = false;
@@ -2597,10 +2603,11 @@ export function useVoiceAI({
 
   const cleanup = useCallback(() => {
     closeAnswerResumeWindow();
+    setPendingWhisperBlob(null);
     stop();
     interrupt();
     releaseStream();
-  }, [closeAnswerResumeWindow, stop, interrupt, releaseStream]);
+  }, [closeAnswerResumeWindow, setPendingWhisperBlob, stop, interrupt, releaseStream]);
 
   useEffect(
     () => () => {
@@ -2633,7 +2640,7 @@ export function useVoiceAI({
     submitAnswer,
     closeAnswerResumeWindow,
     retryTranscription,
-    hasPendingTranscription: Boolean(pendingWhisperBlobRef.current),
+    hasPendingTranscription,
     interrupt,
     bargeIn,
     speak,
@@ -2673,9 +2680,15 @@ export function useVoiceAI({
     submitAnswer,
     closeAnswerResumeWindow,
     retryTranscription,
+    hasPendingTranscription,
     interrupt,
     bargeIn,
     speak,
+    speakGaplessSequence,
+    playImmediateBackchannel,
+    stopImmediateBackchannel,
+    waitForBackchannel,
+    resetVoicePinning,
     prefetch,
     cleanup,
     inputBars,

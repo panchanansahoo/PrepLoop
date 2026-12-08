@@ -45,7 +45,7 @@ export default function useBackchannelPlayer({
     return () => {
       isMounted = false;
     };
-  }, [persona, gender]);
+  }, [enabled, persona, gender]);
 
   // Reset turn play count when listening stops
   useEffect(() => {

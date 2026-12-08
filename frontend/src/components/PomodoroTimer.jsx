@@ -69,33 +69,41 @@ function getLast7Days() {
     return days;
 }
 
-function playBeep() {
-    try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.frequency.value = 800;
-        osc.type = 'sine';
-        gain.gain.value = 0.3;
-        osc.start();
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
-        osc.stop(ctx.currentTime + 0.8);
-        // Second beep
-        setTimeout(() => {
-            const osc2 = ctx.createOscillator();
-            const gain2 = ctx.createGain();
-            osc2.connect(gain2);
-            gain2.connect(ctx.destination);
-            osc2.frequency.value = 1000;
-            osc2.type = 'sine';
-            gain2.gain.value = 0.3;
-            osc2.start();
-            gain2.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
-            osc2.stop(ctx.currentTime + 0.6);
-        }, 300);
-    } catch { /* empty */ }
+function createBeepPlayer(audioCtxRef, beepTimeoutRef) {
+    return () => {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+                audioCtxRef.current = new AudioCtx();
+            }
+            const ctx = audioCtxRef.current;
+            if (ctx.state === 'suspended') {
+                ctx.resume().catch(() => {});
+            }
+
+            const playTone = (freq, dur) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.frequency.value = freq;
+                osc.type = 'sine';
+                gain.gain.value = 0.3;
+                osc.start();
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+                osc.stop(ctx.currentTime + dur);
+            };
+
+            playTone(800, 0.8);
+            clearTimeout(beepTimeoutRef.current);
+            beepTimeoutRef.current = setTimeout(() => {
+                if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+                    playTone(1000, 0.6);
+                }
+            }, 300);
+        } catch { /* empty */ }
+    };
 }
 
 export default function PomodoroTimer({ stats }) {
@@ -117,6 +125,21 @@ export default function PomodoroTimer({ stats }) {
     const [consecutiveSessions, setConsecutiveSessions] = useState(0);
     const [quoteIdx, setQuoteIdx] = useState(Math.floor(Math.random() * QUOTES.length));
     const intervalRef = useRef(null);
+    const autoStartTimeoutRef = useRef(null);
+    const beepTimeoutRef = useRef(null);
+    const audioCtxRef = useRef(null);
+    const playBeep = useMemo(() => createBeepPlayer(audioCtxRef, beepTimeoutRef), []);
+
+    useEffect(() => {
+        return () => {
+            clearInterval(intervalRef.current);
+            clearTimeout(autoStartTimeoutRef.current);
+            clearTimeout(beepTimeoutRef.current);
+            if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+                audioCtxRef.current.close().catch(() => {});
+            }
+        };
+    }, []);
 
     useEffect(() => {
         if (stats && typeof stats === 'object' && stats.sessionsByDate) {
@@ -177,30 +200,34 @@ export default function PomodoroTimer({ stats }) {
                 }
 
                 if (settings.autoStart) {
-                    setTimeout(() => setIsRunning(true), 500);
+                    clearTimeout(autoStartTimeoutRef.current);
+                    autoStartTimeoutRef.current = setTimeout(() => setIsRunning(true), 500);
                 }
             } else {
                 setMode('focus');
                 setTimeLeft(settings.focus * 60);
                 if (settings.autoStart) {
-                    setTimeout(() => setIsRunning(true), 500);
+                    clearTimeout(autoStartTimeoutRef.current);
+                    autoStartTimeoutRef.current = setTimeout(() => setIsRunning(true), 500);
                 }
             }
         }
         return () => clearInterval(intervalRef.current);
-    }, [isRunning, timeLeft, sessions, settings, mode, consecutiveSessions, historyMap, useServerStats]);
+    }, [isRunning, timeLeft, sessions, settings, mode, consecutiveSessions, historyMap, useServerStats, playBeep]);
 
     const toggle = useCallback(() => setIsRunning(r => !r), []);
 
     const reset = useCallback(() => {
         setIsRunning(false);
         clearInterval(intervalRef.current);
+        clearTimeout(autoStartTimeoutRef.current);
         setTimeLeft(mode === 'focus' ? settings.focus * 60 : (mode === 'longBreak' ? settings.longBreak * 60 : settings.break * 60));
     }, [mode, settings]);
 
     const switchMode = useCallback((newMode) => {
         setIsRunning(false);
         clearInterval(intervalRef.current);
+        clearTimeout(autoStartTimeoutRef.current);
         setMode(newMode);
         if (newMode === 'focus') setTimeLeft(settings.focus * 60);
         else if (newMode === 'longBreak') setTimeLeft(settings.longBreak * 60);
@@ -210,6 +237,7 @@ export default function PomodoroTimer({ stats }) {
     const skipSession = useCallback(() => {
         setIsRunning(false);
         clearInterval(intervalRef.current);
+        clearTimeout(autoStartTimeoutRef.current);
         if (mode === 'focus') {
             switchMode('break');
         } else {

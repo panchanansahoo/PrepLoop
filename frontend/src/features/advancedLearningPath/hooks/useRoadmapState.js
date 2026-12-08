@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { TRACKS, TRACK_LABELS } from '../utils/roadmapData.js';
 import { todayISO, mondayISO, daysBetweenISO } from '../utils/roadmapDateUtils.js';
 
@@ -29,10 +29,17 @@ export default function useRoadmapState() {
   const [aiDailyBlockMin, setAiDailyBlockMin] = useState(() => loadInitialState()?.aiDailyBlockMin || 90);
   const [aiLastPlanWeeks, setAiLastPlanWeeks] = useState(() => loadInitialState()?.aiLastPlanWeeks || []);
   const [aiTaskDone, setAiTaskDone] = useState(() => loadInitialState()?.aiTaskDone || {});
+  const checkedRef = useRef(checked);
+  checkedRef.current = checked;
+  const weekStartRef = useRef(weekStartISO);
+  weekStartRef.current = weekStartISO;
+  const lastActionRef = useRef(lastActionISO);
+  lastActionRef.current = lastActionISO;
 
   useEffect(() => {
     const currentMonday = mondayISO();
     if (weekStartISO !== currentMonday) {
+      weekStartRef.current = currentMonday;
       setWeekStartISO(currentMonday);
       setWeekDone(0);
     }
@@ -52,35 +59,42 @@ export default function useRoadmapState() {
 
   const registerDailyAction = useCallback(() => {
     const today = todayISO();
-    setLastActionISO(prev => {
-      if (!prev) { setStreakDays(1); return today; }
-      const gap = daysBetweenISO(prev, today);
-      if (gap === 0) return prev;
-      if (gap === 1) setStreakDays(s => s + 1);
-      else setStreakDays(1);
-      return today;
-    });
+    const prev = lastActionRef.current;
+    if (!prev) {
+      lastActionRef.current = today;
+      setLastActionISO(today);
+      setStreakDays(1);
+      return;
+    }
+    const gap = daysBetweenISO(prev, today);
+    if (gap === 0) return;
+    lastActionRef.current = today;
+    setLastActionISO(today);
+    if (gap === 1) setStreakDays(s => s + 1);
+    else setStreakDays(1);
   }, []);
 
   const toggleCheck = useCallback((key, _topicId) => {
-    setChecked(prev => {
-      const nowChecked = !prev[key];
-      const currentMonday = mondayISO();
-      setWeekStartISO(prevMonday => {
-        if (prevMonday !== currentMonday) {
-          setWeekDone(0);
-          return currentMonday;
-        }
-        return prevMonday;
-      });
-      if (nowChecked) {
-        setWeekDone(w => w + 1);
-        registerDailyAction();
-      } else {
-        setWeekDone(w => Math.max(0, w - 1));
-      }
-      return { ...prev, [key]: nowChecked };
-    });
+    const prevChecked = Boolean(checkedRef.current[key]);
+    const nowChecked = !prevChecked;
+    const nextChecked = { ...checkedRef.current, [key]: nowChecked };
+    checkedRef.current = nextChecked;
+    setChecked(nextChecked);
+
+    const currentMonday = mondayISO();
+    let weekReset = false;
+    if (weekStartRef.current !== currentMonday) {
+      weekStartRef.current = currentMonday;
+      setWeekStartISO(currentMonday);
+      weekReset = true;
+    }
+
+    if (nowChecked) {
+      setWeekDone(w => (weekReset ? 1 : w + 1));
+      registerDailyAction();
+    } else {
+      setWeekDone(w => (weekReset ? 0 : Math.max(0, w - 1)));
+    }
   }, [registerDailyAction]);
 
   const toggleAIDayTask = useCallback((key) => {

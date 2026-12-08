@@ -147,12 +147,12 @@ export function ProblemExplorerPatternView({
                               (sum, p) =>
                                   sum +
                                   (p.problems || []).filter(
-                                      (pr) => solvedSet.has(pr.id) || pr.status === 'solved'
+                                      (pr) => solvedSet.has(String(pr.id)) || pr.status === 'solved'
                                   ).length,
                               0
                           );
                           const extraAttempted = extraProblems.filter((p) =>
-                              solvedSet.has(p.id)
+                              solvedSet.has(String(p.id))
                           ).length;
                           const attemptedProblems = dsaAttempted + extraAttempted;
 

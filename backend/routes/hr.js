@@ -114,10 +114,13 @@ router.get('/my-slots', authenticateToken, requireHR, async (req, res) => {
 // HR: Delete a slot
 router.delete('/slots/:id', authenticateToken, requireHR, async (req, res) => {
   try {
-    await pool.query(
+    const result = await pool.query(
       `DELETE FROM interview_slots WHERE id = $1 AND hr_id = $2`,
       [req.params.id, req.user.id]
     );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Slot not found' });
+    }
     res.json({ message: 'Slot deleted' });
   } catch (error) {
     console.error('Delete slot error:', error);
@@ -154,7 +157,12 @@ router.get('/my-bookings', authenticateToken, requireHR, async (req, res) => {
 // HR: Complete an interview with feedback
 router.put('/complete/:bookingId', authenticateToken, requireHR, async (req, res) => {
   try {
-    const { rating, feedback } = req.body;
+    const { rating, feedback } = req.body || {};
+    const parsedRating = rating !== undefined && rating !== null && rating !== '' ? Number(rating) : null;
+    if (parsedRating !== null && (!Number.isFinite(parsedRating) || parsedRating < 1 || parsedRating > 5)) {
+      return res.status(400).json({ error: 'Rating must be between 1 and 5' });
+    }
+    const safeFeedback = typeof feedback === 'string' ? feedback.trim().slice(0, 5000) || null : null;
 
     let result = await pool.query(
       `UPDATE interview_bookings AS b
@@ -164,19 +172,19 @@ router.put('/complete/:bookingId', authenticateToken, requireHR, async (req, res
          AND b.slot_id = s.id
          AND s.hr_id = $4
        RETURNING b.id`,
-      [rating || null, feedback || null, req.params.bookingId, req.user.id]
+      [parsedRating, safeFeedback, req.params.bookingId, req.user.id]
     );
 
     if (result.rowCount === 0) {
       result = await pool.query(
         `UPDATE real_interviews AS r
-         SET status = 'completed'
+         SET status = 'completed', rating = COALESCE($1, r.rating), feedback = COALESCE($2, r.feedback)
          FROM interview_slots AS s
-         WHERE r.id::text = $1
+         WHERE r.id::text = $3
            AND r.slot_id = s.id
-           AND s.hr_id = $2
+           AND s.hr_id = $4
          RETURNING r.id`,
-        [req.params.bookingId, req.user.id]
+        [parsedRating, safeFeedback, req.params.bookingId, req.user.id]
       );
     }
 
@@ -237,10 +245,13 @@ router.get('/my-jobs', authenticateToken, requireHR, async (req, res) => {
 // HR: Delete a job posting
 router.delete('/jobs/:id', authenticateToken, requireHR, async (req, res) => {
   try {
-    await pool.query(
+    const result = await pool.query(
       `DELETE FROM job_listings WHERE id = $1 AND posted_by = $2`,
       [req.params.id, req.user.id]
     );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Job posting not found' });
+    }
     res.json({ message: 'Job posting deleted' });
   } catch (error) {
     console.error('Delete job error:', error);

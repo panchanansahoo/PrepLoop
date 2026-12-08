@@ -41,9 +41,17 @@ router.post('/logout', async (req, res) => {
   clearSessionCookies(res);
 
   const authHeader = req.headers.authorization;
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : req.body?.token;
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const cookieHeader = req.headers.cookie || '';
+  const rawCookieAccess = cookieHeader
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('preploop_access='))
+    ?.slice('preploop_access='.length);
+  const cookieAccessToken = req.cookies?.preploop_access || (rawCookieAccess ? decodeURIComponent(rawCookieAccess) : null);
+  const tokensToRevoke = Array.from(new Set([bearerToken, cookieAccessToken, req.body?.token].filter(Boolean)));
 
-  if (token) {
+  for (const token of tokensToRevoke) {
     try {
       await supabaseAdmin.auth.admin.signOut(token);
     } catch {

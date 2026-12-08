@@ -33,10 +33,9 @@ router.post('/transcribe', authenticateToken, (req, res) => {
       return res.status(400).json({ error: 'Invalid audio payload type' });
     }
 
-    res.json({
-      transcript: 'Audio transcription would be processed here using a speech-to-text API',
-      duration: 0,
-      language
+    return res.status(501).json({
+      error: 'Speech-to-text transcription is not implemented on this endpoint; use /api/company-interview/transcribe or client-side Web Speech API.',
+      language,
     });
   } catch (error) {
     console.error('Error transcribing audio:', error);

@@ -55,7 +55,15 @@ function normalizeStagePlan(stagePlan) {
     .filter(Boolean);
 }
 
+function unwrapDataPayload(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && 'success' in raw && 'data' in raw && raw.data !== undefined) {
+    return raw.data;
+  }
+  return raw;
+}
+
 function mapCodeReview(raw) {
+  raw = unwrapDataPayload(raw);
   if (!raw || typeof raw !== 'object') return raw;
 
   const correctness = toTenScale(raw.correctness_score);
@@ -87,6 +95,7 @@ function mapCodeReview(raw) {
 }
 
 function mapInterviewStart(raw) {
+  raw = unwrapDataPayload(raw);
   if (!raw || typeof raw !== 'object') return raw;
   const stagePlan = normalizeStagePlan(raw.stagePlan);
   return {
@@ -108,6 +117,7 @@ function mapInterviewStart(raw) {
 }
 
 function mapInterviewResponse(raw) {
+  raw = unwrapDataPayload(raw);
   if (!raw || typeof raw !== 'object') return raw;
   const stagePlan = normalizeStagePlan(raw.stagePlan);
   const currentScores = raw.current_scores || raw.scores || null;
@@ -125,6 +135,7 @@ function mapInterviewResponse(raw) {
 }
 
 function mapInterviewModes(raw) {
+  raw = unwrapDataPayload(raw);
   if (!raw || typeof raw !== 'object') return raw;
 
   return {
@@ -156,6 +167,7 @@ function mapInterviewTranscript(items) {
 }
 
 function mapInterviewCompletion(raw) {
+  raw = unwrapDataPayload(raw);
   if (!raw || typeof raw !== 'object') return raw;
 
   const hasFinalScore = typeof raw.interview_score === 'number' && !Number.isNaN(raw.interview_score);
@@ -212,12 +224,20 @@ function mapInterviewHistory(items) {
 function mapTrends(raw) {
   if (!raw) return raw;
 
+  const unwrapped = Array.isArray(raw)
+    ? raw
+    : Array.isArray(raw?.trends)
+      ? raw.trends
+      : Array.isArray(raw?.data)
+        ? raw.data
+        : unwrapDataPayload(raw);
+
   // If backend already returns aggregated object, keep it.
-  if (!Array.isArray(raw)) return raw;
+  if (!Array.isArray(unwrapped)) return unwrapped;
 
-  const totalAttempts = raw.reduce((acc, row) => acc + (row.interview_count || 0), 0);
+  const totalAttempts = unwrapped.reduce((acc, row) => acc + (row.interview_count || 0), 0);
 
-  const categories = raw.reduce((acc, row) => {
+  const categories = unwrapped.reduce((acc, row) => {
     const key = row.interview_type || 'unknown';
     acc[key] = {
       average_score: toTenScale(Number(row.avg_score || 0)) || 0,
@@ -230,8 +250,8 @@ function mapTrends(raw) {
   const best = sorted[0];
   const worst = sorted[sorted.length - 1];
 
-  const avgScoreRaw = raw.length
-    ? raw.reduce((acc, row) => acc + Number(row.avg_score || 0), 0) / raw.length
+  const avgScoreRaw = unwrapped.length
+    ? unwrapped.reduce((acc, row) => acc + Number(row.avg_score || 0), 0) / unwrapped.length
     : 0;
 
   return {
@@ -546,7 +566,8 @@ export async function getPerformanceTrends(type = null) {
  * @returns {promise} Statistics on feature usage
  */
 export async function getAIStats() {
-  return apiRequest('/stats');
+  const result = await apiRequest('/stats');
+  return unwrapDataPayload(result);
 }
 
 // ============== ERROR HANDLING ==============

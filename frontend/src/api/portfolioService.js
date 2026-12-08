@@ -8,7 +8,9 @@ export async function importPortfolioProfile(payload) {
 export async function uploadResumeForPortfolio(file) {
   const form = new FormData();
   form.append('resume', file);
-  const response = await apiClient.post('/api/portfolio/profiles/import-resume', form);
+  const response = await apiClient.post('/api/portfolio/profiles/import-resume', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
   return response.data;
 }
 

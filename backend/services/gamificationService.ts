@@ -81,7 +81,7 @@ export class GamificationService {
     try {
       const today = new Date().toISOString().split('T')[0];
       const yesterdayDate = new Date();
-      yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+      yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
       const yesterday = yesterdayDate.toISOString().split('T')[0];
 
       const { data: existing } = await supabaseAdmin
@@ -190,19 +190,29 @@ export class GamificationService {
         return false; // Already unlocked
       }
 
-      await supabaseAdmin.from('user_badges').insert({
+      const { error: insertError } = await supabaseAdmin.from('user_badges').insert({
         user_id: userId,
         badge_code: badgeCode,
       });
 
+      if (insertError) {
+        if (insertError.code !== '23505') {
+          logger.error('Failed to insert user badge', { userId, badgeCode, error: insertError.message });
+        }
+        return false;
+      }
+
       if (badgeDef.rewardCoins > 0) {
-        await applyCoinTransaction({
+        const coinRes = await applyCoinTransaction({
           userId,
           amount: badgeDef.rewardCoins,
           type: 'earn',
           description: `Badge Unlocked: ${badgeDef.name}`,
           referenceKey: `badge_${badgeCode}_${userId}`,
         });
+        if (!coinRes?.handled || !coinRes.success) {
+          logger.warn('Badge unlocked but coin reward failed', { userId, badgeCode, error: coinRes?.error });
+        }
       }
 
       logger.info('Awarded badge to user', { userId, badgeCode, reward: badgeDef.rewardCoins });
@@ -231,33 +241,63 @@ export class GamificationService {
         return { success: false, remainingFreezes: currentFreezes, error: 'Maximum freeze capacity reached (5)' };
       }
 
+      const purchaseRef = `freeze_purchase_${Date.now()}_${userId}`;
       // Debit coins atomically
       const tx = await applyCoinTransaction({
         userId,
         amount: FREEZE_COST,
         type: 'spend',
         description: 'Purchased Streak Freeze',
-        referenceKey: `freeze_purchase_${Date.now()}_${userId}`,
+        referenceKey: purchaseRef,
       });
 
-      if (!tx?.success) {
-        return { success: false, remainingFreezes: currentFreezes, error: 'Insufficient coins balance' };
+      if (!tx?.handled) {
+        return { success: false, remainingFreezes: currentFreezes, error: 'Coin transaction service unavailable' };
       }
+
+      if (!tx.success || tx.applied === false) {
+        return { success: false, remainingFreezes: currentFreezes, error: tx.error || 'Insufficient coins balance' };
+      }
+
+      const refundCoins = async () => {
+        try {
+          await applyCoinTransaction({
+            userId,
+            amount: FREEZE_COST,
+            type: 'earn',
+            description: 'Refund: Streak Freeze purchase failed',
+            referenceKey: `freeze_refund_${purchaseRef}`,
+          });
+        } catch (refundErr: any) {
+          logger.error('Failed to refund coins after streak freeze failure', { userId, error: refundErr?.message });
+        }
+      };
 
       let updatedFreezes = currentFreezes + 1;
       if (streak) {
-        const { data: updated } = await supabaseAdmin
+        const { data: updated, error: updateErr } = await supabaseAdmin
           .from('user_streaks')
           .update({
             streak_freeze_count: updatedFreezes,
             updated_at: new Date().toISOString(),
           })
           .eq('user_id', userId)
+          .eq('streak_freeze_count', currentFreezes)
+          .lt('streak_freeze_count', 5)
           .select()
-          .single();
-        if (updated) updatedFreezes = updated.streak_freeze_count;
+          .maybeSingle();
+
+        if (updateErr || !updated) {
+          await refundCoins();
+          return {
+            success: false,
+            remainingFreezes: currentFreezes,
+            error: updateErr ? 'Failed to update streak freeze balance' : 'Concurrent streak freeze update or capacity reached',
+          };
+        }
+        updatedFreezes = updated.streak_freeze_count;
       } else {
-        const { data: created } = await supabaseAdmin
+        const { data: created, error: createErr } = await supabaseAdmin
           .from('user_streaks')
           .insert({
             user_id: userId,
@@ -269,7 +309,16 @@ export class GamificationService {
           })
           .select()
           .single();
-        if (created) updatedFreezes = created.streak_freeze_count;
+
+        if (createErr || !created) {
+          await refundCoins();
+          return {
+            success: false,
+            remainingFreezes: currentFreezes,
+            error: 'Failed to create streak freeze record',
+          };
+        }
+        updatedFreezes = created.streak_freeze_count;
       }
 
       return { success: true, remainingFreezes: updatedFreezes };

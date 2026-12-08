@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { Extension } from '@tiptap/core';
 import Suggestion from '@tiptap/suggestion';
 import { ReactRenderer } from '@tiptap/react';
@@ -12,19 +12,26 @@ import {
     Quote,
     Code,
     Image as ImageIcon,
-    _CheckSquare,
     Minus
 } from 'lucide-react';
 
-const CommandList = ({ items, command, editor }) => {
+const CommandList = forwardRef(({ items, command }, ref) => {
     const [selectedIndex, setSelectedIndex] = useState(0);
 
     useEffect(() => {
         setSelectedIndex(0);
     }, [items]);
 
+    const selectItem = useCallback((index) => {
+        const item = items[index];
+        if (item) {
+            command(item);
+        }
+    }, [items, command]);
+
     const onKeyDown = useCallback(
         ({ event }) => {
+            if (!items || items.length === 0) return false;
             if (event.key === 'ArrowUp') {
                 setSelectedIndex((selectedIndex + items.length - 1) % items.length);
                 return true;
@@ -39,22 +46,12 @@ const CommandList = ({ items, command, editor }) => {
             }
             return false;
         },
-        [items, selectedIndex]
+        [items, selectedIndex, selectItem]
     );
 
-    useEffect(() => {
-        // Expose onKeyDown to the parent renderer
-        if (editor && editor.storage) {
-            // This is a bit of a hack to pass keydown events from the tiptap plugin to the react component
-        }
-    }, [editor, onKeyDown]);
-
-    const selectItem = (index) => {
-        const item = items[index];
-        if (item) {
-            command(item);
-        }
-    };
+    useImperativeHandle(ref, () => ({
+        onKeyDown,
+    }), [onKeyDown]);
 
     // Attach key listener manually since we are in a portal/renderer context
     // Actually, standard Tiptap suggestion handles keydown via props.command({ ... }) 
@@ -142,7 +139,9 @@ const CommandList = ({ items, command, editor }) => {
       `}</style>
         </div>
     );
-};
+});
+
+CommandList.displayName = 'CommandList';
 
 // ... Suggestion configuration
 const getSuggestionItems = ({ query }) => {
@@ -251,27 +250,27 @@ const renderSuggestion = () => {
             });
         },
         onUpdate(props) {
-            component.updateProps(props);
+            component?.updateProps(props);
 
             if (!props.clientRect) {
                 return;
             }
 
-            popup[0].setProps({
+            popup?.[0]?.setProps({
                 getReferenceClientRect: props.clientRect,
             });
         },
         onKeyDown(props) {
             if (props.event.key === 'Escape') {
-                popup[0].hide();
+                popup?.[0]?.hide();
                 return true;
             }
             // Delegate key handling to the component
-            return component.ref?.onKeyDown(props);
+            return component?.ref?.onKeyDown(props) ?? false;
         },
         onExit() {
-            popup[0].destroy();
-            component.destroy();
+            popup?.[0]?.destroy();
+            component?.destroy();
         },
     };
 };

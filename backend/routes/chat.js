@@ -42,35 +42,53 @@ const spendCoinsForChat = async (userId, cost) => {
     return { ok: true, newBalance: atomicResult.balance };
   }
 
-  const { data: profile, error: fetchError } = await supabaseAdmin
-    .from('profiles')
-    .select('coins')
-    .eq('id', userId)
-    .maybeSingle();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: profile, error: fetchError } = await supabaseAdmin
+      .from('profiles')
+      .select('coins')
+      .eq('id', userId)
+      .maybeSingle();
 
-  if (fetchError) throw fetchError;
+    if (fetchError) throw fetchError;
 
-  const currentCoins = profile?.coins || 0;
-  if (currentCoins < cost) {
-    return { ok: false, currentCoins };
+    const currentCoins = profile?.coins || 0;
+    if (currentCoins < cost) {
+      return { ok: false, currentCoins };
+    }
+
+    const newBalance = currentCoins - cost;
+    const { data: updatedProfile, error: updateError } = await supabaseAdmin
+      .from('profiles')
+      .update({ coins: newBalance })
+      .eq('id', userId)
+      .eq('coins', currentCoins)
+      .gte('coins', cost)
+      .select('coins')
+      .maybeSingle();
+
+    if (updateError) throw updateError;
+    if (!updatedProfile) continue;
+
+    const { error: txnError } = await supabaseAdmin.from('coin_transactions').insert({
+      user_id: userId,
+      amount: cost,
+      type: 'spend',
+      description: 'AI assistant query',
+    });
+
+    if (txnError) {
+      await supabaseAdmin
+        .from('profiles')
+        .update({ coins: currentCoins })
+        .eq('id', userId)
+        .eq('coins', updatedProfile.coins);
+      throw txnError;
+    }
+
+    return { ok: true, newBalance: updatedProfile.coins };
   }
 
-  const newBalance = currentCoins - cost;
-  const { error: updateError } = await supabaseAdmin
-    .from('profiles')
-    .update({ coins: newBalance })
-    .eq('id', userId);
-
-  if (updateError) throw updateError;
-
-  await supabaseAdmin.from('coin_transactions').insert({
-    user_id: userId,
-    amount: cost,
-    type: 'spend',
-    description: 'AI assistant query',
-  });
-
-  return { ok: true, newBalance };
+  throw new Error('Concurrent coin balance update conflict');
 };
 
 const refundCoinsForChatFailure = async (userId, cost) => {
@@ -88,28 +106,42 @@ const refundCoinsForChatFailure = async (userId, cost) => {
     return atomicResult.balance;
   }
 
-  const { data: profile } = await supabaseAdmin
-    .from('profiles')
-    .select('coins')
-    .eq('id', userId)
-    .maybeSingle();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: profile, error: fetchError } = await supabaseAdmin
+      .from('profiles')
+      .select('coins')
+      .eq('id', userId)
+      .maybeSingle();
 
-  const currentCoins = profile?.coins || 0;
-  const refundedBalance = currentCoins + cost;
+    if (fetchError) throw fetchError;
 
-  await supabaseAdmin
-    .from('profiles')
-    .update({ coins: refundedBalance })
-    .eq('id', userId);
+    const currentCoins = profile?.coins || 0;
+    const refundedBalance = currentCoins + cost;
 
-  await supabaseAdmin.from('coin_transactions').insert({
-    user_id: userId,
-    amount: cost,
-    type: 'earn',
-    description: 'AI assistant refund (upstream failure)',
-  });
+    const { data: updatedProfile, error: updateError } = await supabaseAdmin
+      .from('profiles')
+      .update({ coins: refundedBalance })
+      .eq('id', userId)
+      .eq('coins', currentCoins)
+      .select('coins')
+      .maybeSingle();
 
-  return refundedBalance;
+    if (updateError) throw updateError;
+    if (!updatedProfile) continue;
+
+    const { error: txnError } = await supabaseAdmin.from('coin_transactions').insert({
+      user_id: userId,
+      amount: cost,
+      type: 'earn',
+      description: 'AI assistant refund (upstream failure)',
+    });
+
+    if (txnError) throw txnError;
+
+    return updatedProfile.coins;
+  }
+
+  throw new Error('Concurrent coin refund update conflict');
 };
 
 // Send message and get AI response

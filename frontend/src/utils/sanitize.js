@@ -38,8 +38,5 @@ export const sanitizeUserInput = (input) => {
 
 export const sanitizeMarkdown = (markdown) => {
   if (!markdown || typeof markdown !== 'string') return '';
-  
-  // Allow markdown but sanitize HTML within it
-  const htmlRegex = /<[^>]*>/g;
-  return markdown.replace(htmlRegex, (match) => sanitizeHtml(match));
+  return sanitizeHtml(markdown);
 };

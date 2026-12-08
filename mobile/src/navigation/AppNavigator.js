@@ -10,7 +10,7 @@ import MainNavigator from './MainNavigator';
 const prefix = Linking.createURL('/');
 
 const linking = {
-  prefixes: [prefix, 'preploop://', 'https://preploop.com'],
+  prefixes: [prefix, 'preploop://', 'https://preploop.me'],
   config: {
     screens: {
       // Main tabs (when authenticated)

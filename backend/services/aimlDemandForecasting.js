@@ -38,7 +38,7 @@ function exponentialSmoothing(data, alpha = 0.2, periods = 4) {
  * Calculate trend direction and growth rate
  */
 function calculateTrend(data) {
-  if (data.length < 2) return { direction: 'stable', growthRate: 0 };
+  if (!Array.isArray(data) || data.length < 2) return { direction: 'stable', growthRate: 0 };
   
   const recent = data.slice(-4); // Last 4 quarters
   const older = data.slice(-8, -4);  // Previous 4 quarters
@@ -192,10 +192,10 @@ export async function forecastRoleDemand(roleName, periods = 4) {
     const forecast = exponentialSmoothing(historical.historical, 0.2, periods);
     
     // Generate future quarters
-    const lastQuarter = historical.quarters[historical.quarters.length - 1];
-    const [year, q] = lastQuarter.split('-Q');
-    let nextYear = parseInt(year);
-    let nextQ = parseInt(q) + 1;
+    const lastQuarter = historical.quarters[historical.quarters.length - 1] || '2025-Q4';
+    const [year, q] = String(lastQuarter).split('-Q');
+    let nextYear = parseInt(year, 10) || new Date().getUTCFullYear();
+    let nextQ = (parseInt(q, 10) || 4) + 1;
     
     const futureQuarters = [];
     for (let i = 0; i < periods; i++) {
@@ -239,10 +239,10 @@ export async function forecastSalaryTrend(roleName, location = null, periods = 4
     const forecastMin = exponentialSmoothing(salaryData.historical.salaryMin, 0.15, periods);
     const forecastMax = exponentialSmoothing(salaryData.historical.salaryMax, 0.15, periods);
     
-    const lastQuarter = salaryData.quarters[salaryData.quarters.length - 1];
-    const [year, q] = lastQuarter.split('-Q');
-    let nextYear = parseInt(year);
-    let nextQ = parseInt(q) + 1;
+    const lastQuarter = salaryData.quarters[salaryData.quarters.length - 1] || '2025-Q4';
+    const [year, q] = String(lastQuarter).split('-Q');
+    let nextYear = parseInt(year, 10) || new Date().getUTCFullYear();
+    let nextQ = (parseInt(q, 10) || 4) + 1;
     
     const futureQuarters = [];
     for (let i = 0; i < periods; i++) {
@@ -288,7 +288,7 @@ export async function detectEmergingSkills(threshold = 20) {
     // Group by skill and calculate trends
     const skillTrends = {};
     
-    for (const row of data) {
+    for (const row of data || []) {
       if (!skillTrends[row.skill_name]) {
         skillTrends[row.skill_name] = [];
       }

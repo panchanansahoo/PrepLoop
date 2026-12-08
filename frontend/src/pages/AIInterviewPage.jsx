@@ -166,7 +166,7 @@ export default function AIInterviewPage() {
         captionsOn, workspacePanelOpen, workspaceDropdownOpen,
         cameraError, showEndConfirm, awaitingAnswer, isOnline, lifecycleState, sessionError,
         customQuestionSet, questionSetLoading, questionSetError, questionSetAccessError, questionSetPasscode, candidateEmail, candidateName, submissionStatus, resumeParseError,
-        answerReview,
+        answerReview, focusArea: activeFocusArea, hasPendingSubmission,
         interviewerMood, realisticJitter, whiteboardSnapshot, realismScore, isStillListening,
     } = state;
 
@@ -202,6 +202,7 @@ export default function AIInterviewPage() {
         setShowEndConfirm,
         handleAskQuestion, startAnswer,
         continueAnswer,
+        startFocusedRound,
     } = actions;
 
     // Pre-flight verified start interview
@@ -387,7 +388,7 @@ export default function AIInterviewPage() {
         };
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
-    }, [phase, handleFinishAnswer, handleToggleMute, toggleCamera, togglePause, setCaptionsOn, setBookmarked, keyboardHelpOpen, setShowEndConfirm, aiSpeaking, loading, isListening, awaitingAnswer]);
+    }, [phase, handleFinishAnswer, handleToggleMute, toggleCamera, togglePause, setCaptionsOn, setBookmarked, keyboardHelpOpen, setShowEndConfirm, aiSpeaking, loading, isListening, awaitingAnswer, isPaused]);
 
     // Guard against accidentally closing/refreshing the tab mid-interview.
     // In-app navigation is handled by the logo/End actions below.
@@ -501,6 +502,7 @@ export default function AIInterviewPage() {
                 micLevel={lobbyMicLevel}
                 preflightError={preflightError}
                 onClearPreflightError={() => setPreflightError(null)}
+                focusArea={activeFocusArea || focusArea}
             />
         );
     }
@@ -560,10 +562,19 @@ export default function AIInterviewPage() {
                 interviewer={INTERVIEWER}
                 interviewType={interviewType}
                 conversation={conversation}
+                focusArea={activeFocusArea || focusArea}
                 submissionStatus={submissionStatus}
                 realismScore={realismScore}
                 onRetrySubmission={retryCustomSubmission}
                 onRetryAnalysis={retryAnalysis}
+                onPracticeFocus={(skillName) => {
+                    const nextFocus = String(skillName || '').trim();
+                    const params = new URLSearchParams(searchParams);
+                    if (nextFocus) params.set('focus', nextFocus);
+                    else params.delete('focus');
+                    navigate(`/ai-interview${params.toString() ? `?${params.toString()}` : ''}`, { replace: true });
+                    startFocusedRound?.(nextFocus);
+                }}
                 onStartNew={() => {
                     setPhase('lobby');
                     setSetupStep(0);
@@ -788,7 +799,7 @@ export default function AIInterviewPage() {
                                 <strong>{sessionError?.title || (reviewingTranscript ? 'Review your answer' : 'Microphone needs attention')}</strong>
                                 <span>{sessionError?.message || (reviewingTranscript ? (answerReview ? (voiceOnlyInterview ? 'Your spoken answer is transcribed below. Send it or keep speaking.' : 'Review the transcript, send it, or keep speaking.') : `${voiceAI.errorMessage || 'Transcription failed.'} Your partial transcript is shown below.`) : (voiceAI.errorMessage || 'Retry the saved recording or record your answer again.'))}</span>
                             </div>
-                            {(reviewingTranscript || transcript.trim().length > 0) && (
+                            {(reviewingTranscript || transcript.trim().length > 0) && !hasPendingSubmission && (
                                 <textarea
                                     value={transcript}
                                     onChange={voiceOnlyInterview ? undefined : (event) => setTranscript(event.target.value)}
@@ -805,12 +816,22 @@ export default function AIInterviewPage() {
                                                 <RotateCcw size={14} /> {sessionError.actionText}
                                             </button>
                                         )}
-                                        {sessionError.fallbackText && (
+                                        {sessionError.secondaryActionText && (
+                                            <button type="button" onClick={() => handleSessionErrorAction(sessionError.secondaryActionType)}>
+                                                <Mic size={14} /> {sessionError.secondaryActionText}
+                                            </button>
+                                        )}
+                                        {!voiceOnlyInterview && sessionError.fallbackText && sessionError.fallbackType !== 'switch_typed' && (
                                             <button type="button" onClick={() => handleSessionErrorAction(sessionError.fallbackType)}>
                                                 {sessionError.fallbackText}
                                             </button>
                                         )}
-                                        {transcript.trim() && (
+                                        {!voiceOnlyInterview && sessionError.fallbackText && sessionError.fallbackType === 'switch_typed' && (
+                                            <button type="button" onClick={() => handleSessionErrorAction('switch_typed')}>
+                                                {sessionError.fallbackText}
+                                            </button>
+                                        )}
+                                        {transcript.trim() && !hasPendingSubmission && (!voiceOnlyInterview || (sessionError.type !== 'mic_permission' && sessionError.type !== 'mic_not_found' && sessionError.type !== 'network')) && (
                                             <button type="button" onClick={() => sendAnswer(false, transcript)} disabled={loading}>
                                                 <Send size={14} /> Send transcript
                                             </button>
@@ -828,15 +849,14 @@ export default function AIInterviewPage() {
                                     </>
                                 ) : (
                                     <>
-                                        {voiceAI.hasPendingTranscription ? (
-                                            <button type="button" onClick={voiceAI.retryTranscription} disabled={!isOnline}>
+                                        {voiceAI.hasPendingTranscription && (
+                                            <button type="button" className="primary" onClick={voiceAI.retryTranscription} disabled={!isOnline}>
                                                 <RotateCcw size={14} /> Retry saved audio
                                             </button>
-                                        ) : (
-                                            <button type="button" onClick={() => { setTranscript(''); voiceAI.start(); }}>
-                                                <RotateCcw size={14} /> Try microphone again
-                                            </button>
                                         )}
+                                        <button type="button" onClick={() => { voiceAI.resetError?.(); voiceAI.start({ initialTranscript: transcript }); }}>
+                                            <RotateCcw size={14} /> Try microphone again
+                                        </button>
                                     </>
                                 )}
                             </div>

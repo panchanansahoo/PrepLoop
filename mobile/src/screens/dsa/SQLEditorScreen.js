@@ -319,8 +319,8 @@ export default function SQLEditorScreen({ route, navigation }) {
                                 source={{ uri: htmlContent }}
                                 style={styles.webview}
                                 originWhitelist={["file://*", "https://unpkg.com"]}
-                                allowFileAccess={false}
-                                allowFileAccessFromFileURLs={false}
+                                allowFileAccess={true}
+                                allowFileAccessFromFileURLs={true}
                                 allowUniversalAccessFromFileURLs={false}
                                 onMessage={onMessage}
                                 onError={() => {
@@ -512,14 +512,13 @@ const styles = StyleSheet.create({
     },
     exampleText: {
         color: colors.textSecondary,
-        fontFamily: "SpaceMono-Regular",
+        fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
         fontSize: typography.fontSizeSM,
         marginBottom: spacing.xs,
     },
     boldText: {
         color: colors.textPrimary,
         fontWeight: typography.fontWeightBold,
-        fontFamily: "Inter-SemiBold",
     },
     
     /* Schema */
@@ -575,12 +574,12 @@ const styles = StyleSheet.create({
     },
     colName: {
         color: colors.textSecondary,
-        fontFamily: "SpaceMono-Regular",
+        fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
         fontSize: typography.fontSizeSM,
     },
     colType: {
         color: "#818cf8",
-        fontFamily: "SpaceMono-Regular",
+        fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
         fontSize: typography.fontSizeSM,
     },
 
@@ -641,7 +640,7 @@ const styles = StyleSheet.create({
         flex: 1,
         padding: spacing.md,
         color: colors.textPrimary,
-        fontFamily: "SpaceMono-Regular",
+        fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
         fontSize: 13,
         lineHeight: 20,
         backgroundColor: "#0F0F1A",
@@ -693,7 +692,7 @@ const styles = StyleSheet.create({
     },
     errorText: {
         color: "#fca5a5",
-        fontFamily: "SpaceMono-Regular",
+        fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
         fontSize: typography.fontSizeSM,
     },
     

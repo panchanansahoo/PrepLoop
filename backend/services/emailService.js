@@ -94,6 +94,7 @@ const sendViaResend = async ({ from, to, subject, html, text, replyTo, headers, 
       content: Buffer.isBuffer(att.content)
         ? att.content.toString('base64')
         : (typeof att.content === 'string' ? Buffer.from(att.content, 'utf8').toString('base64') : att.content),
+      ...((att.contentType || att.content_type) ? { content_type: att.contentType || att.content_type } : {}),
     }));
   }
 

@@ -344,12 +344,22 @@ router.delete('/content/:type/:id', async (req, res) => {
     else return res.status(400).json({ error: 'Invalid type. Use "post" or "reply"' });
 
     // Fix #12: don't parseInt UUID ids — use the raw string
-    const { error } = await supabaseAdmin
+    const { data: deletedRows, error } = await supabaseAdmin
       .from(table)
       .delete()
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
 
-    if (error) throw error;
+    if (error) {
+      if (error.code === '22P02') {
+        return res.status(404).json({ error: `${type} not found` });
+      }
+      throw error;
+    }
+
+    if (!deletedRows || deletedRows.length === 0) {
+      return res.status(404).json({ error: `${type} not found` });
+    }
 
     adminLogger.warn('ADMIN_CONTENT_DELETED', {
       adminId: req.user.id,
@@ -736,7 +746,10 @@ router.post('/question-sets', async (req, res) => {
       scheduledAt,
       scheduledDurationMinutes
     });
-    const mergedSettings = { ...settings };
+    if (settings !== undefined && (typeof settings !== 'object' || settings === null || Array.isArray(settings))) {
+      return res.status(400).json({ error: 'Settings must be a plain object' });
+    }
+    const mergedSettings = { ...(settings || {}) };
     const rawRoleName = typeof roleName === 'string' && roleName.trim() ? roleName : (typeof role === 'string' ? role : '');
     if (rawRoleName.trim()) {
       mergedSettings.roleName = rawRoleName.trim();
@@ -878,10 +891,11 @@ router.post('/question-sets', async (req, res) => {
     });
   } catch (error) {
     console.error('Create question set error:', error);
-    const message = /^(Question|Passcode|Expiry|Maximum attempts|Invalid email|Title)/i.test(error.message || '')
-      ? error.message
-      : (error.message && !error.message.includes('schema cache') && !error.message.includes('column') ? error.message : 'Failed to create question set');
-    res.status(400).json({ error: message });
+    const isValidation = /^(Question|Passcode|Expiry|Maximum attempts|Invalid email|Title|Scheduled)/i.test(error?.message || '');
+    if (isValidation) {
+      return res.status(400).json({ error: error.message });
+    }
+    res.status(500).json({ error: 'Failed to create question set' });
   }
 });
 
@@ -1051,6 +1065,9 @@ router.put('/question-sets/:id', async (req, res) => {
     if (requiresLogin !== undefined) updates.requires_login = requiresLogin;
     if (isActive !== undefined) updates.is_active = isActive;
 
+    if (settings !== undefined && (typeof settings !== 'object' || settings === null || Array.isArray(settings))) {
+      return res.status(400).json({ error: 'Settings must be a plain object' });
+    }
     const mergedSettings = { ...(existing.settings || {}), ...(settings || {}) };
     if (role !== undefined || roleName !== undefined) {
       const rawRoleName = typeof roleName === 'string' && roleName.trim() ? roleName : (typeof role === 'string' ? role : '');
@@ -1237,10 +1254,11 @@ router.put('/question-sets/:id', async (req, res) => {
     });
   } catch (error) {
     console.error('Update question set error:', error);
-    const message = /^(Question|Passcode|Expiry|Maximum attempts|Invalid email|Title)/i.test(error.message || '')
-      ? error.message
-      : (error.message && !error.message.includes('schema cache') && !error.message.includes('column') ? error.message : 'Failed to update question set');
-    res.status(400).json({ error: message });
+    const isValidation = /^(Question|Passcode|Expiry|Maximum attempts|Invalid email|Title|Scheduled)/i.test(error?.message || '');
+    if (isValidation) {
+      return res.status(400).json({ error: error.message });
+    }
+    res.status(500).json({ error: 'Failed to update question set' });
   }
 });
 

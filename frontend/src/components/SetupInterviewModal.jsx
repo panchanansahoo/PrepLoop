@@ -20,7 +20,16 @@ export default function SetupInterviewModal({ isOpen, onClose, onStart, config }
     return () => stopStream();
   }, [isOpen]);
 
+  useEffect(() => {
+    if (permissions.camera && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+    }
+  }, [permissions.camera]);
+
   const stopStream = () => {
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach(track => track.stop());
       streamRef.current = null;
@@ -30,6 +39,7 @@ export default function SetupInterviewModal({ isOpen, onClose, onStart, config }
   const checkPermissions = async () => {
     setChecking(true);
     setError(null);
+    stopStream();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
       streamRef.current = stream;

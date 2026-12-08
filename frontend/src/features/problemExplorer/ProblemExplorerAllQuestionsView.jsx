@@ -71,7 +71,7 @@ export function ProblemExplorerAllQuestionsView({
 
             {paginatedProblems.map((problem, pageIdx) => {
                 const globalIndex = (currentPage - 1) * pageSize + pageIdx + 1;
-                const isSolved = solvedSet.has(problem.id);
+                const isSolved = solvedSet.has(String(problem.id));
                 const dc = problem.difficulty === 'Easy' ? '#6ee7b7' : problem.difficulty === 'Medium' ? '#fbbf24' : '#f87171';
                 const dbg = problem.difficulty === 'Easy' ? 'rgba(110,231,183,0.12)' : problem.difficulty === 'Medium' ? 'rgba(251,191,36,0.12)' : 'rgba(248,113,113,0.12)';
 

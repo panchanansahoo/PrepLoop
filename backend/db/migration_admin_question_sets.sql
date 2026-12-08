@@ -197,22 +197,8 @@ END $$;
 
 -- ─── admin_interview_submissions policies ────────────────────────
 
--- Anyone can insert submissions (supports guest/public interviews)
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public'
-      AND tablename = 'admin_interview_submissions'
-      AND policyname = 'Anyone can submit interview responses'
-  ) THEN
-    CREATE POLICY "Anyone can submit interview responses"
-      ON admin_interview_submissions
-      FOR INSERT
-      TO anon, authenticated
-      WITH CHECK (true);
-  END IF;
-END $$;
+-- Submissions must be created and graded strictly server-side via service_role.
+DROP POLICY IF EXISTS "Anyone can submit interview responses" ON admin_interview_submissions;
 
 -- Admins can view submissions only for question sets they own
 DO $$

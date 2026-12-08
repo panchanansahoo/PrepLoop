@@ -12,7 +12,7 @@
 import express from 'express';
 import { authenticateToken } from '../middleware/auth.ts';
 import { expensiveFeatureLimiter } from '../middleware/apiRateLimiter.js';
-import skillEmbeddings from '../services/aimlSkillEmbeddings.js';
+import skillEmbeddings, { normalizeSkillList } from '../services/aimlSkillEmbeddings.js';
 import demandForecasting from '../services/aimlDemandForecasting.js';
 import collaborativeFiltering from '../services/aimlCollaborativeFiltering.js';
 import trendDetection from '../services/aimlTrendDetection.js';
@@ -48,11 +48,13 @@ router.get('/insights', authenticateToken, async (req, res) => {
       .select('*')
       .limit(100);
 
+    const normalizedSkills = normalizeSkillList(profile.skills);
+
     // Get AI/ML insights in parallel
     const insights = await Promise.all([
       // Skill embeddings - semantic matches
       skillEmbeddings.computeSemanticSkillMatch(
-        profile.skills || [],
+        normalizedSkills,
         (jobs || []).flatMap(j => trendDetection.extractSkillsFromText(j.description || j.title))
       ),
       
@@ -66,7 +68,7 @@ router.get('/insights', authenticateToken, async (req, res) => {
       trendDetection.detectEmergingSkillsFromJobs(jobs || []),
       
       // Skill recommendations
-      Promise.resolve(skillEmbeddings.getSkillRecommendations(profile.skills || [])),
+      Promise.resolve(skillEmbeddings.getSkillRecommendations(normalizedSkills)),
     ]);
 
     const [semanticMatches, marketInsights, emergingSkills, skillRecs] = insights;
@@ -175,13 +177,12 @@ router.get('/demand-forecast', expensiveFeatureLimiter, authenticateToken, async
 router.get('/skill-trends', expensiveFeatureLimiter, authenticateToken, async (req, res) => {
   try {
     const { threshold } = req.query;
-    const emergingSkills = await demandForecasting.detectEmergingSkills(
-      parseInt(threshold) || 20
-    );
+    const parsedThreshold = Number.isFinite(parseInt(threshold, 10)) ? parseInt(threshold, 10) : 20;
+    const emergingSkills = await demandForecasting.detectEmergingSkills(parsedThreshold);
 
     res.json({
       timestamp: new Date().toISOString(),
-      threshold: parseInt(threshold) || 20,
+      threshold: parsedThreshold,
       emergingSkills: emergingSkills.slice(0, 20),
       statistics: {
         total: emergingSkills.length,
@@ -229,8 +230,12 @@ router.get('/recommended-pathways', authenticateToken, async (req, res) => {
     }
 
     // Get hybrid recommendations
+    const normalizedProfile = {
+      ...profile,
+      skills: normalizeSkillList(profile.skills),
+    };
     const recommendations = await collaborativeFiltering.getHybridPathwayRecommendations(
-      profile,
+      normalizedProfile,
       interactions || [],
       10
     );

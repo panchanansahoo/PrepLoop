@@ -2,6 +2,7 @@ import express from 'express';
 import Groq from 'groq-sdk';
 import { authenticateToken } from '../middleware/auth.ts';
 import { aiCallWithRetry } from '../utils/aiClient.js';
+import { sanitizeDocumentForPrompt, fenceUntrustedContent } from '../utils/promptInjectionGuard.js';
 
 const router = express.Router();
 
@@ -61,7 +62,10 @@ router.get('/topics', (req, res) => {
 
 router.get('/topics/:id', (req, res) => {
   const { id } = req.params;
-  const topic = systemDesignTopics.find(t => t.id === parseInt(id));
+  if (!/^\d+$/.test(String(id))) {
+    return res.status(400).json({ error: 'Invalid topic ID' });
+  }
+  const topic = systemDesignTopics.find(t => t.id === parseInt(id, 10));
   
   if (!topic) {
     return res.status(404).json({ error: 'Topic not found' });
@@ -71,14 +75,17 @@ router.get('/topics/:id', (req, res) => {
 });
 
 router.post('/feedback', authenticateToken, async (req, res) => {
-  const { topicId, design, components, problemTitle, requirements, systemDescription } = req.body;
+  const { topicId, design, components, problemTitle, requirements, systemDescription } = req.body || {};
   const componentsText = formatComponents(components);
 
   try {
-    const topic = topicId ? systemDesignTopics.find(t => t.id === parseInt(topicId) || String(t.id) === String(topicId)) : null;
+    const parsedTopicId = /^\d+$/.test(String(topicId || '')) ? parseInt(topicId, 10) : null;
+    const topic = parsedTopicId !== null
+      ? systemDesignTopics.find(t => t.id === parsedTopicId)
+      : null;
 
-    const title = problemTitle || topic?.title || (topicId ? `Topic ${topicId}` : 'System Design Problem');
-    const description = systemDescription || topic?.description || 'N/A';
+    const title = sanitizeDocumentForPrompt(problemTitle || topic?.title || (topicId ? `Topic ${topicId}` : 'System Design Problem'), 200);
+    const description = sanitizeDocumentForPrompt(systemDescription || topic?.description || 'N/A', 1500);
 
     let requirementsText = '';
     if (requirements) {
@@ -132,7 +139,7 @@ router.post('/feedback', authenticateToken, async (req, res) => {
           },
           {
             role: 'user',
-            content: `Topic: ${title}\nDescription: ${description}${requirementsText ? `\nRequirements:\n${requirementsText}` : ''}\n\nUser's Design:\n${design || 'Not specified'}\n\nComponents used: ${componentsText}\n\nProvide feedback.`
+            content: `Topic: ${title}\nDescription: ${description}${requirementsText ? `\nRequirements:\n${sanitizeDocumentForPrompt(requirementsText, 2000)}` : ''}\n\nUser's Design:\n${fenceUntrustedContent(design || 'Not specified', 'candidate_design', 6000)}\n\nComponents used: ${sanitizeDocumentForPrompt(componentsText, 1000)}\n\nProvide feedback.`
           }
         ],
         response_format: { type: 'json_object' }
@@ -157,8 +164,12 @@ router.post('/feedback', authenticateToken, async (req, res) => {
 });
 
 router.post('/diagram-explain', authenticateToken, async (req, res) => {
-  const { diagram, components } = req.body;
+  const { diagram, components } = req.body || {};
   const componentsText = formatComponents(components);
+
+  if (!diagram && (!components || (Array.isArray(components) && components.length === 0))) {
+    return res.status(400).json({ error: 'Diagram or components required' });
+  }
 
   try {
     if (!groq) {
@@ -178,7 +189,7 @@ router.post('/diagram-explain', authenticateToken, async (req, res) => {
           },
           {
             role: 'user',
-            content: `Explain this system design:\nComponents: ${componentsText}\nDiagram description: ${diagram}`
+            content: `Explain this system design:\nComponents: ${sanitizeDocumentForPrompt(componentsText, 1000)}\nDiagram description:\n${fenceUntrustedContent(diagram || '', 'candidate_diagram', 6000)}`
           }
         ]
       }),

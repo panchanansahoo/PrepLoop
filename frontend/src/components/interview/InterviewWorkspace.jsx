@@ -67,7 +67,7 @@ function InterviewWorkspace({
     onDismissCheckIn,
     onWhiteboardSnapshot,
 }) {
-    // Keyboard shortcuts for candidates (Space = Done, R = Repeat, N = More time, Esc = Skip)
+    // Keyboard shortcuts for candidates (R = Repeat, N = More time; Space & Esc are owned by AIInterviewPage)
     useEffect(() => {
         const handleKeyDown = (e) => {
             // Disable hotkeys when focus is inside a text input, textarea, or code editor
@@ -78,24 +78,18 @@ function InterviewWorkspace({
                 return;
             }
 
-            if (e.code === 'Space') {
-                e.preventDefault();
-                (onDoneAnswering || onSendAnswer)?.();
-            } else if (e.key === 'r' || e.key === 'R') {
+            if (e.key === 'r' || e.key === 'R') {
                 e.preventDefault();
                 onRepeatQuestion?.();
             } else if (e.key === 'n' || e.key === 'N') {
                 e.preventDefault();
                 onRequestNeedAMoment?.();
-            } else if (e.key === 'Escape') {
-                e.preventDefault();
-                onSkipQuestion?.();
             }
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [onDoneAnswering, onSendAnswer, onRepeatQuestion, onRequestNeedAMoment, onSkipQuestion]);
+    }, [onRepeatQuestion, onRequestNeedAMoment]);
 
     // Monaco editor options — stable reference
     const editorOptions = useMemo(() => ({
@@ -429,7 +423,7 @@ function InterviewWorkspace({
                 />}
                 {!voiceOnly && <button
                     className="ai-vc-ws-send"
-                    onClick={onSendAnswer}
+                    onClick={() => onSendAnswer?.()}
                     disabled={(!userInput?.trim() && !transcript?.trim() && !code?.trim()) || loading}
                 >
                     <Send size={14} />

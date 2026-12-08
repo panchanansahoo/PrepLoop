@@ -149,7 +149,8 @@ export const interviewApi = {
     async getCompanies() {
         try {
             const res = await apiClient.get("/api/company-interview/companies");
-            return res.data;
+            const data = res.data;
+            return Array.isArray(data) ? data : data?.companies || [];
         } catch {
             return [];
         }

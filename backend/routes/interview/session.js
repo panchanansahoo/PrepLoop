@@ -23,10 +23,11 @@ const router = express.Router();
 router.post('/start', authenticateToken, async (req, res) => {
   let didCharge = false;
   try {
-    const { type, duration: _duration, userHistory, recentSessions, usedProblemIds: rawUsedProblemIds } = req.body;
-    let difficulty = req.body.difficulty;
+    const { userHistory, recentSessions, usedProblemIds: rawUsedProblemIds } = req.body || {};
+    const type = req.body?.type || req.body?.mode || 'technical';
+    let difficulty = req.body?.difficulty || 'medium';
 
-    const validTypes = ['technical', 'behavioral', 'system-design', 'coding', 'dsa', 'mixed'];
+    const validTypes = ['technical', 'behavioral', 'hr', 'system-design', 'coding', 'dsa', 'company', 'fresher', 'mixed'];
     if (!type || !validTypes.includes(type)) {
       return res.status(400).json({
         error: 'Invalid interview type',
@@ -67,7 +68,7 @@ router.post('/start', authenticateToken, async (req, res) => {
     );
 
     if (!spendResult.ok) {
-      return res.status(400).json({
+      return res.status(402).json({
         error: 'Insufficient coins',
         required: INTERVIEW_START_COIN_COST,
         coins: spendResult.currentCoins,
@@ -147,10 +148,11 @@ router.post('/start', authenticateToken, async (req, res) => {
 
 router.post('/next-question', authenticateToken, async (req, res) => {
   try {
-    const { previousResponses, type, previousScores, previousTopics, usedProblemIds: rawUsedProblemIds } = req.body;
-    const difficulty = req.body.difficulty || 'medium';
+    const { previousResponses, previousScores, previousTopics, usedProblemIds: rawUsedProblemIds } = req.body || {};
+    const type = req.body?.type || req.body?.mode;
+    const difficulty = req.body?.difficulty || 'medium';
 
-    const validTypes = ['technical', 'behavioral', 'system-design', 'coding', 'dsa', 'mixed'];
+    const validTypes = ['technical', 'behavioral', 'hr', 'system-design', 'coding', 'dsa', 'company', 'fresher', 'mixed'];
     if (!type || !validTypes.includes(type)) {
       return res.status(400).json({
         error: 'Invalid interview type',
@@ -376,9 +378,11 @@ router.post('/tiered-hint', (req, res, next) => {
 
 router.post('/complete', authenticateToken, async (req, res) => {
   try {
-    const { type, difficulty, duration, responses } = req.body;
+    const { duration, responses } = req.body || {};
+    const type = req.body?.type || req.body?.mode;
+    const difficulty = req.body?.difficulty || 'medium';
 
-    const validTypes = ['technical', 'behavioral', 'system-design', 'coding', 'dsa', 'mixed'];
+    const validTypes = ['technical', 'behavioral', 'hr', 'system-design', 'coding', 'dsa', 'company', 'fresher', 'mixed'];
     if (!type || !validTypes.includes(type)) {
       return res.status(400).json({
         error: 'Invalid interview type',
@@ -387,7 +391,7 @@ router.post('/complete', authenticateToken, async (req, res) => {
       });
     }
 
-    const validDifficulties = ['easy', 'medium', 'hard', 'adaptive'];
+    const validDifficulties = ['easy', 'medium', 'hard', 'adaptive', 'calibrated'];
     if (!difficulty || !validDifficulties.includes(difficulty)) {
       return res.status(400).json({
         error: 'Invalid difficulty level',

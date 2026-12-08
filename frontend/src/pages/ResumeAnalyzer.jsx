@@ -12,6 +12,20 @@ import { ATSGauge, KeywordTag } from '../features/resume';
 
 export { ATSGauge, KeywordTag };
 
+const createDefaultCreateForm = () => ({
+  fullName: '',
+  email: '',
+  phone: '',
+  location: '',
+  linkedin: '',
+  summary: '',
+  skills: '',
+  education: [{ institution: '', degree: '', location: '', dates: '', gpa: '', coursework: '' }],
+  experience: [{ company: '', title: '', location: '', dates: '', bullets: '' }],
+  projects: [{ name: '', tech: '', dates: '', bullets: '' }],
+  awards: [''],
+});
+
 // ── Main Page ──
 export default function ResumeAnalyzer() {
   const navigate = useNavigate();
@@ -45,24 +59,18 @@ export default function ResumeAnalyzer() {
   const [customSectionMappings, setCustomSectionMappings] = useState({});
   const [generating, setGenerating] = useState(false);
   const [generatedResume, setGeneratedResume] = useState(null);
-  const [createFormData, setCreateFormData] = useState({
-    fullName: '',
-    email: '',
-    phone: '',
-    location: '',
-    linkedin: '',
-    summary: '',
-    skills: '',
-    education: [{ institution: '', degree: '', location: '', dates: '', gpa: '', coursework: '' }],
-    experience: [{ company: '', title: '', location: '', dates: '', bullets: '' }],
-    projects: [{ name: '', tech: '', dates: '', bullets: '' }],
-    awards: [''],
-  });
+  const [copiedShare, setCopiedShare] = useState(false);
+  const shareTimerRef = useRef(null);
+  const [createFormData, setCreateFormData] = useState(createDefaultCreateForm);
 
   // Fetch history on mount
   useEffect(() => {
     if (user) fetchHistory();
   }, [user]);
+
+  useEffect(() => () => {
+    clearTimeout(shareTimerRef.current);
+  }, []);
 
   const buildResumeApiUrl = useCallback(
     (path) => buildApiUrl(path, { rawBaseUrl: import.meta.env.VITE_API_URL || '', apiPrefix: '/api' }),
@@ -1459,13 +1467,33 @@ export default function ResumeAnalyzer() {
                     </p>
                   </div>
                 </div>
-                <button style={{
-                  padding: '8px 18px', borderRadius: 10,
-                  background: 'var(--border)', border: '1px solid var(--border-light)',
-                  color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600,
-                  cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: 6,
-                }}>
-                  <Download size={14} /> Share
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const summaryText = `Resume Analysis (${fileName || 'Resume'}): ATS Score ${analysis.atsScore}% | Fit: ${analysis.keywordMatch?.industryFit || 'N/A'} | Suggestions: ${analysis.suggestions?.length || 0}`;
+                    try {
+                      if (navigator.share) {
+                        await navigator.share({ title: 'PrepLoop Resume Analysis', text: summaryText });
+                      } else if (navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(summaryText);
+                      }
+                      setCopiedShare(true);
+                      clearTimeout(shareTimerRef.current);
+                      shareTimerRef.current = setTimeout(() => setCopiedShare(false), 2000);
+                    } catch {
+                      // Ignore user-cancelled share dialog or clipboard permission denial.
+                    }
+                  }}
+                  style={{
+                    padding: '8px 18px', borderRadius: 10,
+                    background: copiedShare ? 'rgba(16,185,129,0.16)' : 'var(--border)',
+                    border: copiedShare ? '1px solid rgba(16,185,129,0.4)' : '1px solid var(--border-light)',
+                    color: copiedShare ? '#34d399' : 'var(--text-secondary)', fontSize: 12, fontWeight: 600,
+                    cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: 6,
+                  }}
+                >
+                  {copiedShare ? <CheckCircle2 size={14} /> : <Download size={14} />}
+                  {copiedShare ? 'Copied!' : 'Share'}
                 </button>
               </div>
 
@@ -2082,7 +2110,7 @@ export default function ResumeAnalyzer() {
       {mode === 'create' && (
         <div style={{ maxWidth: 900, margin: '0 auto' }}>
           {/* Back button */}
-          <button onClick={() => { setMode('landing'); setSelectedTemplate(null); setCreateFormData({ fullName: '', email: '', phone: '', summary: '', experience: '', education: '', skills: '' }); }} style={{
+          <button onClick={() => { setMode('landing'); setSelectedTemplate(null); setCreateFormData(createDefaultCreateForm()); }} style={{
             marginBottom: 20, padding: '8px 14px', borderRadius: 10,
             background: 'var(--bg-tertiary)', border: '1px solid var(--border)',
             color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600,

@@ -137,7 +137,15 @@ async function scheduleLocal(
 ) {
     try {
         const trigger =
-            triggerSeconds > 0 ? { seconds: triggerSeconds } : null;
+            triggerSeconds > 0
+                ? {
+                      type:
+                          Notifications?.SchedulableTriggerInputTypes
+                              ?.TIME_INTERVAL || "timeInterval",
+                      seconds: triggerSeconds,
+                      ...(Platform.OS === "android" ? { channelId } : {}),
+                  }
+                : null;
 
         await Notifications.scheduleNotificationAsync({
             content: {
@@ -175,9 +183,12 @@ async function scheduleDailyReminder(hour = 20, minute = 0, playSound = true) {
                     : {}),
             },
             trigger: {
+                type:
+                    Notifications?.SchedulableTriggerInputTypes?.DAILY ||
+                    "daily",
                 hour,
                 minute,
-                repeats: true,
+                ...(Platform.OS === "android" ? { channelId: "streaks" } : {}),
             },
         });
     } catch (error) {
@@ -312,7 +323,16 @@ async function showInterviewResult(playSound) {
             sound: playSound ? "default" : false,
             data: { type: "interview_result", playSound },
         },
-        trigger: Platform.OS === "android" ? { channelId } : null,
+        trigger:
+            Platform.OS === "android"
+                ? {
+                      type:
+                          Notifications?.SchedulableTriggerInputTypes
+                              ?.TIME_INTERVAL || "timeInterval",
+                      seconds: 1,
+                      channelId,
+                  }
+                : null,
     });
 }
 

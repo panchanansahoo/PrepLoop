@@ -50,16 +50,17 @@ export default function JDInterviewSetup({ onStartWithJD, _getAuthHeaders, onClo
 
     const handleStart = () => {
         if (parsedData) {
-            const roundQuestions = parsedData.questions.filter(q =>
-                q.round.toLowerCase() === selectedRound.toLowerCase()
+            const questions = parsedData.questions || [];
+            const roundQuestions = questions.filter(q =>
+                (q.round || '').toLowerCase() === (selectedRound || '').toLowerCase()
             );
             onStartWithJD({
-                company: parsedData.parsed.company || 'Custom',
-                role: parsedData.parsed.role || 'SDE',
-                questions: roundQuestions.length > 0 ? roundQuestions : parsedData.questions,
+                company: parsedData.parsed?.company || 'Custom',
+                role: parsedData.parsed?.role || 'SDE',
+                questions: roundQuestions.length > 0 ? roundQuestions : questions,
                 stage: selectedRound || 'Technical',
                 jdContext: jdText.substring(0, 500),
-                parsedSkills: parsedData.parsed.skills || [],
+                parsedSkills: parsedData.parsed?.skills || [],
             });
         }
     };

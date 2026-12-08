@@ -1,9 +1,11 @@
+import crypto from 'crypto';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import './config/env.js';
+import { closePool } from './config/db.js';
 // Comprehensive Improvements
 import { apiCacheMiddleware } from './middleware/apiCache.js';
 import { enhancedSecurity } from './middleware/securityEnhanced.js';
@@ -95,10 +97,20 @@ app.get('/health', (req, res, next) => {
 // Production Prometheus & JSON telemetry metrics endpoint
 app.get('/metrics', (req, res) => {
   const metricsKey = process.env.METRICS_API_KEY;
-  if (process.env.NODE_ENV === 'production' && metricsKey) {
+  if (process.env.NODE_ENV === 'production') {
+    if (!metricsKey) {
+      return res.status(503).json({ error: 'Metrics endpoint disabled: METRICS_API_KEY is not configured' });
+    }
     const authHeader = req.get('Authorization') || '';
-    const providedKey = authHeader.replace(/^Bearer\s+/i, '') || req.query.key;
-    if (providedKey !== metricsKey) {
+    const bearerKey = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const headerKey = bearerKey || (req.get('X-Metrics-Key') || '').trim();
+    const expectedBuf = Buffer.from(metricsKey, 'utf8');
+    const providedBuf = Buffer.from(headerKey, 'utf8');
+    if (
+      !headerKey ||
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
       return res.status(401).json({ error: 'Unauthorized: invalid or missing METRICS_API_KEY' });
     }
   }
@@ -145,7 +157,7 @@ async function initializeServer() {
   try {
     console.log('📦 Initializing API Route Registry...');
     const { createApiRouter } = await import('./routes/index.js');
-    const { authenticateToken } = await import('./middleware/auth.ts');
+    const { authenticateToken, requireAdmin } = await import('./middleware/auth.ts');
     const { errorHandler } = await import('./middleware/errorHandler.js');
     const { healthCheck, readinessCheck } = await import('./middleware/healthCheck.js');
     const interviewModule = await import('./routes/interview.js');
@@ -325,8 +337,12 @@ async function initializeServer() {
     healthCheckHandler = healthCheck;
     readinessCheckHandler = readinessCheck;
 
-    // OpenAPI & Swagger Documentation endpoints
-    app.get('/api/docs/openapi.json', async (_req, res) => {
+    // OpenAPI & Swagger Documentation endpoints (admin-gated in production)
+    const docsAuthGuard = process.env.NODE_ENV === 'production'
+      ? [authenticateToken, requireAdmin]
+      : [(_req, _res, next) => next()];
+
+    app.get('/api/docs/openapi.json', ...docsAuthGuard, async (_req, res) => {
       try {
         const APIDocGenerator = (await import('./utils/apiDocGenerator.js')).default;
         const generator = new APIDocGenerator();
@@ -337,11 +353,17 @@ async function initializeServer() {
       }
     });
 
-    app.get('/api/docs', async (_req, res) => {
+    app.get('/api/docs', ...docsAuthGuard, async (_req, res) => {
       try {
         const APIDocGenerator = (await import('./utils/apiDocGenerator.js')).default;
         const generator = new APIDocGenerator();
         const spec = await generator.generate();
+        const nonce = crypto.randomBytes(16).toString('base64');
+        const safeSpecJson = JSON.stringify(spec).replace(/</g, '\\u003c');
+        res.setHeader(
+          'Content-Security-Policy',
+          `default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'nonce-${nonce}'; style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; img-src 'self' data: https:; frame-ancestors 'none'`
+        );
         res.setHeader('Content-Type', 'text/html');
         res.send(`<!DOCTYPE html>
 <html>
@@ -356,9 +378,9 @@ async function initializeServer() {
 <body>
   <div id="swagger-ui"></div>
   <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-  <script>
+  <script nonce="${nonce}">
     SwaggerUIBundle({
-      spec: ${JSON.stringify(spec)},
+      spec: ${safeSpecJson},
       dom_id: '#swagger-ui',
       deepLinking: true,
       presets: [
@@ -535,6 +557,7 @@ async function startApp() {
         get redisClient() {
           return getRedisClient();
         },
+        closePool,
         deferredJobQueue,
         realtimeInterviewService,
         collaborationService,

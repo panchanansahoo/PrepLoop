@@ -2,7 +2,7 @@ import {useEffect, useRef} from 'react';
 import { Shield } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 
-function AnimatedGauge({ value, size = 140, strokeWidth = 10, color = 'var(--accent)', isLight = false }) {
+function AnimatedGauge({ value, size = 140, strokeWidth = 10, color = '#6366f1', isLight = false }) {
     const canvasRef = useRef(null);
 
     useEffect(() => {

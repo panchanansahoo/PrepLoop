@@ -171,7 +171,7 @@ function PatternGroup({
     );
     const solvedProblems = nonEmptyEntries.reduce(
         (sum, e) => sum + (e.pattern.problems || []).filter(
-            (pr) => solvedSet.has(pr.id) || pr.status === 'solved'
+            (pr) => solvedSet.has(String(pr.id)) || pr.status === 'solved'
         ).length, 0
     );
     const isComplete = totalProblems > 0 && solvedProblems === totalProblems;
@@ -383,7 +383,7 @@ function SubPatternRow({
     const subKey = `${category.id}__${pattern.id}`;
     const isExpanded = !!expandedSubPatterns[subKey];
     const probs = pattern.problems || [];
-    const solvedCount = probs.filter((pr) => solvedSet.has(pr.id) || pr.status === 'solved').length;
+    const solvedCount = probs.filter((pr) => solvedSet.has(String(pr.id)) || pr.status === 'solved').length;
     const isComplete = probs.length > 0 && solvedCount === probs.length;
 
     const filteredProbs = probs.filter((pr) => {
@@ -593,7 +593,7 @@ function ExpandedProblems({ _pattern, filteredProbs, isLight, solvedSet, onSolve
             }}
         >
             {displayed.map((problem, i) => {
-                const isSolved = solvedSet.has(problem.id) || problem.status === 'solved';
+                const isSolved = solvedSet.has(String(problem.id)) || problem.status === 'solved';
                 const dc = DIFF_COLORS[problem.difficulty] || DIFF_COLORS.Medium;
 
                 return (

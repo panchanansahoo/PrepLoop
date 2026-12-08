@@ -96,6 +96,16 @@ router.get('/:roomCode', authenticateToken, validateRequest({ params: peerRoomPa
       return res.status(404).json({ error: 'Peer interview room not found' });
     }
 
+    const isParticipant =
+      room.interviewer_id === req.user.id ||
+      room.candidate_id === req.user.id ||
+      req.user.role === 'admin';
+
+    if (!isParticipant) {
+      const { feedback_notes: _feedbackNotes, scores: _scores, ...redactedRoom } = room;
+      return res.json({ success: true, room: redactedRoom });
+    }
+
     return res.json({ success: true, room });
   } catch (err) {
     logger.error('Error fetching peer room', { error: err.message });
@@ -178,6 +188,15 @@ router.post('/:roomCode/complete', authenticateToken, validateRequest({ params: 
       return res.status(403).json({ error: 'You are not authorized to complete this interview' });
     }
 
+    // Scoring/completion authorization: only interviewer or admin may submit final scores
+    if (room.interviewer_id !== userId && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Only the interviewer or an admin can complete and score this interview' });
+    }
+
+    if (room.status === 'completed' || room.status === 'cancelled') {
+      return res.status(409).json({ error: 'This peer interview room is already closed' });
+    }
+
     const safeCodeSnapshot = typeof codeSnapshot === 'string' ? codeSnapshot.slice(0, MAX_CODE_SNAPSHOT_LENGTH) : '';
     const safeFeedbackNotes = typeof feedbackNotes === 'string' ? feedbackNotes.slice(0, MAX_FEEDBACK_NOTES_LENGTH) : '';
     const safeScores = sanitizePeerInterviewScores(scores);
@@ -192,10 +211,14 @@ router.post('/:roomCode/complete', authenticateToken, validateRequest({ params: 
         completed_at: new Date().toISOString(),
       })
       .eq('id', room.id)
+      .neq('status', 'completed')
       .select()
       .single();
 
-    if (updateError) {
+    if (updateError || !updated) {
+      if (updateError?.code === 'PGRST116') {
+        return res.status(409).json({ error: 'This peer interview room is already closed' });
+      }
       return res.status(500).json({ error: 'Failed to finalize peer interview' });
     }
 

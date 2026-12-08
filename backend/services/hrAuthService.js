@@ -16,21 +16,57 @@ export const getJwtSecret = () => {
   return secret;
 };
 
+const MAX_REVOKED_TOKENS = 10000;
+const DEFAULT_REVOKED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
 export class HrAuthService {
   constructor(dbPool = pool) {
     this.pool = dbPool;
-    this.revokedTokens = new Set();
+    this.revokedTokens = new Map();
+  }
+
+  _pruneRevokedTokens(now = Date.now()) {
+    for (const [key, expiresAt] of this.revokedTokens) {
+      if (expiresAt <= now) {
+        this.revokedTokens.delete(key);
+      }
+    }
+    while (this.revokedTokens.size >= MAX_REVOKED_TOKENS) {
+      const oldestKey = this.revokedTokens.keys().next().value;
+      if (!oldestKey) break;
+      this.revokedTokens.delete(oldestKey);
+    }
   }
 
   revokeToken(tokenOrJti) {
     if (!tokenOrJti) return false;
-    this.revokedTokens.add(tokenOrJti);
+    const now = Date.now();
+    this._pruneRevokedTokens(now);
+    let expiresAt = now + DEFAULT_REVOKED_TTL_MS;
+    if (typeof tokenOrJti === 'string' && tokenOrJti.includes('.')) {
+      try {
+        const decoded = jwt.decode(tokenOrJti);
+        if (decoded?.exp && Number.isFinite(decoded.exp)) {
+          expiresAt = decoded.exp * 1000;
+        }
+      } catch {
+        /* use default TTL */
+      }
+    }
+    if (expiresAt <= now) return true;
+    this.revokedTokens.set(tokenOrJti, expiresAt);
     return true;
   }
 
   isRevoked(tokenOrJti) {
     if (!tokenOrJti) return false;
-    return this.revokedTokens.has(tokenOrJti);
+    const expiresAt = this.revokedTokens.get(tokenOrJti);
+    if (!expiresAt) return false;
+    if (expiresAt <= Date.now()) {
+      this.revokedTokens.delete(tokenOrJti);
+      return false;
+    }
+    return true;
   }
 
   clearRevocations() {
@@ -55,7 +91,7 @@ export class HrAuthService {
     const payload = {
       userId: user.id,
       email: user.email,
-      role: 'hr',
+      role: user.role === 'admin' ? 'admin' : 'hr',
       ...(user.fullName !== undefined ? { fullName: user.fullName } : {}),
       jti: user.jti || crypto.randomBytes(16).toString('hex'),
     };
@@ -249,7 +285,7 @@ export class HrAuthService {
     const result = await this.pool.query(
       `SELECT id, full_name, email, password, role, company, designation, experience_years
        FROM users
-       WHERE email = $1 AND role IN ('hr', 'hr_pending')`,
+       WHERE email = $1 AND role IN ('hr', 'admin', 'hr_pending')`,
       [trimmedEmail]
     );
 

@@ -22,6 +22,7 @@ export default function Contact() {
     });
     const [sending, setSending] = useState(false);
     const [submitted, setSubmitted] = useState(false);
+    const [submittedEmail, setSubmittedEmail] = useState('');
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -36,6 +37,7 @@ export default function Contact() {
             });
 
             if (response.ok) {
+                setSubmittedEmail(formData.email);
                 setSubmitted(true);
                 setFormData({ name: '', email: '', subject: '', message: '' });
             } else {
@@ -131,7 +133,7 @@ export default function Contact() {
                                 </div>
                                 <h3 style={{ fontSize: '24px', marginBottom: '16px' }}>Message Sent!</h3>
                                 <p style={{ color: 'var(--zinc-400)', marginBottom: '32px' }}>
-                                    Thanks for reaching out. We'll get back to you at <strong>{formData.email}</strong> as soon as possible.
+                                    Thanks for reaching out. We'll get back to you at <strong>{submittedEmail}</strong> as soon as possible.
                                 </p>
                                 <button onClick={() => setSubmitted(false)} className="btn btn-outline">Send another message</button>
                             </div>

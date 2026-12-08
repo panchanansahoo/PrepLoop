@@ -6,14 +6,21 @@ export default function InterviewComplete({ interview, onNewInterview }) {
 
   useEffect(() => {
     // Simulate score calculation animation
-    setTimeout(() => {
-      setScoreDetails(interview.scores || {
+    const timer = setTimeout(() => {
+      const raw = interview.scores || {
         overall: 75,
         communication: 78,
         technical: 72,
         problemSolving: 75
+      };
+      setScoreDetails({
+        overall: Number.isFinite(Number(raw.overall)) ? Number(raw.overall) : 75,
+        communication: Number.isFinite(Number(raw.communication)) ? Number(raw.communication) : 78,
+        technical: Number.isFinite(Number(raw.technical)) ? Number(raw.technical) : 72,
+        problemSolving: Number.isFinite(Number(raw.problemSolving)) ? Number(raw.problemSolving) : 75,
       });
     }, 500);
+    return () => clearTimeout(timer);
   }, [interview]);
 
   const getScoreColor = (score) => {
@@ -185,47 +192,44 @@ export default function InterviewComplete({ interview, onNewInterview }) {
         </div>
       )}
 
-      {/* Dynamic Recommendations */}
-      {backendRecommendations && (
-        <div className="bg-gradient-to-br from-blue-900/20 to-purple-900/20 border border-blue-500/30 rounded-lg p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <TrendingUp className="w-5 h-5 text-blue-400" />
-            <h2 className="text-xl font-bold text-white">Personalized Recommendations</h2>
-          </div>
-
-          <p className="text-slate-300 leading-relaxed">{backendRecommendations}</p>
-
-          {/* Fallback static recommendations when no backend data */}
-          {!backendRecommendations && (
-            <div className="space-y-3">
-              {scoreDetails?.communication < 75 && (
-                <div className="flex gap-3 text-slate-300">
-                  <span className="text-blue-400">→</span>
-                  <span>Work on articulation and clarity. Practice speaking slowly and structuring thoughts better.</span>
-                </div>
-              )}
-              {scoreDetails?.technical < 75 && (
-                <div className="flex gap-3 text-slate-300">
-                  <span className="text-blue-400">→</span>
-                  <span>Review fundamental concepts. Solve 5-10 LeetCode problems daily to improve technical depth.</span>
-                </div>
-              )}
-              {scoreDetails?.problemSolving < 75 && (
-                <div className="flex gap-3 text-slate-300">
-                  <span className="text-blue-400">→</span>
-                  <span>Think through problems step by step. Clarify requirements before diving into solutions.</span>
-                </div>
-              )}
-              {scoreDetails?.overall >= 80 && (
-                <div className="flex gap-3 text-green-300">
-                  <span className="text-green-400">✓</span>
-                  <span>Excellent performance! Try a harder difficulty level to challenge yourself further.</span>
-                </div>
-              )}
-            </div>
-          )}
+      {/* Dynamic / Fallback Recommendations */}
+      <div className="bg-gradient-to-br from-blue-900/20 to-purple-900/20 border border-blue-500/30 rounded-lg p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <TrendingUp className="w-5 h-5 text-blue-400" />
+          <h2 className="text-xl font-bold text-white">Personalized Recommendations</h2>
         </div>
-      )}
+
+        {backendRecommendations ? (
+          <p className="text-slate-300 leading-relaxed">{backendRecommendations}</p>
+        ) : (
+          <div className="space-y-3">
+            {scoreDetails?.communication < 75 && (
+              <div className="flex gap-3 text-slate-300">
+                <span className="text-blue-400">→</span>
+                <span>Work on articulation and clarity. Practice speaking slowly and structuring thoughts better.</span>
+              </div>
+            )}
+            {scoreDetails?.technical < 75 && (
+              <div className="flex gap-3 text-slate-300">
+                <span className="text-blue-400">→</span>
+                <span>Review fundamental concepts. Solve 5-10 LeetCode problems daily to improve technical depth.</span>
+              </div>
+            )}
+            {scoreDetails?.problemSolving < 75 && (
+              <div className="flex gap-3 text-slate-300">
+                <span className="text-blue-400">→</span>
+                <span>Think through problems step by step. Clarify requirements before diving into solutions.</span>
+              </div>
+            )}
+            {scoreDetails?.overall >= 80 && (
+              <div className="flex gap-3 text-green-300">
+                <span className="text-green-400">✓</span>
+                <span>Excellent performance! Try a harder difficulty level to challenge yourself further.</span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Recommended Practice Problems */}
       {backendFollowUps && backendFollowUps.length > 0 && (
@@ -280,7 +284,9 @@ export default function InterviewComplete({ interview, onNewInterview }) {
           <div className="space-y-4 max-h-96 overflow-y-auto">
             {interview.responses.map((response, idx) => (
               <div key={idx} className="border border-slate-700 rounded-lg p-4 space-y-2">
-                <p className="text-blue-400 font-bold">Q{idx + 1}: {response.question?.question || 'Question'}</p>
+                <p className="text-blue-400 font-bold">
+                  Q{idx + 1}: {typeof response.question === 'string' ? response.question : response.question?.question || 'Question'}
+                </p>
                 <p className="text-slate-300 text-sm">{response.answer}</p>
               </div>
             ))}

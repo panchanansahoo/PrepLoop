@@ -60,8 +60,8 @@ export default function Library() {
                     page,
                     limit: 20
                 });
-                setBooks(data.books);
-                setTotalPages(data.pagination.totalPages);
+                setBooks(data.books || []);
+                setTotalPages(data?.pagination?.totalPages ?? 1);
             } catch (err) {
                 console.error('Error fetching books:', err);
                 setError('Failed to load books. Please try again.');
@@ -245,7 +245,7 @@ export default function Library() {
             paddingTop: '100px',
             paddingBottom: '80px',
             position: 'relative',
-            overflow: 'hidden'
+            overflowX: 'clip'
         }}>
             <style>{customStyles}</style>
 

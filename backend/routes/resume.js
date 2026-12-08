@@ -7,7 +7,7 @@ import { validateBody } from '../middleware/validateZod.js';
 import { analyzeResumeJobGap } from '../services/resumeGapAnalysisService.ts';
 import { supabaseAdmin } from '../db/supabaseClient.js';
 import { aiCallWithRetry } from '../utils/aiClient.js';
-import { requireValidFileSignature, uploadEndpointsLimiter } from '../middleware/uploadProtection.js';
+import { requireValidFileSignature, sanitizeUploadFilename, uploadEndpointsLimiter } from '../middleware/uploadProtection.js';
 import { aiEndpointsLimiter } from '../middleware/apiRateLimiter.js';
 import { usageQuota } from '../middleware/usageQuota.ts';
 import { sanitizeDocumentForPrompt, fenceUntrustedContent } from '../utils/promptInjectionGuard.js';
@@ -43,6 +43,26 @@ const resumeUploader = multer({
 });
 
 const router = express.Router();
+
+const OLE2_DOC_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+const isOle2DocBuffer = (buffer) =>
+  Buffer.isBuffer(buffer) &&
+  buffer.length >= OLE2_DOC_MAGIC.length &&
+  OLE2_DOC_MAGIC.every((byte, idx) => buffer[idx] === byte);
+
+const resumeSignatureMiddleware = requireValidFileSignature(['pdf', 'docx', 'doc', 'text']);
+const requireResumeFileSignature = (req, res, next) => {
+  if (req.file && Buffer.isBuffer(req.file.buffer)) {
+    const isDocFile =
+      req.file.mimetype === 'application/msword' ||
+      /\.doc$/i.test(req.file.originalname || '');
+    if (isDocFile && isOle2DocBuffer(req.file.buffer)) {
+      req.file.safeName = sanitizeUploadFilename(req.file.originalname, 'doc');
+      return next();
+    }
+  }
+  return resumeSignatureMiddleware(req, res, next);
+};
 
 const groq = process.env.GROQ_API_KEY ? new Groq({
   apiKey: process.env.GROQ_API_KEY,
@@ -324,17 +344,25 @@ function buildStaticAnalysis(resumeText) {
   };
 }
 
-router.post('/analyze', authenticateToken, uploadEndpointsLimiter, aiEndpointsLimiter, usageQuota('ai'), resumeUploader.single('resume'), requireValidFileSignature(['pdf', 'docx', 'doc', 'text']), async (req, res) => {
+router.post('/analyze', authenticateToken, uploadEndpointsLimiter, aiEndpointsLimiter, usageQuota('ai'), resumeUploader.single('resume'), requireResumeFileSignature, async (req, res) => {
   try {
     let resumeText = req.body.resumeText;
     let pageCount = null;
     let isScanned = false;
     
     if (req.file) {
-      const extracted = await extractResumeText(req.file.buffer, req.file.mimetype, req.file.originalname);
-      resumeText = extracted.text;
-      pageCount = extracted.pageCount;
-      isScanned = extracted.isScanned;
+      try {
+        const extracted = await extractResumeText(req.file.buffer, req.file.mimetype, req.file.originalname);
+        resumeText = extracted.text;
+        pageCount = extracted.pageCount;
+        isScanned = extracted.isScanned;
+      } catch (extractErr) {
+        return res.status(422).json({
+          error: 'INVALID_RESUME_DOCUMENT',
+          message: extractErr?.message || 'Could not parse uploaded resume document. Ensure the file is not corrupted or password-protected.',
+          canPaste: true,
+        });
+      }
     }
 
     if (isScanned || typeof resumeText !== 'string' || resumeText.replace(/\s+/g, '').length < 50) {
@@ -1015,9 +1043,15 @@ router.post('/import-linkedin', authenticateToken, uploadEndpointsLimiter, resum
 
     // 1. Handle PDF upload
     if (req.file) {
-      if (req.file.mimetype === 'application/pdf') {
-        const data = await pdf(req.file.buffer);
-        text = data.text;
+      if (req.file.mimetype === 'application/pdf' || /\.pdf$/i.test(req.file.originalname || '')) {
+        try {
+          const data = await pdf(req.file.buffer);
+          text = data.text;
+        } catch (_pdfErr) {
+          return res.status(422).json({
+            error: 'Could not extract text from this PDF file. Please verify it is not corrupted or encrypted.',
+          });
+        }
       } else {
         text = req.file.buffer.toString('utf-8');
       }
@@ -1093,17 +1127,25 @@ router.post('/import-linkedin', authenticateToken, uploadEndpointsLimiter, resum
 /**
  * Phase 1 Endpoint: Section Splitter & "Check Your Sections" (0 LLM Tokens)
  */
-router.post('/parse-sections', authenticateToken, uploadEndpointsLimiter, resumeUploader.single('resume'), requireValidFileSignature(['pdf', 'docx', 'doc', 'text']), async (req, res) => {
+router.post('/parse-sections', authenticateToken, uploadEndpointsLimiter, resumeUploader.single('resume'), requireResumeFileSignature, async (req, res) => {
   try {
     let rawText = req.body.resumeText || '';
     let pageCount = null;
     let isScanned = false;
 
     if (req.file) {
-      const extracted = await extractResumeText(req.file.buffer, req.file.mimetype, req.file.originalname);
-      rawText = extracted.text;
-      pageCount = extracted.pageCount;
-      isScanned = extracted.isScanned;
+      try {
+        const extracted = await extractResumeText(req.file.buffer, req.file.mimetype, req.file.originalname);
+        rawText = extracted.text;
+        pageCount = extracted.pageCount;
+        isScanned = extracted.isScanned;
+      } catch (extractErr) {
+        return res.status(422).json({
+          error: 'INVALID_RESUME_DOCUMENT',
+          message: extractErr?.message || 'Could not parse uploaded resume document. Ensure the file is not corrupted or password-protected.',
+          canPaste: true,
+        });
+      }
     }
 
     if (isScanned || typeof rawText !== 'string' || rawText.replace(/\s+/g, '').length < 50) {

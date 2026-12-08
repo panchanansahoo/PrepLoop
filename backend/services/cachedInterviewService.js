@@ -16,20 +16,22 @@ export class CachedInterviewService {
     // Try to get from cache first
     const cacheKey = `interview_session_${sessionId}`;
     const cachedSession = interviewCache.get(cacheKey);
-    
-    if (cachedSession && cachedSession.user_id === userId) {
+    const cachedOwner = cachedSession?.user_id ?? cachedSession?.userId;
+
+    if (cachedSession && cachedOwner === userId) {
       return cachedSession;
     }
-    
+
     // If not in cache, get from the original service
     const session = await InterviewSimulatorService.getInterviewSession(sessionId, userId);
-    
-    // Cache the result
-    interviewCache.set(cacheKey, session);
-    
-    return session;
+
+    // Cache the result with unified user_id
+    const normalized = session ? { ...session, user_id: session.user_id ?? session.userId ?? userId } : session;
+    interviewCache.set(cacheKey, normalized);
+
+    return normalized;
   }
-  
+
   /**
    * Initialize interview with caching
    */
@@ -51,51 +53,74 @@ export class CachedInterviewService {
       interviewMode,
       totalQuestions
     );
-    
-    // Cache the new session
+
+    // Cache the full session when available, with unified user_id
     const cacheKey = `interview_session_${result.sessionId}`;
-    // We'll cache the session metadata for quick lookup
-    const sessionMetadata = {
-      sessionId: result.sessionId,
-      userId,
-      interviewType,
-      difficulty,
-      companyFocus,
-      stage: result.stage,
-      stageLabel: result.stageLabel
-    };
-    
-    interviewCache.set(cacheKey, sessionMetadata);
-    
+    try {
+      const fullSession = await InterviewSimulatorService.getInterviewSession(result.sessionId, userId);
+      interviewCache.set(cacheKey, {
+        ...fullSession,
+        user_id: fullSession?.user_id ?? userId,
+        userId,
+      });
+    } catch {
+      interviewCache.set(cacheKey, {
+        id: result.sessionId,
+        sessionId: result.sessionId,
+        user_id: userId,
+        userId,
+        interview_type: interviewType,
+        difficulty_level: difficulty,
+        company_focus: companyFocus,
+        stage: result.stage,
+        stageLabel: result.stageLabel,
+      });
+    }
+
     return result;
   }
-  
+
   /**
    * Process interview response with caching
    */
   static async processInterviewResponse(sessionId, userId, candidateResponse, requestId = null, interviewMode = null) {
     try {
       const result = await InterviewSimulatorService.processInterviewResponse(
-        sessionId, 
-        userId, 
-        candidateResponse, 
-        requestId, 
-        interviewMode
-      );
-      
-      // Update cache with latest session state
-      const cacheKey = `interview_session_${sessionId}`;
-      const sessionMetadata = {
         sessionId,
         userId,
-        stage: result.stage,
-        stageLabel: result.stageLabel,
-        current_scores: result.current_scores,
-        continueInterview: result.continueInterview
-      };
-      
-      interviewCache.set(cacheKey, sessionMetadata);
-      
+        candidateResponse,
+        requestId,
+        interviewMode
+      );
+
+      // Update cache with latest full session state
+      const cacheKey = `interview_session_${sessionId}`;
+      try {
+        const updatedSession = await InterviewSimulatorService.getInterviewSession(sessionId, userId);
+        interviewCache.set(cacheKey, {
+          ...updatedSession,
+          user_id: updatedSession?.user_id ?? userId,
+          userId,
+          stage: result.stage,
+          stageLabel: result.stageLabel,
+          current_scores: result.current_scores,
+          continueInterview: result.continueInterview,
+        });
+      } catch {
+        const existing = interviewCache.get(cacheKey) || {};
+        interviewCache.set(cacheKey, {
+          ...existing,
+          id: sessionId,
+          sessionId,
+          user_id: userId,
+          userId,
+          stage: result.stage,
+          stageLabel: result.stageLabel,
+          current_scores: result.current_scores,
+          continueInterview: result.continueInterview,
+        });
+      }
+
       return result;
     } catch (_error) {
       // Return graceful fallback response
