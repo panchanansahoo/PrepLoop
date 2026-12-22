@@ -3,7 +3,7 @@ import './Home.css';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
-import { Brain, Code2, MessageSquare, FileText, TrendingUp, BookOpen, CheckCircle, ChevronDown, ArrowRight, Users, Star, Shield, Zap, Clock, Target, Award, Play, Sparkles, Database, Calculator, Map, Building2, Mic, Globe, BarChart3, Bot, GraduationCap, Trophy, Rocket, ChevronRight, ChevronLeft, Quote, Activity, PenTool, Eye, Gauge, Briefcase, MapPin, ExternalLink, Calendar, Mail, UserCheck, Flame, Layers } from 'lucide-react';
+import { Code2, MessageSquare, CheckCircle, ChevronDown, ArrowRight, Users, Zap, Clock, Target, Award, Sparkles, Database, Calculator, Map, Building2, Mic, Globe, Trophy, Rocket, ChevronRight, ChevronLeft, Quote, Briefcase, MapPin, ExternalLink, Calendar, Mail, UserCheck, Flame, Layers } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
 import { lazyWithRecovery } from '../utils/lazyWithRecovery';

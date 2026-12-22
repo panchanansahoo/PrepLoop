@@ -124,6 +124,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
 
+      - name: Frontend type check
+        run: ./packages/contracts/node_modules/.bin/tsc --noEmit -p frontend/tsconfig.json
+
       - name: Frontend lint
         run: npm run lint --prefix frontend
 

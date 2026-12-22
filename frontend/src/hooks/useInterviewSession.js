@@ -5,7 +5,7 @@ import { useVoiceAI } from "./useVoiceAI";
 import useInterviewIntelligence from "./useInterviewIntelligence";
 import { useAuth } from "../context/AuthContext";
 import { buildAuthHeaders } from "../utils/authHeaders";
-import { useInterviewSilenceManager, CONSECUTIVE_SILENT_THRESHOLD } from "./useInterviewSilenceManager";
+import { CONSECUTIVE_SILENT_THRESHOLD } from "./useInterviewSilenceManager";
 import {
   getThinkingDelayMs,
   getInterviewerReaction,
@@ -16,10 +16,8 @@ import {
   getModeConfig,
   logInterviewTelemetry,
   recordTurnEvent,
-  PACING_MODES,
   classifyCandidateAnswer,
   decideNextTurnAction,
-  STAGE_SILENCE_THRESHOLDS,
   getStageSilenceThreshold,
   STAGE_THOUGHT_STARTERS,
 } from "../pages/aiInterviewTiming";
@@ -2496,8 +2494,9 @@ export function useInterviewSession(options = {}) {
       setInterviewerVisibleMode(activeMode);
     inactiveVideo.pause();
     activeVideo.play().catch(() => { });
+    const playbackTimes = interviewerPlaybackRef.current;
     return () => {
-      interviewerPlaybackRef.current[activeMode] = activeVideo.currentTime || 0;
+      playbackTimes[activeMode] = activeVideo.currentTime || 0;
     };
   }, [aiSpeaking, interviewerVideoReady]);
 

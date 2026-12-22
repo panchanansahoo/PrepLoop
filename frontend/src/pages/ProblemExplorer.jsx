@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Building2, Tag, BarChart3, ArrowUpDown, CheckCircle2, Circle, AlertCircle, ExternalLink, SlidersHorizontal, Bookmark, Shuffle, Zap, Star, Sparkles, ChevronRight, Trophy, ChevronLeft, ListFilter, BookOpen, TrendingUp, Lock, MessageSquare, Play, Code2, List, Target, BarChart2, History, Layout } from 'lucide-react';
+import { Clock, CheckCircle2, Bookmark, Shuffle, Sparkles, Target, BarChart2, History } from 'lucide-react';
 import { PROBLEMS, COMPANIES, TOPICS, PATTERNS, getDifficultyCounts } from '../data/problemsDatabase';
 import { STUDY_PLANS } from '../data/studyPlans';
 import { useTheme } from '../context/ThemeContext';

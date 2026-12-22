@@ -305,8 +305,8 @@ export function cleanTextForSpeech(text, options = {}) {
     clean = clean.replace(/\bO\(n\s*log\s*n\)/gi, 'O of N log N');
     clean = clean.replace(/\bO\(log\s*n\)/gi, 'O of log N');
     clean = clean.replace(/\bO\(([^)]+)\)/gi, 'O of $1');
-    clean = clean.replace(/===?/g, ' equals ');
     clean = clean.replace(/!==?/g, ' does not equal ');
+    clean = clean.replace(/===?/g, ' equals ');
     clean = clean.replace(/&&/g, ' and ');
     clean = clean.replace(/\|\|/g, ' or ');
     clean = clean.replace(/=>/g, ' yields ');

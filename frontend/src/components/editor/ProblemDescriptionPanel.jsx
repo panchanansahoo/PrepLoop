@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { ChevronDown, ChevronRight, Tag, Building2, Target, BarChart3, Lightbulb, BookOpen, ExternalLink, Link2, FileText, Clock, CheckCircle2, Eye, EyeOff, ChevronUp, AlertCircle, Code2, History, ArrowRight } from 'lucide-react';
+import { Lightbulb, BookOpen, Link2, FileText, CheckCircle2, Eye, EyeOff, AlertCircle, Code2, History } from 'lucide-react';
 import { buildAuthHeaders } from '../../utils/authHeaders';
 import { authFetch } from '../../utils/authFetch';
 

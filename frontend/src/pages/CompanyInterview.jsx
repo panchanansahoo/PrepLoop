@@ -1,7 +1,7 @@
 import { updateInterviewHistory } from '../utils/accountStorage';
 import { useState, useRef, useCallback, useEffect, useMemo, lazy, Suspense } from 'react';
 import './CompanyInterview.css';
-import { Mic, MicOff, Video, VideoOff, MessageSquare, Phone, Send, Clock, Users, Sparkles, ChevronRight, ChevronLeft, Star, TrendingUp, CheckCircle, AlertCircle, BarChart3, RefreshCw, ArrowLeft, Volume2, X, Monitor, MoreVertical, Hand, SmilePlus, Lightbulb, Target, Brain, Award, Zap, Timer, Eye, Code2, Shield, Bookmark, Settings } from 'lucide-react';
+import { Mic, MicOff, Video, VideoOff, MessageSquare, Phone, Send, Clock, Users, Sparkles, ChevronRight, AlertCircle, BarChart3, ArrowLeft, Volume2, X, Lightbulb, Brain, Zap, Timer, Eye, Code2, Settings } from 'lucide-react';
 import { Upload, FileText } from 'lucide-react';
 import { COMPANIES, STAGES, ROLES, DIFFICULTIES } from '../data/companyPrepMeta';
 import { useAuth } from '../context/AuthContext';
@@ -14,7 +14,6 @@ import AICopilot from '../components/AICopilot';
 const CodeEditorPanel = lazy(() => import('../components/CodeEditorPanel'));
 import CompanyInterviewSummary from '../components/interview/CompanyInterviewSummary';
 import ProctoringManager from '../components/ProctoringManager';
-import DetailedReport from '../components/interview/DetailedReport';
 
 import MicLevel from '../components/interview/MicLevel';
 import {
