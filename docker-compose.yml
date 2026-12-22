@@ -35,6 +35,8 @@ services:
       - RAZORPAY_KEY_ID=${RAZORPAY_KEY_ID}
       - RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
       - JWT_SECRET=${JWT_SECRET:-local-dev-jwt-secret-with-at-least-32-chars-long}
+      - PREP_AGENT_URL=${PREP_AGENT_URL:-http://prep-agent:8100}
+      - PREP_AGENT_TOKEN=${PREP_AGENT_TOKEN}
       - ADMIN_EMAILS=${ADMIN_EMAILS:-admin@preploop.local}
       # Local dev: use Docker Redis. Production: use UPSTASH_REDIS_REST_URL instead.
       - REDIS_URL=redis://:devredispassword@redis:6379
@@ -53,6 +55,21 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  prep-agent:
+    profiles: [prep]
+    image: ${PREP_AGENT_IMAGE:-preploop-capstone:1.0.0}
+    environment:
+      PREP_AGENT_TOKEN: ${PREP_AGENT_TOKEN}
+      PREP_STORAGE_URL: http://backend:5000/api/resume/prep-sheets/internal
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+      LANGFUSE_HOST: ${LANGFUSE_BASE_URL:-${LANGFUSE_HOST:-https://cloud.langfuse.com}}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [preploop-network]
 
   redis:
     image: redis:7-alpine

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import PrepSheet from './PrepSheet';
+import PrepSheetHistory from './PrepSheetHistory';
 import { ResumeGapAnalysisRequestSchema } from '@preploop/contracts/jobs';
-import { AlertTriangle, CheckCircle2, Loader2, Sparkles, Target, X } from 'lucide-react';
+import { AlertTriangle, Loader2, Sparkles, Target, X } from 'lucide-react';
 import { authFetch } from '../utils/authFetch';
 import { buildApiUrl } from '../utils/safeApiUrl';
 
@@ -20,6 +21,16 @@ export default function ResumeGapAnalyzerModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  const [view, setView] = useState('form');
+  const dialog = useRef(null);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!isOpen || !element) return;
+    if (element.showModal) element.showModal();
+    else element.setAttribute('open', '');
+    return () => element.close?.();
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -30,6 +41,8 @@ export default function ResumeGapAnalyzerModal({
       setResumeText(initialResumeText);
     }
     setError('');
+    setView('form');
+    setResult(null);
   }, [isOpen, initialJobTitle, initialCompany, initialJobDescription, initialResumeText]);
 
   if (!isOpen) return null;
@@ -44,14 +57,18 @@ export default function ResumeGapAnalyzerModal({
       company: company || undefined,
     });
     if (!parsed.success) {
-      setError(parsed.error.issues?.[0]?.message || 'Please provide valid resume and job description text.');
+      setError(
+        parsed.error.issues?.[0]?.message || 'Please provide valid resume and job description text.'
+      );
       return;
     }
 
+    setResult(null);
     setLoading(true);
     try {
       const res = await authFetch(buildApiUrl('/resume/gap-analysis'), {
         method: 'POST',
+        timeoutMs: 340000,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(parsed.data),
       });
@@ -60,6 +77,7 @@ export default function ResumeGapAnalyzerModal({
         throw new Error(data?.error || 'Failed to analyze resume fit');
       }
       setResult(data);
+      setView('sheet');
     } catch (err) {
       setError(err.message || 'Unable to analyze resume fit right now.');
     } finally {
@@ -68,27 +86,67 @@ export default function ResumeGapAnalyzerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close resume gap analysis"
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-        >
-          <X size={18} />
-        </button>
+    <dialog
+      ref={dialog}
+      onCancel={onClose}
+      aria-label="Resume and job description"
+      className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl backdrop:bg-black/70 sm:p-6"
+    >
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close resume gap analysis"
+        className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+      >
+        <X size={18} />
+      </button>
 
-        <div className="flex items-center gap-2.5 mb-4">
-          <div className="rounded-xl bg-indigo-500/20 p-2 text-indigo-400">
-            <Target size={20} />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-white">Resume ↔ Job Description Fit Analysis</h2>
-            <p className="text-xs text-slate-400">Identify missing skills, talking points, and tailored interview questions.</p>
-          </div>
+      <div className="mb-4 flex items-center gap-2.5 pr-7">
+        <div className="rounded-xl bg-indigo-500/20 p-2 text-indigo-400">
+          <Target size={20} />
         </div>
+        <div>
+          <h2 className="text-lg font-bold text-white">Resume fit &amp; interview prep</h2>
+          <p className="text-xs text-slate-400">
+            Identify missing skills, talking points, and tailored interview questions.
+          </p>
+        </div>
+      </div>
 
+      <nav aria-label="Prep sheets" className="mb-5 flex gap-5 border-b border-slate-700 text-sm">
+        {[
+          ['form', 'New analysis'],
+          ['history', 'Saved sheets'],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            disabled={loading}
+            aria-current={view === key ? 'page' : undefined}
+            className={
+              view === key
+                ? 'border-b-2 border-indigo-400 pb-2 text-indigo-200'
+                : 'pb-2 text-slate-300'
+            }
+            onClick={() => {
+              setView(key);
+              setError('');
+            }}
+          >
+            {label}
+          </button>
+        ))}
+        {result && (
+          <button
+            disabled={loading}
+            className="pb-2 text-indigo-200"
+            onClick={() => setView('sheet')}
+          >
+            Prep sheet
+          </button>
+        )}
+      </nav>
+
+      {view === 'form' && (
         <form onSubmit={handleAnalyze} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
@@ -111,6 +169,7 @@ export default function ResumeGapAnalyzerModal({
             <label className="block text-xs font-medium text-slate-300 mb-1">Job Description</label>
             <textarea
               rows={4}
+              aria-label="Job Description"
               value={jobDescription}
               onChange={(e) => setJobDescription(e.target.value)}
               placeholder="Paste the job description or required skills..."
@@ -119,9 +178,12 @@ export default function ResumeGapAnalyzerModal({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Your Resume Text</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1">
+              Your Resume Text
+            </label>
             <textarea
               rows={4}
+              aria-label="Your Resume Text"
               value={resumeText}
               onChange={(e) => setResumeText(e.target.value)}
               placeholder="Paste your resume summary, experience, and skills..."
@@ -143,91 +205,30 @@ export default function ResumeGapAnalyzerModal({
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
             >
               {loading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-              {loading ? 'Analyzing Fit...' : 'Analyze My Resume Fit'}
+              {loading ? 'Analyzing and saving…' : 'Analyze My Resume Fit'}
             </button>
           </div>
         </form>
+      )}
 
-        {result && (
-          <div className="mt-6 space-y-4 border-t border-slate-800 pt-5">
-            <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-              <div>
-                <p className="text-xs uppercase tracking-wider text-slate-400">Overall Fit Score</p>
-                <p className="text-3xl font-bold text-white">{result.matchScore}%</p>
-              </div>
-              <div className="w-48 h-2.5 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-indigo-500 to-emerald-400"
-                  style={{ width: `${Math.min(100, Math.max(0, result.matchScore))}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-2 flex items-center gap-1.5">
-                  <CheckCircle2 size={14} /> Matched Skills
-                </h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {(result.matchedSkills || []).length > 0 ? (
-                    result.matchedSkills.map((skill) => (
-                      <span key={skill} className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs text-emerald-300">
-                        {skill}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-xs text-slate-500">No direct keyword matches detected.</span>
-                  )}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-400 mb-2 flex items-center gap-1.5">
-                  <AlertTriangle size={14} /> Missing / Gap Skills
-                </h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {(result.missingSkills || []).length > 0 ? (
-                    result.missingSkills.map((skill) => (
-                      <span key={skill} className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs text-amber-300">
-                        {skill}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-xs text-slate-500">Great coverage! No major skill gaps found.</span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-300 mb-2">
-                Suggested Talking Points
-              </h3>
-              <ul className="list-disc pl-5 space-y-1 text-xs text-slate-300">
-                {(result.talkingPoints || []).map((pt, idx) => (
-                  <li key={idx}>{pt}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-purple-300">
-                  Tailored Practice Questions
-                </h3>
-                <Link to="/ai-interview" className="text-xs font-medium text-purple-400 hover:text-purple-300">
-                  Practice in AI Interview →
-                </Link>
-              </div>
-              <ul className="list-decimal pl-5 space-y-1 text-xs text-slate-300">
-                {(result.practiceQuestions || []).map((q, idx) => (
-                  <li key={idx}>{q}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+      {view === 'sheet' && result && (
+        <PrepSheet
+          key={result.analysisId}
+          result={result}
+          onSaved={() =>
+            setResult((current) => ({ ...current, saved: true, retryTicket: undefined }))
+          }
+        />
+      )}
+      {view === 'history' && (
+        <PrepSheetHistory
+          onOpen={(sheet) => {
+            setResult(sheet);
+            setView('sheet');
+          }}
+          onRemove={(id) => setResult((current) => (current?.analysisId === id ? null : current))}
+        />
+      )}
+    </dialog>
   );
 }

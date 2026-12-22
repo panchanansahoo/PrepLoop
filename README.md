@@ -11,6 +11,8 @@
   </p>
 </div>
 
+For the resume skill-gap agent, see [Connect AI Job Copilot to the standalone capstone](docs/prep-agent.md).
+
 ---
 
 **PrepLoop** is a comprehensive, AI-driven platform tailored for modern interview preparation. We combine real-time voice interviews, in-browser coding playgrounds, curated company question banks, and personalized coaching to help candidates land their dream roles.

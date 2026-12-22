@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeSm2NextReview } from '../../services/spacedRepetitionService.ts';
-import { computeDeterministicGapAnalysis } from '../../services/resumeGapAnalysisService.ts';
+import { PrepSheetSchema } from '@preploop/contracts/jobs';
 
 describe('Phase 2 Features — SM-2 Spaced Repetition & Resume-JD Gap Analysis', () => {
   describe('F2-1: computeSm2NextReview (SM-2)', () => {
@@ -39,33 +39,24 @@ describe('Phase 2 Features — SM-2 Spaced Repetition & Resume-JD Gap Analysis',
     });
   });
 
-  describe('F2-2: computeDeterministicGapAnalysis', () => {
-    it('identifies matched and missing skills and computes realistic matchScore', () => {
-      const result = computeDeterministicGapAnalysis({
-        resumeText: 'Senior engineer skilled in JavaScript, TypeScript, React, Node.js, and PostgreSQL with REST APIs.',
-        jobDescription: 'Looking for a Full Stack Engineer with React, TypeScript, Node.js, Docker, Kubernetes, and AWS experience.',
-        jobTitle: 'Full Stack Engineer',
-        company: 'Acme',
-      });
-
-      expect(result.source).toBe('deterministic');
-      expect(result.matchedSkills).toEqual(expect.arrayContaining(['react', 'typescript', 'node.js']));
-      expect(result.missingSkills).toEqual(expect.arrayContaining(['docker', 'kubernetes', 'aws']));
-      expect(result.matchScore).toBeGreaterThan(0);
-      expect(result.matchScore).toBeLessThan(100);
-      expect(result.talkingPoints.length).toBeGreaterThan(0);
-      expect(result.practiceQuestions.length).toBeGreaterThan(0);
+  describe('F2-2: deterministic coverage contract', () => {
+    const sheet = {
+      analysisId: '018f5f0b-b461-7c05-b8ce-cda48a119f78', jobTitle: 'Full Stack Engineer',
+      createdAt: '2026-01-01T00:00:00Z', matchedSkills: ['React', 'TypeScript', 'Node.js'],
+      missingSkills: ['Docker', 'Kubernetes', 'AWS'], matchScore: 50,
+      talkingPoints: ['Explain project impact'],
+      practiceQuestions: [{ question: 'How would you deploy?', hint: 'Start small.', sample_answer: 'Use a staged rollout.' }],
+    };
+    it('requires the exact score for 3 of 6', () => {
+      expect(PrepSheetSchema.parse(sheet).matchScore).toBe(50);
+      expect(PrepSheetSchema.safeParse({ ...sheet, matchScore: 51 }).success).toBe(false);
     });
-
-    it('handles non-technical job descriptions gracefully via word overlap fallback', () => {
-      const result = computeDeterministicGapAnalysis({
-        resumeText: 'Managed cross-functional product launches, roadmap planning, and stakeholder communication.',
-        jobDescription: 'Seeking product manager for roadmap planning, stakeholder communication, and analytics.',
-      });
-
-      expect(result.matchScore).toBeGreaterThanOrEqual(0);
-      expect(result.matchScore).toBeLessThanOrEqual(100);
-      expect(result.practiceQuestions.length).toBeGreaterThan(0);
+    it('separates no known requirements from zero matches', () => {
+      const empty = { ...sheet, matchedSkills: [], missingSkills: [], matchScore: null };
+      expect(PrepSheetSchema.parse(empty).matchScore).toBeNull();
+      expect(PrepSheetSchema.safeParse({ ...empty, matchScore: 0 }).success).toBe(false);
+      expect(PrepSheetSchema.parse({ ...sheet, matchedSkills: [], matchScore: 0 }).matchScore).toBe(0);
+      expect(PrepSheetSchema.safeParse({ ...sheet, practiceQuestions: ['question only'] }).success).toBe(false);
     });
   });
 });

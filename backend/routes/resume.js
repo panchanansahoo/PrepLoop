@@ -5,6 +5,7 @@ import { ResumeGapAnalysisRequestSchema } from '@preploop/contracts/jobs';
 import { authenticateToken } from '../middleware/auth.ts';
 import { validateBody } from '../middleware/validateZod.js';
 import { analyzeResumeJobGap } from '../services/resumeGapAnalysisService.ts';
+import prepSheets from './prepSheets.js';
 import { supabaseAdmin } from '../db/supabaseClient.js';
 import { aiCallWithRetry } from '../utils/aiClient.js';
 import { requireValidFileSignature, sanitizeUploadFilename, uploadEndpointsLimiter } from '../middleware/uploadProtection.js';
@@ -43,6 +44,7 @@ const resumeUploader = multer({
 });
 
 const router = express.Router();
+router.use('/prep-sheets', prepSheets);
 
 const OLE2_DOC_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const isOle2DocBuffer = (buffer) =>
@@ -1240,11 +1242,11 @@ router.post('/verify-rewrite', authenticateToken, (req, res) => {
  */
 router.post('/gap-analysis', authenticateToken, aiEndpointsLimiter, usageQuota('ai'), validateBody(ResumeGapAnalysisRequestSchema), async (req, res) => {
   try {
-    const result = await analyzeResumeJobGap(req.body);
+    res.set('Cache-Control', 'private, no-store');
+    const result = await analyzeResumeJobGap(req.body, req.user.id);
     return res.json(result);
-  } catch (error) {
-    console.error('Resume gap analysis error:', error);
-    return res.status(500).json({ error: 'Failed to analyze resume fit' });
+  } catch {
+    return res.status(503).json({ error: 'Prep agent unavailable. Please retry shortly.' });
   }
 });
 

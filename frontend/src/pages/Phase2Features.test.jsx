@@ -57,10 +57,11 @@ describe('Phase 2 Frontend Components', () => {
       ok: true,
       json: async () => ({
         matchScore: 75,
-        matchedSkills: ['react', 'typescript'],
+        analysisId: 'test', saved: true, createdAt: '2026-01-01T00:00:00Z',
+        matchedSkills: ['react', 'typescript', 'node.js'],
         missingSkills: ['docker'],
         talkingPoints: ['Highlight React performance wins'],
-        practiceQuestions: ['How do you containerize a React + Node app?'],
+        practiceQuestions: [{ question: 'How do you containerize a React + Node app?', hint: 'Consider layers', sample_answer: 'Use a multi-stage build' }],
       }),
     });
 
@@ -80,6 +81,12 @@ describe('Phase 2 Frontend Components', () => {
     fireEvent.click(screen.getByRole('button', { name: /Analyze My Resume Fit/i }));
     expect(await screen.findByText('75%')).toBeInTheDocument();
     expect(screen.getByText('docker')).toBeInTheDocument();
+    expect(screen.getByText('3 of 4 skills matched')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Hint'));
+    expect(screen.getByText('Consider layers')).toBeVisible();
+    fireEvent.click(screen.getByText('Sample answer'));
+    expect(screen.getByText('Use a multi-stage build')).toBeVisible();
+    expect(screen.getByText(/Saved to history/)).toBeInTheDocument();
     expect(screen.getByText('Highlight React performance wins')).toBeInTheDocument();
   });
 

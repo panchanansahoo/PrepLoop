@@ -8,6 +8,9 @@ if (existsSync(e2eEnvFile) && typeof process.loadEnvFile === 'function') {
   process.loadEnvFile(e2eEnvFile);
 }
 
+const port = Number(process.env.PLAYWRIGHT_PORT);
+const baseURL = port ? 'http://127.0.0.1:' + port : 'http://localhost:5173';
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
@@ -16,7 +19,7 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: 'html',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     launchOptions: {
@@ -26,7 +29,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: { ...devices['Desktop Chrome'], ...(process.env.PLAYWRIGHT_CHROME_CHANNEL && { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL }) },
     },
     {
       name: 'firefox',
@@ -38,8 +41,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev',
-    url: 'http://localhost:5173',
+    command: port ? 'npm run dev -- --host 127.0.0.1 --port ' + port + ' --strictPort' : 'npm run dev',
+    url: baseURL,
     reuseExistingServer: !process.env.CI,
   },
 });

@@ -46,3 +46,28 @@ export type JobApplicationStatus = z.infer<typeof JobApplicationStatusSchema>;
 export type CreateJobApplicationInput = z.infer<typeof CreateJobApplicationSchema>;
 export type UpdateJobApplicationInput = z.infer<typeof UpdateJobApplicationSchema>;
 export type ResumeGapAnalysisRequest = z.infer<typeof ResumeGapAnalysisRequestSchema>;
+
+const practiceText = z.string().trim().min(1).max(2000);
+const skillList = z.array(z.string().trim().min(1).max(80)).max(512);
+
+export const PrepSheetSchema = z.object({
+  analysisId: z.string().uuid(),
+  createdAt: z.string().datetime({ offset: true }),
+  jobTitle: z.string().max(160),
+  matchScore: z.number().int().min(0).max(100).nullable(),
+  matchedSkills: skillList,
+  missingSkills: skillList,
+  talkingPoints: z.array(practiceText).min(1).max(6),
+  practiceQuestions: z.array(z.object({
+    question: practiceText,
+    hint: practiceText,
+    sample_answer: practiceText,
+  }).strict()).min(1).max(6),
+}).strict().refine(({ matchScore, matchedSkills, missingSkills }) => {
+  const all = [...matchedSkills, ...missingSkills];
+  return new Set(all).size === all.length &&
+    matchScore === (all.length ? Math.round(100 * matchedSkills.length / all.length) : null);
+}, 'Coverage must agree with distinct matched and missing skills');
+
+export const AgentResultSchema = z.object({ sheet: PrepSheetSchema, saved: z.boolean() }).strict();
+export type PrepSheet = z.infer<typeof PrepSheetSchema>;
