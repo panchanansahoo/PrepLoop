@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, ChevronRight, ChevronDown, Play, ExternalLink, CheckCircle2, Code2, Sparkles, Layers } from 'lucide-react';
+import { BookOpen, ChevronRight, ChevronDown, ExternalLink, CheckCircle2, Code2, Layers } from 'lucide-react';
 
 /**
  * SubPatternList — Groups sub-patterns by their parent pattern prefix.

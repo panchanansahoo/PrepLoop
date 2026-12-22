@@ -1,4 +1,4 @@
-import React, { memo, useState, useEffect, useRef, useCallback } from 'react';
+import { memo, useState, useEffect, useRef, useCallback } from 'react';
 import {
     Sparkles,
     Mic,
@@ -13,7 +13,6 @@ import {
     Radio,
     RefreshCw,
     Info,
-    ExternalLink,
 } from 'lucide-react';
 
 /**

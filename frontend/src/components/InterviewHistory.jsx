@@ -1,5 +1,4 @@
 import { useAuth } from '../context/AuthContext';
-import { readInterviewHistory } from '../utils/accountStorage';
 import { useEffect, useState } from 'react';
 import { Calendar, TrendingUp, Filter, ChevronRight, Clock } from 'lucide-react';
 

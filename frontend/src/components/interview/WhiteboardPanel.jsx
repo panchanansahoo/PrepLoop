@@ -7,7 +7,6 @@ import {
   RotateCcw,
   Trash2,
   Download,
-  Palette,
 } from 'lucide-react';
 
 const COLORS = [

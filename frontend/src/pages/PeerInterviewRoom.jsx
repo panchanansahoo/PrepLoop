@@ -15,7 +15,6 @@ import {
   Clock,
   Sparkles,
   ArrowLeft,
-  Settings,
   CheckCircle2,
 } from 'lucide-react';
 import { usePeerInterview, DEFAULT_ICE_SERVERS, getIceServers } from '../hooks/usePeerInterview';

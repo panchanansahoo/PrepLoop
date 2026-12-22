@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, BookOpen, Zap, Sparkles, Target, Check, ChevronRight, Clock, Lightbulb, Eye, EyeOff, RotateCcw, Timer, CheckCircle2, XCircle, ChevronDown } from 'lucide-react';
+import { ArrowLeft, BookOpen, Zap, Sparkles, Target, Check, ChevronRight, Lightbulb, Eye, EyeOff, RotateCcw, Timer, CheckCircle2, XCircle, ChevronDown } from 'lucide-react';
 import { getTopicById } from '../data/learningPathData';
 import {
     getTopicProgress, markTheoryComplete, markMethodLearned,

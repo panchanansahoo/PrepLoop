@@ -1,4 +1,3 @@
-import React from 'react';
 
 export function LoadingSpinner({ size = 'md', message, className = '' }) {
     const sizeMap = {

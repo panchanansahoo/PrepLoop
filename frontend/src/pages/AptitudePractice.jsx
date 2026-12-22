@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Clock, Zap, BookOpen, Target, Calculator, Hash, Check, X, Bookmark, BookmarkCheck, Grid3X3, Send, Lightbulb, FileText } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Clock, Zap, BookOpen, Target, Calculator, Check, X, Bookmark, BookmarkCheck, Grid3X3, Send, Lightbulb, FileText } from 'lucide-react';
 import {
     APTITUDE_CATEGORIES, getCategoryQuestions, getSubcategoryQuestions,
     getAllQuestions, filterByDifficulty, getRandomQuestions, FORMULA_SHEETS
