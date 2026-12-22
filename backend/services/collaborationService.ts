@@ -750,11 +750,15 @@ export class CollaborationService {
       (this.wss as any).clients?.forEach((client: any) => {
         try {
           client.terminate();
-        } catch {}
+        } catch (err: any) {
+          logger.debug('Failed to terminate collaboration socket client during shutdown', { error: err?.message });
+        }
       });
       try {
         this.wss.close();
-      } catch {}
+      } catch (err: any) {
+        logger.debug('Failed to close collaboration WebSocket server during shutdown', { error: err?.message });
+      }
       this.wss = null;
     }
     this.sessions.clear();

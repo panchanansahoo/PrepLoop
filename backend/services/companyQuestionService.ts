@@ -7,6 +7,9 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { getRedisClient } from '../config/redis.ts';
+import { createLogger } from '../utils/structuredLogger.js';
+
+const logger = createLogger('company-question-service');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -153,7 +156,9 @@ async function resolveQuestionModule(): Promise<{ metaMod: any; qsMod: any } | n
         metaMod = await import(/* @vite-ignore */ pathToFileURL(candidate).href);
         break;
       }
-    } catch (_) {}
+    } catch (err: any) {
+      logger.debug('Company question metadata candidate import failed', { candidate, error: err?.message });
+    }
   }
   for (const candidate of candidatesQs) {
     try {
@@ -161,7 +166,9 @@ async function resolveQuestionModule(): Promise<{ metaMod: any; qsMod: any } | n
         qsMod = await import(/* @vite-ignore */ pathToFileURL(candidate).href);
         break;
       }
-    } catch (_) {}
+    } catch (err: any) {
+      logger.debug('Company question metadata candidate import failed', { candidate, error: err?.message });
+    }
   }
 
   if (metaMod || qsMod) return { metaMod, qsMod };
@@ -189,7 +196,7 @@ export async function loadQuestionData(): Promise<void> {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
           questionCache = parsed;
-          console.log(`✅ Company Question Bank loaded from ${path.basename(candidate)}: ${questionCache.length} questions`);
+          logger.info('Company Question Bank loaded from JSON', { file: path.basename(candidate), count: questionCache.length });
           break;
         }
       }
@@ -224,7 +231,7 @@ export async function loadQuestionData(): Promise<void> {
         if (companiesList === null && Array.isArray(dataModules.metaMod?.COMPANIES)) {
           companiesList = dataModules.metaMod.COMPANIES;
         }
-        console.log(`✅ Company Question Bank loaded from JS module: ${questionCache.length} questions`);
+        logger.info('Company Question Bank loaded from JS module', { count: questionCache.length });
       } catch (error: any) {
         console.error('Failed to parse company question data from JS module:', error.message);
       }
@@ -263,9 +270,13 @@ export async function getFilteredQuestions(
       if (cached) {
         try {
           return JSON.parse(cached);
-        } catch (_) {}
+        } catch (err: any) {
+          logger.debug('Failed to parse cached company questions JSON', { error: err?.message });
+        }
       }
-    } catch (_) {}
+    } catch (err: any) {
+      logger.debug('Redis read failed for company questions cache', { error: err?.message });
+    }
   }
   await loadQuestionData();
 
@@ -307,7 +318,9 @@ export async function getFilteredQuestions(
   if (redis && filtered && filtered.length > 0) {
     try {
       await redis.set(cacheKey, JSON.stringify(filtered), { EX: 3600 });
-    } catch (_) {}
+    } catch (err: any) {
+      logger.debug('Redis write failed for filtered company questions cache', { cacheKey, error: err?.message });
+    }
   }
   return filtered;
 }
@@ -403,9 +416,13 @@ export async function getPaginatedQuestions(
       if (cached) {
         try {
           return JSON.parse(cached);
-        } catch (_) {}
+        } catch (err: any) {
+          logger.debug('Failed to parse cached company questions JSON', { error: err?.message });
+        }
       }
-    } catch (_) {}
+    } catch (err: any) {
+      logger.debug('Redis read failed for company questions cache', { error: err?.message });
+    }
   }
 
   // 2. Check in-memory query cache
@@ -486,7 +503,9 @@ export async function getPaginatedQuestions(
   if (redis && total > 0) {
     try {
       await redis.set(cacheKey, JSON.stringify(result), { EX: 1800 });
-    } catch (_) {}
+    } catch (err: any) {
+      logger.debug('Redis write failed for company question set cache', { cacheKey, error: err?.message });
+    }
   }
 
   if (queryResultCache.size >= MAX_QUERY_CACHE_SIZE) {

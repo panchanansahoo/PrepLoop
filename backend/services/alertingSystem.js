@@ -403,7 +403,9 @@ class AlertingSystem {
         duration: `${Math.round(incident.duration / 1000)}s`,
         alertCount: incident.count,
       },
-    }).catch(() => {});
+    }).catch((err) => {
+      logger.warn('Failed to send incident recovery alert', { incidentId, metric: incident.metric, error: err?.message });
+    });
 
     return true;
   }

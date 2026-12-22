@@ -303,34 +303,31 @@ describe('PrepLoop Dedicated Security Testing Suite (10 Critical Domains)', () =
   // ==========================================================================
   describe('4. API Validation & Schema Enforcement Tests', () => {
     it('validates peer interview room payload and defaults safe values', () => {
-      const valid = createPeerRoomSchema.validate({ problemId: 'two-sum', language: 'python' });
-      expect(valid.error).toBeUndefined();
-      expect(valid.value.language).toBe('python');
+      const valid = createPeerRoomSchema.safeParse({ problemId: 'two-sum', language: 'python' });
+      expect(valid.success).toBe(true);
+      if (valid.success) {
+        expect(valid.data.language).toBe('python');
+      }
 
-      const invalidLang = createPeerRoomSchema.validate({ problemId: 'two-sum', language: 'bash' });
-      expect(invalidLang.error).toBeDefined();
+      const invalidLang = createPeerRoomSchema.safeParse({ problemId: 'two-sum', language: 'bash' });
+      expect(invalidLang.success).toBe(false);
     });
 
     it('validates peer room code format (rejects malicious injection strings)', () => {
-      const valid = peerRoomParamSchema.validate({ roomCode: 'PREP-9X7Y2Z' });
-      expect(valid.error).toBeUndefined();
-
-      const sqlInjectionCode = peerRoomParamSchema.validate({ roomCode: "PREP'; DROP TABLE--" });
-      expect(sqlInjectionCode.error).toBeDefined();
+      expect(peerRoomParamSchema.safeParse({ roomCode: 'PREP-9X7Y2Z' }).success).toBe(true);
+      expect(peerRoomParamSchema.safeParse({ roomCode: "PREP'; DROP TABLE--" }).success).toBe(false);
     });
 
     it('validates API key creation schema and enforces allowed scopes', () => {
-      const valid = createApiKeySchema.validate({
+      expect(createApiKeySchema.safeParse({
         name: 'CI Integration Bot',
         scopes: ['interviews:read'],
-      });
-      expect(valid.error).toBeUndefined();
+      }).success).toBe(true);
 
-      const invalidScope = createApiKeySchema.validate({
+      expect(createApiKeySchema.safeParse({
         name: 'Evil Bot',
         scopes: ['superadmin:all', 'drop:database'],
-      });
-      expect(invalidScope.error).toBeDefined();
+      }).success).toBe(false);
     });
 
     it('rejects SQL injection table names via dbOptimizer table allowlist', async () => {

@@ -265,7 +265,9 @@ export async function loadSessionAsync(sessionId) {
       if (remoteData) {
         const session = parseAndValidateSession(remoteData, sessionId);
         if (!session) {
-          await redis.del(fullKey).catch(() => {});
+          await redis.del(fullKey).catch((err) => {
+            logger.debug('Failed to delete invalid session from Node-Redis', { sessionId, error: err?.message });
+          });
           return null;
         }
         return session;
@@ -283,7 +285,9 @@ export async function loadSessionAsync(sessionId) {
       if (remoteData) {
         const session = parseAndValidateSession(remoteData, sessionId);
         if (!session) {
-          await upstash.del(fullKey).catch(() => {});
+          await upstash.del(fullKey).catch((err) => {
+            logger.debug('Failed to delete invalid session from Upstash', { sessionId, error: err?.message });
+          });
           return null;
         }
         return session;
@@ -300,7 +304,9 @@ export async function loadSessionAsync(sessionId) {
       if (remoteData) {
         const session = parseAndValidateSession(remoteData, sessionId);
         if (!session) {
-          await cacheManager.delete(fullKey).catch(() => {});
+          await cacheManager.delete(fullKey).catch((err) => {
+            logger.debug('Failed to delete invalid session from cacheManager', { sessionId, error: err?.message });
+          });
           return null;
         }
         return session;

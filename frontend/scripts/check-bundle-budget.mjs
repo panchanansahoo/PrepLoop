@@ -2,18 +2,18 @@ import { readdir, stat } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 
 const assetsDir = join(process.cwd(), 'dist', 'assets');
-const DEFAULT_MAX_BYTES = Number(process.env.MAX_FRONTEND_ASSET_BYTES || 1_600_000);
+const DEFAULT_MAX_BYTES = Number(process.env.MAX_FRONTEND_ASSET_BYTES || 550_000);
 
 // Specific chunk budgets in bytes (uncompressed)
 const CHUNK_BUDGETS = {
-  'vendor-editor': 1_500_000,
-  'vendor-three-core': 850_000,
-  'vendor-prettier': 750_000,
+  'vendor-editor': 1_400_000,
+  'vendor-three-core': 760_000,
+  'vendor-prettier': 650_000,
   'vendor-monaco': 800_000,
-  'vendor-supabase': 650_000,
-  'vendor-icons': 400_000,
-  'data-': 600_000,
-  index: 300_000,
+  'vendor-supabase': 350_000,
+  'vendor-icons': 250_000,
+  'data-': 350_000,
+  index: 240_000,
   default: DEFAULT_MAX_BYTES,
 };
 

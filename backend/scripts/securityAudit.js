@@ -11,7 +11,7 @@
  */
 
 import '../config/env.js';
-import advancedSecurity from '../middleware/advancedSecurity.js';
+import { getSecurityStats } from '../middleware/securityEnhanced.js';
 import { createLogger } from '../utils/structuredLogger.js';
 
 const logger = createLogger('security-audit');
@@ -48,8 +48,9 @@ export function runSecurityAudit() {
   }
 
   // 4. Rate Limiting & Protection Rules
-  const stats = advancedSecurity.getSecurityStats();
-  record('Advanced Security Middleware', 'PASS', `Active with total events: ${stats.totalEvents || 0}`);
+  const stats = typeof getSecurityStats === 'function' ? getSecurityStats() : {};
+  const totalEvents = stats.blockedRequests || 0;
+  record('Security Middleware', 'PASS', `Active with blocked requests: ${totalEvents}`);
 
   // 5. Payment Webhook Secret Verification
   const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;

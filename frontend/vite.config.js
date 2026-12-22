@@ -129,9 +129,6 @@ export default defineConfig({
       '@blocknote/core',
       '@blocknote/mantine',
       '@blocknote/react',
-      '@tiptap/core',
-      '@tiptap/react',
-      '@tiptap/starter-kit',
       'reactflow',
       'react-markdown',
       'react-syntax-highlighter'

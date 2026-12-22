@@ -750,7 +750,7 @@ router.post('/submit', authenticateToken, codeExecutionLimiter, async (req, res)
         const newTestCases = await generateMissingTestCases(problem.title, problem.starter_code?.javascript || problem.starter_code?.python || '');
         if (newTestCases && Array.isArray(newTestCases) && newTestCases.length > 0) {
           await supabaseAdmin.from('problems').update({ test_cases: newTestCases }).eq('id', canonicalProblemId);
-          console.log(`Generated and saved test cases for ${problem.title}`);
+          logger.info('Generated and saved test cases for problem', { title: problem.title });
           testCases = newTestCases;
           hasTestCases = true;
         }
@@ -1098,7 +1098,7 @@ router.post('/run', authenticateToken, codeExecutionLimiter, async (req, res) =>
           const newTestCases = await generateMissingTestCases(problem.title, problem.starter_code?.javascript || problem.starter_code?.python || '');
           if (newTestCases && Array.isArray(newTestCases) && newTestCases.length > 0) {
             await supabaseAdmin.from('problems').update({ test_cases: newTestCases }).eq('id', problem.id);
-            console.log(`Generated and saved test cases for ${problem.title}`);
+            logger.info('Generated and saved test cases for problem', { title: problem.title });
             testCases = newTestCases;
             hasTestCases = true;
           }
@@ -1372,7 +1372,9 @@ router.post('/lint', authenticateToken, codeExecutionLimiter, async (req, res) =
       } finally {
         try {
           await fs.promises.rm(lintDir, { recursive: true, force: true });
-        } catch {}
+        } catch (cleanupErr) {
+          logger.debug('Failed to remove syntax lint temp dir', { lintDir, error: cleanupErr?.message });
+        }
       }
     }
 
@@ -1415,7 +1417,9 @@ router.post('/lint', authenticateToken, codeExecutionLimiter, async (req, res) =
       } finally {
         try {
           await fs.promises.rm(lintDir, { recursive: true, force: true });
-        } catch {}
+        } catch (cleanupErr) {
+          logger.debug('Failed to remove syntax lint temp dir', { lintDir, error: cleanupErr?.message });
+        }
       }
     }
 
@@ -1462,7 +1466,9 @@ router.post('/lint', authenticateToken, codeExecutionLimiter, async (req, res) =
       } finally {
         try {
           await fs.promises.rm(lintDir, { recursive: true, force: true });
-        } catch {}
+        } catch (cleanupErr) {
+          logger.debug('Failed to remove syntax lint temp dir', { lintDir, error: cleanupErr?.message });
+        }
       }
     }
 
@@ -1514,7 +1520,9 @@ router.post('/lint', authenticateToken, codeExecutionLimiter, async (req, res) =
       } finally {
         try {
           await fs.promises.rm(lintDir, { recursive: true, force: true });
-        } catch {}
+        } catch (cleanupErr) {
+          logger.debug('Failed to remove syntax lint temp dir', { lintDir, error: cleanupErr?.message });
+        }
       }
     }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import Joi from 'joi';
+import { z } from 'zod';
 import {
   interviewStartSchema,
   interviewRespondSchema,
@@ -9,15 +9,17 @@ import {
 
 describe('End-to-End API Contract & Workflow Schemas', () => {
   describe('Authentication Workflow Contract', () => {
-    const candidateRegisterContract = Joi.object({
-      name: Joi.string().trim().min(2).max(100).required(),
-      email: Joi.string().email().required(),
-      password: Joi.string()
+    const candidateRegisterContract = z.object({
+      name: z.string().trim().min(2).max(100),
+      email: z.string().email(),
+      password: z.string()
         .min(8)
-        .pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]).+$/)
-        .required(),
-      confirmPassword: Joi.string().valid(Joi.ref('password')).optional(),
-    });
+        .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]).+$/),
+      confirmPassword: z.string().optional(),
+    }).refine(
+      (data) => data.confirmPassword === undefined || data.confirmPassword === data.password,
+      { message: 'Passwords must match', path: ['confirmPassword'] }
+    );
 
     it('validates registration contract accepts valid candidate credentials', () => {
       const validPayload = {
@@ -26,9 +28,11 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         password: 'Password123!',
         confirmPassword: 'Password123!',
       };
-      const { error, value } = candidateRegisterContract.validate(validPayload);
-      expect(error).toBeUndefined();
-      expect(value.email).toBe('jane.doe@example.com');
+      const result = candidateRegisterContract.safeParse(validPayload);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.email).toBe('jane.doe@example.com');
+      }
     });
 
     it('rejects passwords failing enterprise strength requirements', () => {
@@ -39,21 +43,20 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
       ];
 
       for (const payload of weakPayloads) {
-        const { error } = candidateRegisterContract.validate(payload);
-        expect(error).toBeDefined();
+        expect(candidateRegisterContract.safeParse(payload).success).toBe(false);
       }
     });
 
     it('validates login response contract conforms to standard auth token shape', () => {
-      const loginResponseSchema = Joi.object({
-        token: Joi.string().required(),
-        user: Joi.object({
-          id: Joi.string().required(),
-          email: Joi.string().email().required(),
-          role: Joi.string().valid('user', 'admin', 'moderator').required(),
-          subscription_tier: Joi.string().valid('free', 'pro', 'premium').default('free'),
-        }).required(),
-        csrfToken: Joi.string().optional(),
+      const loginResponseSchema = z.object({
+        token: z.string().min(1),
+        user: z.object({
+          id: z.string().min(1),
+          email: z.string().email(),
+          role: z.enum(['user', 'admin', 'moderator']),
+          subscription_tier: z.enum(['free', 'pro', 'premium']).default('free'),
+        }),
+        csrfToken: z.string().optional(),
       });
 
       const mockResponse = {
@@ -67,8 +70,7 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         csrfToken: 'csrf_mock_token_abc123',
       };
 
-      const { error } = loginResponseSchema.validate(mockResponse);
-      expect(error).toBeUndefined();
+      expect(loginResponseSchema.safeParse(mockResponse).success).toBe(true);
     });
   });
 
@@ -80,8 +82,7 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         companyFocus: 'Google',
         interviewMode: 'full_realtime',
       };
-      const { error } = interviewStartSchema.validate(validPayload);
-      expect(error).toBeUndefined();
+      expect(interviewStartSchema.safeParse(validPayload).success).toBe(true);
     });
 
     it('validates interview message turn payload contract', () => {
@@ -89,26 +90,25 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         response: 'In my previous project, we optimized database queries using composite indexes.',
         interviewMode: 'full_realtime',
       };
-      const { error } = interviewRespondSchema.validate(messagePayload);
-      expect(error).toBeUndefined();
+      expect(interviewRespondSchema.safeParse(messagePayload).success).toBe(true);
     });
 
     it('enforces standardized evaluation scorecard completion response', () => {
-      const evaluationSchema = Joi.object({
-        interviewId: Joi.string().required(),
-        status: Joi.string().valid('completed').required(),
-        overallScore: Joi.number().min(0).max(100).required(),
-        rubrics: Joi.object({
-          technicalAccuracy: Joi.number().min(0).max(100).required(),
-          communication: Joi.number().min(0).max(100).required(),
-          problemSolving: Joi.number().min(0).max(100).required(),
-          confidenceAndPacing: Joi.number().min(0).max(100).required(),
-        }).required(),
-        feedback: Joi.object({
-          strengths: Joi.array().items(Joi.string()).min(1).required(),
-          areasForImprovement: Joi.array().items(Joi.string()).min(1).required(),
-          actionPlan: Joi.string().required(),
-        }).required(),
+      const evaluationSchema = z.object({
+        interviewId: z.string().min(1),
+        status: z.literal('completed'),
+        overallScore: z.number().min(0).max(100),
+        rubrics: z.object({
+          technicalAccuracy: z.number().min(0).max(100),
+          communication: z.number().min(0).max(100),
+          problemSolving: z.number().min(0).max(100),
+          confidenceAndPacing: z.number().min(0).max(100),
+        }),
+        feedback: z.object({
+          strengths: z.array(z.string()).min(1),
+          areasForImprovement: z.array(z.string()).min(1),
+          actionPlan: z.string().min(1),
+        }),
       });
 
       const mockEvaluation = {
@@ -128,22 +128,21 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         },
       };
 
-      const { error } = evaluationSchema.validate(mockEvaluation);
-      expect(error).toBeUndefined();
+      expect(evaluationSchema.safeParse(mockEvaluation).success).toBe(true);
     });
   });
 
   describe('DSA Code Execution & Submission Contract', () => {
-    const codeRunContract = Joi.object({
-      code: Joi.string().trim().min(1).required(),
-      language: Joi.string().valid('javascript', 'python', 'java', 'cpp', 'typescript', 'go').default('javascript'),
-      customInput: Joi.string().allow('').optional(),
+    const codeRunContract = z.object({
+      code: z.string().trim().min(1),
+      language: z.enum(['javascript', 'python', 'java', 'cpp', 'typescript', 'go']).default('javascript'),
+      customInput: z.string().optional(),
     });
 
-    const codeSubmitContract = Joi.object({
-      problemId: Joi.alternatives().try(Joi.number().integer(), Joi.string()).required(),
-      code: Joi.string().trim().min(1).required(),
-      language: Joi.string().valid('javascript', 'python', 'java', 'cpp', 'typescript', 'go').default('javascript'),
+    const codeSubmitContract = z.object({
+      problemId: z.union([z.number().int(), z.string()]),
+      code: z.string().trim().min(1),
+      language: z.enum(['javascript', 'python', 'java', 'cpp', 'typescript', 'go']).default('javascript'),
     });
 
     it('validates code execution and submission payload schemas', () => {
@@ -152,24 +151,24 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         language: 'javascript',
         customInput: '[3, 1, 2]',
       };
-      expect(codeRunContract.validate(runPayload).error).toBeUndefined();
+      expect(codeRunContract.safeParse(runPayload).success).toBe(true);
 
       const submitPayload = {
         problemId: 42,
         code: 'function twoSum(nums, target) { return [0, 1]; }',
         language: 'javascript',
       };
-      expect(codeSubmitContract.validate(submitPayload).error).toBeUndefined();
+      expect(codeSubmitContract.safeParse(submitPayload).success).toBe(true);
     });
 
     it('validates submission result shape with status, metrics, and coin award', () => {
-      const submissionResultSchema = Joi.object({
-        status: Joi.string().valid('Accepted', 'Wrong Answer', 'Time Limit Exceeded', 'Runtime Error').required(),
-        runtimeMs: Joi.number().min(0).required(),
-        memoryKb: Joi.number().min(0).required(),
-        testsPassed: Joi.number().min(0).required(),
-        totalTests: Joi.number().min(1).required(),
-        coinsAwarded: Joi.number().min(0).required(),
+      const submissionResultSchema = z.object({
+        status: z.enum(['Accepted', 'Wrong Answer', 'Time Limit Exceeded', 'Runtime Error']),
+        runtimeMs: z.number().min(0),
+        memoryKb: z.number().min(0),
+        testsPassed: z.number().min(0),
+        totalTests: z.number().min(1),
+        coinsAwarded: z.number().min(0),
       });
 
       const mockResult = {
@@ -181,17 +180,16 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         coinsAwarded: 10,
       };
 
-      const { error } = submissionResultSchema.validate(mockResult);
-      expect(error).toBeUndefined();
+      expect(submissionResultSchema.safeParse(mockResult).success).toBe(true);
     });
   });
 
   describe('Gamification & Coin Ledger Contract', () => {
-    const coinTransactionContract = Joi.object({
-      amount: Joi.number().integer().positive().required(),
-      type: Joi.string().valid('credit', 'debit').required(),
-      reason: Joi.string().trim().min(3).max(100).required(),
-      referenceId: Joi.string().trim().optional(),
+    const coinTransactionContract = z.object({
+      amount: z.number().int().positive(),
+      type: z.enum(['credit', 'debit']),
+      reason: z.string().trim().min(3).max(100),
+      referenceId: z.string().trim().optional(),
     });
 
     it('validates coin transaction payload with reference key idempotency', () => {
@@ -201,8 +199,7 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         reason: 'daily_streak_reward',
         referenceId: 'streak_2026_11_02_usr_123',
       };
-      const { error } = coinTransactionContract.validate(creditPayload);
-      expect(error).toBeUndefined();
+      expect(coinTransactionContract.safeParse(creditPayload).success).toBe(true);
     });
 
     it('rejects invalid transaction types or non-positive coin amounts', () => {
@@ -211,8 +208,7 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         type: 'invalid_type',
         reason: 'test',
       };
-      const { error } = coinTransactionContract.validate(invalid);
-      expect(error).toBeDefined();
+      expect(coinTransactionContract.safeParse(invalid).success).toBe(false);
     });
   });
 
@@ -222,9 +218,11 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         targetRole: 'Backend Engineer',
         experienceLevel: 'senior',
       };
-      const { error, value } = roadmapQuerySchema.validate(query);
-      expect(error).toBeUndefined();
-      expect(value.experienceLevel).toBe('senior');
+      const result = roadmapQuerySchema.safeParse(query);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.experienceLevel).toBe('senior');
+      }
     });
 
     it('validates community challenge submission constraints', () => {
@@ -232,8 +230,7 @@ describe('End-to-End API Contract & Workflow Schemas', () => {
         code: 'const result = solveProblem(data);',
         language: 'javascript',
       };
-      const { error } = challengeSubmissionSchema.validate(submission);
-      expect(error).toBeUndefined();
+      expect(challengeSubmissionSchema.safeParse(submission).success).toBe(true);
     });
   });
 });

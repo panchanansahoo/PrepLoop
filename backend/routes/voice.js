@@ -207,7 +207,7 @@ router.post('/tts', voiceTtsLimiter, optionalAuth, usageQuota('voice_tts'), asyn
             return res.status(200).json({ fallback: true });
         }
 
-        console.log(`[voice/tts] ✓ Served ${audioBuffer.length} bytes via ${result.provider} (voice: ${result.voice || 'default'})`);
+        logger.info('TTS audio served', { bytes: audioBuffer.length, provider: result.provider, voice: result.voice || 'default' });
 
         res.set({
             'Content-Type':   result.contentType,

@@ -17,6 +17,9 @@ import nvidiaVoiceService from '../../services/nvidiaVoiceService.js';
 import { groq, createGroqChatCompletion, _safeDeleteUploadFile, _MAX_HISTORY_TURNS, truncateConversationHistory, deterministicScore, deterministicPick, safeJsonParse, _UPLOAD_DIR, _upload, _COMPANY_CATEGORIES, _getCompanyCategory, _PERSONA_PROFILES, _DEFAULT_ADVANCED_OPTIONS, _INTERVIEW_RUNTIME_MODES, normalizeInterviewRuntimeMode, buildInterviewRuntime, _STAGE_ALIASES, resolveInterviewStage, resolveResumeInterviewModeForExperience, normalizeAdvancedOptions, _formatResumeContext, FRESHER_INTERVIEW_TOTAL_QUESTIONS, HR_CLOSING_MESSAGE, _STATIC_INTERVIEW_QUESTIONS, _STATIC_INTERVIEW_CLOSINGS, FRESHER_HR_FIXED, _FRESHER_HR_TOPICS, FRESHER_HR_CLOSINGS, FRESHER_TECHNICAL_FIXED, _FRESHER_TECHNICAL_TOPICS, getStaticInterviewQuestions, getStaticInterviewQuestion, getStaticInterviewClosing, _getFresherTechnicalQuestion, getFresherTechnicalAIPrompt, _getFresherHRQuestion, _getFresherHRAIPrompt, getFresherHRClosing, _INTERVIEWER_NAMES, _pickFallbackInterviewerName, _getResumeProjectPrompt, _getTopSkillPrompt, buildHrResponseSnippet, _getFresherScriptedQuestion, _getFresherQuestionTopic, _getFresherFallbackQuestion, isFinalNoAnswer, getInterviewerPersona, _getCompanyChallengeProfile, getAdaptiveDifficultyPrompt, buildInterviewMemoryPrompt, buildFocusSignal, generateFresherHRQuestion, generateFresherTechnicalQuestion, generateFresherScriptedQuestion } from './helpers.js';
 import { computeNextMood, getMoodProfile, getMicroReaction, MOODS } from '../../services/interviewerMoodEngine.js';
 import { getCompanyInterviewStyle } from '../../data/companyInterviewStyles.js';
+import { createLogger } from '../../utils/structuredLogger.js';
+
+const logger = createLogger('company-interview-interaction');
 import {
   callFastReply,
   callTurnScoring,
@@ -55,7 +58,13 @@ export function recordTurnScore(score) {
 
   const avg = Math.round(scoreDistributionStats.sum / scoreDistributionStats.totalScores);
   if (scoreDistributionStats.totalScores % 5 === 0) {
-    console.log(`[Score Calibration] N=${scoreDistributionStats.totalScores} Avg=${avg} Min=${scoreDistributionStats.min} Max=${scoreDistributionStats.max} Buckets:`, JSON.stringify(scoreDistributionStats.buckets));
+    logger.info('Score calibration stats', {
+  totalScores: scoreDistributionStats.totalScores,
+  avg,
+  min: scoreDistributionStats.min,
+  max: scoreDistributionStats.max,
+  buckets: scoreDistributionStats.buckets,
+});
   }
 }
 
@@ -1003,7 +1012,7 @@ Respond as JSON:
     });
 
     const llmDurationMs = Date.now() - requestStartTime;
-    console.log(`[Interview Latency] Q${safeQuestionNumber} LLM: ${llmDurationMs}ms (model: ${process.env.GROQ_MODEL || 'openai/gpt-oss-120b'})`);
+    logger.debug('Interview LLM turn latency', { questionNumber: safeQuestionNumber, llmDurationMs, model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b' });
 
     const rawContent = completion.choices[0].message.content;
     const result = safeJsonParse(rawContent);
@@ -1802,7 +1811,7 @@ router.post('/evaluate-turn', customInterviewLimiter, optionalAuth, async (req, 
 
   try {
     if (clientAbortController.signal.aborted || res.writableEnded) {
-      console.log(`[Async Turn Eval] Turn Q${safeQuestionNumber} aborted before processing. Discarding.`);
+      logger.debug('Async turn eval aborted before processing', { questionNumber: safeQuestionNumber });
       return;
     }
 

@@ -15,6 +15,9 @@ import { createPortfolioSite, unpublishPortfolioSite } from '../services/portfol
 import { normalizePortfolioAppearance, sanitizeHttpUrl } from '../services/portfolioRendererService.js';
 import { createShortLink, reservePortfolioSlug, resolveShortLink } from '../services/portfolioShortLinkService.js';
 import { reviewRealProject } from '../services/codeReviewService.ts';
+import { createLogger } from '../utils/structuredLogger.js';
+
+const logger = createLogger('portfolio');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -464,7 +467,11 @@ router.get('/public/:slug', optionalAuth, async (req, res) => {
 
         let parsedSocialLinks = {};
         if (typeof userProfile.social_links === 'string') {
-          try { parsedSocialLinks = JSON.parse(userProfile.social_links); } catch (_e) {}
+          try {
+            parsedSocialLinks = JSON.parse(userProfile.social_links);
+          } catch (err) {
+            logger.debug('Invalid social_links JSON on portfolio profile', { error: err?.message });
+          }
         } else if (typeof userProfile.social_links === 'object' && userProfile.social_links !== null) {
           parsedSocialLinks = userProfile.social_links;
         }

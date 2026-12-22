@@ -15,6 +15,9 @@ import { evaluateFresherAnswer } from './interviewAnswerEvaluator.js';
 import { callTurnScoring } from './llmRouter.js';
 import quotaGuard, { DEGRADATION_MODES } from './quotaGuard.js';
 import { interviewTelemetryService } from './interviewTelemetryService.js';
+import { createLogger } from '../utils/structuredLogger.js';
+
+const logger = createLogger('realtime-interview');
 
 /**
  * Safe WebSocket message delivery helper
@@ -97,7 +100,7 @@ class RealtimeInterviewService {
         if (!this.wss) return;
         for (const client of this.wss.clients) {
           if (client.isAlive === false) {
-            console.log('[RealtimeInterview] Terminating inactive socket (missed heartbeat)');
+            logger.info('Terminating inactive socket (missed heartbeat)');
             client.terminate();
             continue;
           }
@@ -156,13 +159,13 @@ class RealtimeInterviewService {
         isClosed = true;
         const activeId = ws._sessionId || fallbackSessionId;
         if (!activeId) return;
-        console.log(`[RealtimeInterview] Disconnected: ${activeId}`);
+        logger.info('Realtime interview client disconnected', { sessionId: activeId });
         const currentSession = this.sessions.get(activeId);
         if (currentSession && currentSession.ws === ws) {
           const ttlMs = getReconnectTtlMs();
           const timeoutTimer = setTimeout(() => {
             if (this.disconnectedSessions.has(activeId)) {
-              console.log(`[RealtimeInterview] Session grace window (${ttlMs}ms) expired, purging session: ${activeId}`);
+              logger.info('Session grace window expired, purging session', { ttlMs, sessionId: activeId });
               this.disconnectedSessions.delete(activeId);
             }
           }, ttlMs);
@@ -268,10 +271,10 @@ class RealtimeInterviewService {
         };
         this.sessions.set(sessionId, restoredSession);
         resumed = true;
-        console.log(`[RealtimeInterview] Resumed session: ${sessionId}`);
+        logger.info('Resumed realtime interview session', { sessionId });
       } else {
         sessionId = sessionId || this.generateSessionId();
-        console.log(`[RealtimeInterview] New connection: ${sessionId}`);
+        logger.info('New realtime interview connection', { sessionId });
 
         const newContext = {
           userId,
@@ -343,7 +346,7 @@ class RealtimeInterviewService {
       }
     });
 
-    console.log('[RealtimeInterview] WebSocket server initialized');
+    logger.info('Realtime interview WebSocket server initialized');
   }
 
   handleUpgrade(request, socket, head) {

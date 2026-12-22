@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
-import { validateRequest, Joi } from '../middleware/validation.js';
+import { validateRequest, z } from '../middleware/validation.js';
 
 function createMockRes() {
   return {
@@ -18,9 +18,9 @@ function createMockRes() {
 }
 
 describe('Universal validateRequest middleware', () => {
-  const schema = Joi.object({
-    email: Joi.string().email().required(),
-    role: Joi.string().valid('developer', 'designer', 'manager').default('developer'),
+  const schema = z.object({
+    email: z.string().email(),
+    role: z.enum(['developer', 'designer', 'manager']).default('developer'),
   });
 
   it('passes valid request body and sets sanitized values', () => {
@@ -61,4 +61,3 @@ describe('Universal validateRequest middleware', () => {
     assert.ok(res.body.error.includes('email'));
   });
 });
-

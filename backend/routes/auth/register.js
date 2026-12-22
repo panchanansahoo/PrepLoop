@@ -18,6 +18,9 @@ import {
 } from './helpers.js';
 import { verifyCaptcha } from '../../utils/captcha.js';
 import { isAdminEmail } from '../../middleware/auth.ts';
+import { createLogger } from '../../utils/structuredLogger.js';
+
+const logger = createLogger('auth-register');
 
 /**
  * Retry verification email delivery with exponential backoff
@@ -29,7 +32,7 @@ async function sendVerificationEmailWithRetry(emailOptions, maxRetries = 3) {
     try {
       await sendEmail(emailOptions);
       markEmailSent('signup', emailOptions.to);
-      console.log(`[Signup Email] Verification email successfully delivered to ${emailOptions.to} on attempt ${attempt}`);
+      logger.info('Verification email delivered', { to: emailOptions.to, attempt });
       return { success: true, attempts: attempt };
     } catch (err) {
       console.warn(`[Signup Email] Attempt ${attempt}/${maxRetries} failed for ${emailOptions.to}: ${err?.message}`);
@@ -180,10 +183,7 @@ router.post('/signup', signupLimiter, async (req, res) => {
       const verificationUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/verify-email?token=${verificationToken}&email=${encodeURIComponent(normalizedEmail)}`;
       
       if (process.env.NODE_ENV !== 'production') {
-        console.log('----------------------------------------------------');
-        console.log(`🔗 [DEV] Email Verification Link for ${normalizedEmail}:`);
-        console.log(verificationUrl);
-        console.log('----------------------------------------------------');
+        logger.info('[DEV] Email verification link generated', { email: normalizedEmail, verificationUrl });
       }
 
       emailDelivery = { sent: false, status: 'unconfigured', warning: null };
@@ -283,7 +283,9 @@ router.post('/activate-account', verificationLimiter, async (req, res) => {
           isAdmin = true;
         }
       }
-    } catch { }
+    } catch (err) {
+      logger.debug('Admin check during signup verification failed', { error: err?.message });
+    }
   }
 
   // Non-admin activation strictly requires signed verification token

@@ -19,6 +19,9 @@ import {
   isOpenRouterAvailable,
   OPENROUTER_MODELS,
 } from '../../services/openRouterService.js';
+import { createLogger } from '../../utils/structuredLogger.js';
+
+const logger = createLogger('company-interview-helpers');
 
 export const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
 
@@ -94,9 +97,11 @@ export async function verifyGroqModelsOnStartup() {
       // llmRouter dynamic sync optional
     }
 
-    console.log(
-      `[Groq Startup] ✓ Verified and dynamically bound Groq models: FAST=${boundFastModel}, DEEP=${boundDeepModel} (Available on key: ${available.join(', ')})`
-    );
+    logger.info('Verified and dynamically bound Groq models', {
+      fastModel: boundFastModel,
+      deepModel: boundDeepModel,
+      availableModels: available,
+    });
     return {
       status: 'verified',
       availableModels: available,
@@ -128,7 +133,7 @@ export async function verifyGeminiModelOnStartup() {
     if (ai.models?.get) {
       await ai.models.get({ model: configuredModel }).catch(() => null);
     }
-    console.log(`[Gemini Startup] ✓ Configured Gemini model verified: ${configuredModel}`);
+    logger.info('Configured Gemini model verified', { configuredModel });
     return { status: 'verified', configuredModel };
   } catch (err) {
     console.warn(`[Gemini Startup] Model check warning for ${configuredModel}:`, err.message);

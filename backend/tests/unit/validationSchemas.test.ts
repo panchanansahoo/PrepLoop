@@ -10,77 +10,75 @@ import {
   roadmapQuerySchema,
 } from '../../schemas/requestSchemas.js';
 
-describe('Universal Request Validation Schemas', () => {
+describe('Universal Request Validation Schemas (Zod)', () => {
   describe('Peer Interview Schemas', () => {
     it('accepts valid create peer room payload and defaults language', () => {
-      const { error, value } = createPeerRoomSchema.validate({ problemId: 'prob-123' });
-      expect(error).toBeUndefined();
-      expect(value.language).toBe('javascript');
-      expect(value.problemId).toBe('prob-123');
+      const result = createPeerRoomSchema.safeParse({ problemId: 'prob-123' });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.language).toBe('javascript');
+        expect(result.data.problemId).toBe('prob-123');
+      }
     });
 
     it('rejects unsupported language in create peer room', () => {
-      const { error } = createPeerRoomSchema.validate({ language: 'cobol' });
-      expect(error).toBeDefined();
+      expect(createPeerRoomSchema.safeParse({ language: 'cobol' }).success).toBe(false);
     });
 
     it('validates peer room code format (PREP-XXXX)', () => {
-      const valid = peerRoomParamSchema.validate({ roomCode: 'PREP-ABC123' });
-      expect(valid.error).toBeUndefined();
-
-      const invalid = peerRoomParamSchema.validate({ roomCode: 'MALICIOUS--CODE' });
-      expect(invalid.error).toBeDefined();
+      expect(peerRoomParamSchema.safeParse({ roomCode: 'PREP-ABC123' }).success).toBe(true);
+      expect(peerRoomParamSchema.safeParse({ roomCode: 'MALICIOUS--CODE' }).success).toBe(false);
     });
 
     it('validates peer match queue options', () => {
-      const { error, value } = matchPeerRoomSchema.validate({
+      const result = matchPeerRoomSchema.safeParse({
         role: 'Frontend Architect',
         skillLevel: 'advanced',
         preferredLanguage: 'typescript',
       });
-      expect(error).toBeUndefined();
-      expect(value.skillLevel).toBe('advanced');
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.skillLevel).toBe('advanced');
+      }
     });
   });
 
   describe('Employer & API Platform Schemas', () => {
     it('validates API key creation with valid scopes', () => {
-      const { error, value } = createApiKeySchema.validate({
+      const result = createApiKeySchema.safeParse({
         name: 'Production Analytics Bot',
         scopes: ['interviews:read', 'candidates:export'],
       });
-      expect(error).toBeUndefined();
-      expect(value.scopes).toHaveLength(2);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.scopes).toHaveLength(2);
+      }
     });
 
     it('rejects API key creation with invalid scope or empty name', () => {
-      const invalidScope = createApiKeySchema.validate({
+      expect(createApiKeySchema.safeParse({
         name: 'Test Key',
         scopes: ['admin:root_access'],
-      });
-      expect(invalidScope.error).toBeDefined();
+      }).success).toBe(false);
 
-      const shortName = createApiKeySchema.validate({
+      expect(createApiKeySchema.safeParse({
         name: 'a',
-      });
-      expect(shortName.error).toBeDefined();
+      }).success).toBe(false);
     });
 
     it('validates webhook endpoint format', () => {
-      const valid = createWebhookSchema.validate({
+      expect(createWebhookSchema.safeParse({
         targetUrl: 'https://company.internal/api/webhooks',
         events: ['interview.completed'],
-      });
-      expect(valid.error).toBeUndefined();
+      }).success).toBe(true);
 
-      const invalidUrl = createWebhookSchema.validate({
+      expect(createWebhookSchema.safeParse({
         targetUrl: 'javascript:alert(1)',
-      });
-      expect(invalidUrl.error).toBeDefined();
+      }).success).toBe(false);
     });
 
     it('validates structured corporate question banks', () => {
-      const valid = createQuestionBankSchema.validate({
+      expect(createQuestionBankSchema.safeParse({
         title: 'Senior Distributed Systems Track',
         companyName: 'Acme Corp',
         questions: [
@@ -89,37 +87,34 @@ describe('Universal Request Validation Schemas', () => {
             difficulty: 'hard',
           },
         ],
-      });
-      expect(valid.error).toBeUndefined();
+      }).success).toBe(true);
 
-      const emptyQuestions = createQuestionBankSchema.validate({
+      expect(createQuestionBankSchema.safeParse({
         title: 'Empty Track',
         questions: [],
-      });
-      expect(emptyQuestions.error).toBeDefined();
+      }).success).toBe(false);
     });
   });
 
   describe('Community Challenges & Roadmap Schemas', () => {
     it('validates challenge submission source code', () => {
-      const valid = challengeSubmissionSchema.validate({
+      expect(challengeSubmissionSchema.safeParse({
         code: 'function twoSum(nums, target) { return []; }',
         language: 'javascript',
-      });
-      expect(valid.error).toBeUndefined();
+      }).success).toBe(true);
 
-      const emptyCode = challengeSubmissionSchema.validate({
+      expect(challengeSubmissionSchema.safeParse({
         code: '  ',
-      });
-      expect(emptyCode.error).toBeDefined();
+      }).success).toBe(false);
     });
 
     it('validates career roadmap query defaults', () => {
-      const { error, value } = roadmapQuerySchema.validate({});
-      expect(error).toBeUndefined();
-      expect(value.targetRole).toBe('Full Stack Engineer');
-      expect(value.experienceLevel).toBe('mid');
+      const result = roadmapQuerySchema.safeParse({});
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.targetRole).toBe('Full Stack Engineer');
+        expect(result.data.experienceLevel).toBe('mid');
+      }
     });
   });
 });
-

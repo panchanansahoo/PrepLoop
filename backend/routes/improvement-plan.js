@@ -1,4 +1,5 @@
 import express from 'express';
+import { z } from 'zod';
 import { authenticateToken } from '../middleware/auth.ts';
 import { supabaseAdmin } from '../db/index.js';
 import { ImprovementPlanService } from '../services/improvementPlanService.js';
@@ -13,28 +14,15 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * POST /api/improvement-plan/generate
  * Generate personalized improvement plan based on interview history
  */
-router.post('/generate', authenticateToken, validateRequestBody({
-  type: 'object',
-  properties: {
-    sessionIds: {
-      type: 'array',
-      items: { type: 'string', format: 'uuid' },
-      maxItems: 20
-    },
-    focusAreas: {
-      type: 'array',
-      items: { 
-        type: 'string',
-        enum: [
-          'communication', 'problem_solving', 'technical_depth', 'complexity_analysis',
-          'edge_case_handling', 'system_design', 'behavioral_storytelling',
-          'code_quality', 'debugging', 'confidence'
-        ]
-      }
-    },
-    timeframe: { type: 'number', minimum: 1, maximum: 30 }
-  }
-}), async (req, res) => {
+router.post('/generate', authenticateToken, validateRequestBody(z.object({
+  sessionIds: z.array(z.string().regex(UUID_REGEX, 'Invalid UUID')).max(20).optional(),
+  focusAreas: z.array(z.enum([
+    'communication', 'problem_solving', 'technical_depth', 'complexity_analysis',
+    'edge_case_handling', 'system_design', 'behavioral_storytelling',
+    'code_quality', 'debugging', 'confidence',
+  ])).optional(),
+  timeframe: z.number().min(1).max(30).optional(),
+})), async (req, res) => {
   try {
     const userId = req.user.id;
     const { sessionIds, focusAreas, timeframe = 7 } = req.body;
@@ -154,25 +142,14 @@ router.get('/:planId', authenticateToken, async (req, res) => {
  * POST /api/improvement-plan/:planId/progress
  * Update progress on an improvement plan
  */
-router.post('/:planId/progress', authenticateToken, validateRequestBody({
-  type: 'object',
-  required: [],
-  properties: {
-    completedTasks: {
-      type: 'array',
-      items: {
-        type: 'object',
-        required: ['day', 'taskIndex'],
-        properties: {
-          day: { type: 'number' },
-          taskIndex: { type: 'number' },
-          completedAt: { type: 'string', format: 'date-time' }
-        }
-      }
-    },
-    notes: { type: 'string', maxLength: 1000 }
-  }
-}), async (req, res) => {
+router.post('/:planId/progress', authenticateToken, validateRequestBody(z.object({
+  completedTasks: z.array(z.object({
+    day: z.number(),
+    taskIndex: z.number(),
+    completedAt: z.string().datetime({ offset: true }).or(z.string().datetime()).optional(),
+  })).optional(),
+  notes: z.string().max(1000).optional(),
+})), async (req, res) => {
   try {
     const userId = req.user.id;
     const { planId } = req.params;

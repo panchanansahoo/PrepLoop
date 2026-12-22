@@ -1,6 +1,9 @@
 // WebSocket handler for real-time job updates
 import { fetchAllIndianJobs } from './indianJobApis.js';
 import { getCachedJobs, setCachedJobs } from './jobCache.js';
+import { createLogger } from './structuredLogger.js';
+
+const logger = createLogger('job-websocket');
 
 const connectedClients = new Set();
 const UPDATE_INTERVAL = 5 * 60 * 1000; // 5 minutes
@@ -8,7 +11,7 @@ let updateTimer = null;
 
 export function setupJobWebSocket(wss) {
   wss.on('connection', (ws, _req) => {
-    console.log('New WebSocket client connected for job updates');
+    logger.info('New WebSocket client connected for job updates');
     connectedClients.add(ws);
 
     // Send initial jobs
@@ -29,7 +32,7 @@ export function setupJobWebSocket(wss) {
     });
 
     ws.on('close', () => {
-      console.log('WebSocket client disconnected');
+      logger.info('WebSocket client disconnected from job updates');
       connectedClients.delete(ws);
       
       if (connectedClients.size === 0 && updateTimer) {
@@ -84,7 +87,7 @@ function startPeriodicUpdates() {
       return;
     }
 
-    console.log(`Broadcasting job updates to ${connectedClients.size} clients`);
+    logger.info('Broadcasting job updates', { clientCount: connectedClients.size });
     
     const queries = ['software developer', 'data analyst', 'frontend developer'];
     

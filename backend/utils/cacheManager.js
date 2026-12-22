@@ -483,7 +483,7 @@ class CacheManager {
     const stats = {
       memoryCache: {
         size: this.memoryCache.size,
-        maxSize: this.maxMemoryCacheSize,
+        maxSize: this.config.maxMemoryCacheSize,
       },
       redis: {
         connected: this.isConnected,

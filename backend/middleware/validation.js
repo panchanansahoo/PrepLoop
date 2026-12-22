@@ -1,73 +1,43 @@
-import Ajv from 'ajv';
-import addFormats from 'ajv-formats';
-import Joi from 'joi';
+import { z } from 'zod';
 import { createLogger } from '../utils/structuredLogger.js';
 
 const logger = createLogger('Validation-Middleware');
-const ajv = new Ajv({ coerceTypes: true, allErrors: true });
-addFormats(ajv);
+
+function formatZodIssues(issues = []) {
+  return issues
+    .map((issue) => (issue.path?.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message))
+    .join('; ');
+}
+
+function runZodValidation(schema, data) {
+  if (!schema || typeof schema.safeParse !== 'function') {
+    throw new TypeError('Validation middleware expects a Zod schema with safeParse()');
+  }
+  return schema.safeParse(data);
+}
 
 /**
- * Universal Request Validation Middleware
- * Supports Joi schemas, Zod schemas, or raw JSON schemas for body, query, and params.
- * 
+ * Universal Request Validation Middleware (Zod)
+ * Supports Zod schemas for body, query, and params.
+ *
  * @example
  * router.post('/login', validateRequest({ body: loginSchema }), handler);
  */
 export const validateRequest = ({ body, query, params }) => {
   return (req, res, next) => {
     const validateTarget = (targetName, schema, data) => {
-      if (!schema || !data) return null;
+      if (!schema || data === undefined || data === null) return null;
 
-      // 1. Joi Schema support
-      if (typeof schema.validate === 'function') {
-        const { error, value } = schema.validate(data, {
-          abortEarly: false,
-          stripUnknown: true,
-        });
-        if (error) {
-          return {
-            target: targetName,
-            message: error.details.map((d) => d.message.replace(/['"]/g, '')).join('; '),
-            details: error.details,
-          };
-        }
-        // Replace target with sanitized/stripped value
-        req[targetName] = value;
-        return null;
+      const result = runZodValidation(schema, data);
+      if (!result.success) {
+        const issues = result.error.issues || [];
+        return {
+          target: targetName,
+          message: formatZodIssues(issues),
+          details: issues,
+        };
       }
-
-      // 2. Zod Schema support (parse / safeParse)
-      if (typeof schema.safeParse === 'function') {
-        const result = schema.safeParse(data);
-        if (!result.success) {
-          const issues = result.error.issues || [];
-          return {
-            target: targetName,
-            message: issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
-            details: issues,
-          };
-        }
-        req[targetName] = result.data;
-        return null;
-      }
-
-      // 3. Ajv JSON Schema support
-      try {
-        const compiled = ajv.compile(schema);
-        const isValid = compiled(data);
-        if (!isValid) {
-          const errors = compiled.errors || [];
-          return {
-            target: targetName,
-            message: errors.map((e) => `${e.instancePath || targetName} ${e.message}`).join('; '),
-            details: errors,
-          };
-        }
-      } catch (err) {
-        logger.warn('Ajv compilation error in validation middleware:', err.message);
-      }
-
+      req[targetName] = result.data;
       return null;
     };
 
@@ -107,25 +77,21 @@ export const validateRequest = ({ body, query, params }) => {
 };
 
 /**
- * Middleware to validate request body against a JSON schema (Legacy Ajv compatibility)
+ * Middleware to validate request body against a Zod schema
  */
 export const validateRequestBody = (schema) => {
-  const validate = ajv.compile(schema);
-
   return (req, res, next) => {
-    const isValid = validate(req.body);
+    const result = runZodValidation(schema, req.body);
 
-    if (!isValid) {
-      const errors = validate.errors || [];
-      const errorMessages = errors.map(err => 
-        `${err.instancePath || 'Request body'} ${err.message} for property "${err.params?.additionalProperty || err.params?.missingProperty || ''}"`
-      ).join('; ');
+    if (!result.success) {
+      const issues = result.error.issues || [];
+      const errorMessages = formatZodIssues(issues);
 
-      logger.info('Request body validation failed', { 
-        url: req.url, 
-        method: req.method, 
+      logger.info('Request body validation failed', {
+        url: req.url,
+        method: req.method,
         userId: req.user?.id,
-        errors: errors 
+        errors: issues,
       });
 
       return res.status(400).json({
@@ -133,38 +99,31 @@ export const validateRequestBody = (schema) => {
         error: `Invalid request: ${errorMessages}`,
         message: `Invalid request: ${errorMessages}`,
         code: 'VALIDATION_ERROR',
-        errors: validate.errors
+        errors: issues,
       });
     }
 
+    req.body = result.data;
     next();
   };
 };
 
 /**
- * Middleware to validate query parameters (Legacy Ajv compatibility)
+ * Middleware to validate query parameters against a Zod schema
  */
 export const validateQueryParams = (schema) => {
-  const validate = ajv.compile({
-    type: 'object',
-    properties: schema,
-    additionalProperties: false
-  });
-
   return (req, res, next) => {
-    const isValid = validate(req.query);
+    const result = runZodValidation(schema, req.query);
 
-    if (!isValid) {
-      const errors = validate.errors || [];
-      const errorMessages = errors.map(err => 
-        `Query parameter ${err.instancePath || 'params'} ${err.message}`
-      ).join('; ');
+    if (!result.success) {
+      const issues = result.error.issues || [];
+      const errorMessages = formatZodIssues(issues);
 
-      logger.info('Query parameter validation failed', { 
-        url: req.url, 
-        method: req.method, 
+      logger.info('Query parameter validation failed', {
+        url: req.url,
+        method: req.method,
         userId: req.user?.id,
-        errors: errors 
+        errors: issues,
       });
 
       return res.status(400).json({
@@ -172,38 +131,31 @@ export const validateQueryParams = (schema) => {
         error: `Invalid query parameters: ${errorMessages}`,
         message: `Invalid query parameters: ${errorMessages}`,
         code: 'VALIDATION_ERROR',
-        errors: validate.errors
+        errors: issues,
       });
     }
 
+    req.query = result.data;
     next();
   };
 };
 
 /**
- * Middleware to validate URL parameters (Legacy Ajv compatibility)
+ * Middleware to validate URL parameters against a Zod schema
  */
 export const validateUrlParams = (schema) => {
-  const validate = ajv.compile({
-    type: 'object',
-    properties: schema,
-    additionalProperties: false
-  });
-
   return (req, res, next) => {
-    const isValid = validate(req.params);
+    const result = runZodValidation(schema, req.params);
 
-    if (!isValid) {
-      const errors = validate.errors || [];
-      const errorMessages = errors.map(err => 
-        `URL parameter ${err.instancePath || 'params'} ${err.message}`
-      ).join('; ');
+    if (!result.success) {
+      const issues = result.error.issues || [];
+      const errorMessages = formatZodIssues(issues);
 
-      logger.info('URL parameter validation failed', { 
-        url: req.url, 
-        method: req.method, 
+      logger.info('URL parameter validation failed', {
+        url: req.url,
+        method: req.method,
         userId: req.user?.id,
-        errors: errors 
+        errors: issues,
       });
 
       return res.status(400).json({
@@ -211,19 +163,20 @@ export const validateUrlParams = (schema) => {
         error: `Invalid URL parameters: ${errorMessages}`,
         message: `Invalid URL parameters: ${errorMessages}`,
         code: 'VALIDATION_ERROR',
-        errors: validate.errors
+        errors: issues,
       });
     }
 
+    req.params = result.data;
     next();
   };
 };
 
-export { Joi };
+export { z };
 export default {
   validateRequest,
   validateRequestBody,
   validateQueryParams,
   validateUrlParams,
-  Joi,
+  z,
 };

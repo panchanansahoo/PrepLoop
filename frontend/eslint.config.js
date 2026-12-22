@@ -23,7 +23,7 @@ export default [
   },
   {
     linterOptions: {
-      reportUnusedDisableDirectives: false,
+      reportUnusedDisableDirectives: 'warn',
     },
   },
   {
@@ -53,9 +53,9 @@ export default [
     rules: {
       ...js.configs.recommended.rules,
       ...reactHooks.configs.recommended.rules,
-      'no-unused-vars': ['off', { varsIgnorePattern: '^_', argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
-      'no-empty': 'off',
-      'react-hooks/exhaustive-deps': 'off',
+      'no-unused-vars': ['warn', { varsIgnorePattern: '^_', argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
+      'no-empty': ['warn', { allowEmptyCatch: true }],
+      'react-hooks/exhaustive-deps': 'warn',
       'react-refresh/only-export-components': 'off',
       'react/jsx-uses-react': 'off',
       'react/jsx-uses-vars': 'warn',
@@ -69,12 +69,10 @@ export default [
       '*.config.*.js',
       'playwright.config.js',
       'vite.config.js',
-      'vite.config.optimized.js',
       'tailwind.config.js',
       'postcss.config.js',
       'scripts/**/*.{js,mjs}',
       'tests/**/*.{js,jsx}',
-      'test_*.js',
     ],
     languageOptions: {
       globals: {

@@ -1,6 +1,6 @@
 # PrepLoop Database Migrations Registry & Manifest
 
-This manifest documents all 50 SQL migrations in `backend/db/`, organized by domain, execution order, target tables, and dependencies.
+This manifest documents all 68 SQL migrations in `backend/db/`, organized by domain, execution order, target tables, and dependencies.
 
 ---
 
@@ -13,6 +13,7 @@ This manifest documents all 50 SQL migrations in `backend/db/`, organized by dom
 | `migration_fix_rls_recursion.sql` | Resolves infinite recursion in profile RLS policies | `profiles` |
 | `migration_fix_mismatches.sql` | Fixes column type mismatches between auth & profile | `profiles`, `auth.users` |
 | `migration_add_roles.sql` | Creates role enum and RBAC role assignments | `user_roles`, `profiles.role` |
+| `migration_hr_system.sql` | Adds HR columns on `profiles`, updates `interview_slots`, and creates `interview_bookings` | `profiles`, `interview_slots`, `interview_bookings` |
 | `migration_email_verification.sql` | Adds email verification tokens & timestamps | `profiles.email_verified_at` |
 | `migration_github_username.sql` | Adds GitHub username binding | `profiles.github_username` |
 | `migration_profile_fields.sql` | Extends basic profile fields (skills, designation) | `profiles` |
@@ -38,8 +39,13 @@ This manifest documents all 50 SQL migrations in `backend/db/`, organized by dom
 | `migration_interview_idempotency.sql` | Prevents duplicate interview finalization | `mock_interviews.idempotency_key` |
 | `migration_interview_suite_features.sql` | Voice telemetry, pacing metrics, score cues | `interview_telemetry` |
 | `migration_admin_question_sets.sql` | Custom question sets uploaded by administrators | `custom_question_sets` |
+| `migration_custom_question_sets.sql` | Employer portal custom question sets backing `/api/employer/question-banks` | `custom_question_sets` |
 | `migration_private_fixed_interviews.sql` | Invite-only and private interview links | `private_interviews` |
+| `migration_schedule_time_private_interviews.sql` | Adds scheduled timestamp and duration to admin question sets | `admin_question_sets` |
 | `migration_invitee_email_allowlist.sql` | Domain & email allowlists for private rooms | `invitee_allowlist` |
+| `migration_interview_history_mirror.sql` | Mirrors interview sessions into `mock_interviews` via `source_interview_session_id` | `mock_interviews` |
+| `migration_interview_telemetry_events.sql` | Stores asynchronous flush of telemetry snapshots and turn events | `interview_telemetry_events` |
+| `migration_multi_round_sessions.sql` | Stores multi-round interview sessions, checkpoints, scores, and bar-raiser veto decisions | `multi_round_sessions` |
 | `migration_secure_user_interview_stats_view.sql` | RLS-safe view for user interview analytics | `view_user_interview_stats` |
 | `migration_retention_cleanup.sql` | Auto-purging retention policies for old transcripts | Retention trigger |
 
@@ -48,6 +54,7 @@ This manifest documents all 50 SQL migrations in `backend/db/`, organized by dom
 | :--- | :--- | :--- |
 | `migration_preploop_career_guidance.sql` | Career pathways, interaction history, roadmaps | `career_pathways`, `career_interactions` |
 | `migration_career_ops_history.sql` | Candidate application ops tracking | `career_ops_history` |
+| `migration_prep_sheets.sql` | Private interview prep snapshots, applied before enabling the agent | `prep_sheets` |
 | `migration_profiles_job_matching.sql` | Semantic embeddings & skills vector index | `profiles.skills_embedding` |
 | `migration_job_listings.sql` | Scraped and partner job postings table | `jobs` |
 | `migration_portfolio_phase1.sql` | Public portfolio builder rows & vanity slugs | `portfolios` |
@@ -69,6 +76,10 @@ This manifest documents all 50 SQL migrations in `backend/db/`, organized by dom
 | `migration_study_groups.sql` | Collaborative study cohorts and chat sessions | `study_groups`, `study_group_members` |
 | `migration_library.sql` | Shared reference articles and code templates | `library_articles` |
 | `migration_blog_posts.sql` | Public engineering blog posts & author profiles | `blog_posts` |
+| `migration_blog_view_rpc.sql` | Atomic RPC view-count increment (`increment_blog_post_view`) | `blog_posts` |
+| `migration_productivity_tables.sql` | User todo lists and calendar events for dashboard & productivity service | `user_todos`, `user_calendar_events` |
+| `migration_add_exploration.sql` | Adds `explore_questions` and `extended_test_cases` JSONB columns to `problems` | `problems` |
+| `migration_secure_enhanced_problems_view.sql` | Sets `security_invoker = true` on `enhanced_problems` view so RLS is honored | `enhanced_problems` |
 | `migration_feedback.sql` | User feedback reports & issue ticketing | `feedback` |
 | `migration_quiz_feature.sql` | DSA quick-quizzes with multiple choice questions | `quizzes`, `quiz_attempts` |
 
@@ -85,6 +96,11 @@ This manifest documents all 50 SQL migrations in `backend/db/`, organized by dom
 | `migration_phase2_phase3_features.sql` | Interview transcripts, streak push tokens, freemium feature gates, referrals, weekly contests | `interview_transcripts`, `user_push_tokens`, `feature_gates`, `referrals`, `weekly_contests`, `weekly_contest_submissions` |
 | `migration_schema_hardening_a4.sql` | Composite indexes and `set_updated_at()` triggers across major tables | `profiles`, `mock_interviews`, `job_applications`, `user_problem_reviews`, `user_streaks`, `portfolios`, `improvement_plans` |
 | `migration_rls_security_hardening.sql` | Row Level Security policies for peer rooms, challenges, API keys, webhooks | `peer_interview_rooms`, `challenge_submissions`, `api_keys`, `webhook_subscriptions`, `webhook_deliveries` |
+| `migration_security_hotfix_audit.sql` | Idempotent security hotfix remediation (CRIT-02, CRIT-03, HIGH-01, HIGH-12, HIGH-13) | Security policies & constraints |
+| `migration_payment_activation.sql` | Adds `billing_cycle` and `activated_at` columns for captured payment activation | `payments` |
+| `migration_subscription_lifecycle.sql` | Adds `subscription_expires_at` and `subscription_billing_cycle` lifecycle tracking | `profiles` |
+| `migration_zero_cost_quota_and_jobs.sql` | Persists daily token budget counters, per-user/IP usage, and deferred jobs | Quota & deferred job tables |
+| `migration_required_bundle.sql` | Idempotent bundle migration for email verification, coins/streak/chat, and interview scheduling | Multiple tables |
 
 ---
 

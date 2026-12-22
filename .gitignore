@@ -98,6 +98,13 @@ Thumbs.db
 
 # Backend scratch / test scripts (not production code)
 backend/testInterviewImprovements.js
+
+# Android / Gradle build caches
+.gradle/
+android-native/.gradle/
+android-native/app/build/
+android-native/build/
+local.properties
 backend/test-edge-tts.js
 backend/test-edge-tts2.js
 backend/test-enhanced-interview.js

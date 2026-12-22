@@ -158,7 +158,9 @@ async function activateCapturedPayment(payment, signature = null) {
     });
     if (error) throw error;
     if (data) {
-        await cacheManager.delete(`profile:${data.userId}`).catch(() => {});
+        await cacheManager.delete(`profile:${data.userId}`).catch((err) => {
+            logger.warn('Failed to invalidate profile cache after payment activation', { userId: data.userId, error: err?.message });
+        });
         invalidateUsageQuotaPlanCache(data.userId);
         invalidateCache('/api/user');
         invalidateCache('/api/payment');
@@ -695,7 +697,9 @@ router.post('/cancel', authenticateToken, async (req, res) => {
             throw updateError;
         }
 
-        await cacheManager.delete(`profile:${userId}`).catch(() => {});
+        await cacheManager.delete(`profile:${userId}`).catch((err) => {
+            logger.warn('Failed to invalidate profile cache after subscription update', { userId, error: err?.message });
+        });
         invalidateUsageQuotaPlanCache(userId);
         invalidateCache('/api/user');
         invalidateCache('/api/payment');

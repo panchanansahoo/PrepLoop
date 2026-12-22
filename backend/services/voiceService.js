@@ -15,6 +15,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { EdgeTTS } from 'node-edge-tts';
 import { respellForTts } from '../utils/technicalPronunciation.js';
+import { createLogger } from '../utils/structuredLogger.js';
+
+const logger = createLogger('voice-service');
 
 // ─── __dirname for ESM ───
 const __filename = fileURLToPath(import.meta.url);
@@ -76,7 +79,7 @@ async function getKokoroTTS() {
         if (Date.now() - _kokoroFailedAt < KOKORO_RETRY_COOLDOWN_MS) return null;
         // Cooldown elapsed — reset and allow retry
         _kokoroInitFailed = false;
-        console.log('[Kokoro] Retry cooldown elapsed, attempting re-initialization...');
+        logger.info('Kokoro retry cooldown elapsed, attempting re-initialization');
     }
     if (_kokoroInstance) return _kokoroInstance;
 
@@ -90,12 +93,12 @@ async function getKokoroTTS() {
     _kokoroInitPromise = (async () => {
         try {
             const { KokoroTTS } = await import('kokoro-js');
-            console.log('[Kokoro] Loading model (first-time, ~2s)...');
+            logger.info('Kokoro loading model (first-time, ~2s)');
             _kokoroInstance = await KokoroTTS.from_pretrained(
                 'onnx-community/Kokoro-82M-v1.0-ONNX',
                 { dtype: 'q8', device: 'cpu' }
             );
-            console.log('[Kokoro] Model ready ✓');
+            logger.info('Kokoro model ready');
             _kokoroFailedAt = 0; // Clear failure timestamp on success
             return _kokoroInstance;
         } catch (err) {
@@ -343,7 +346,7 @@ export async function textToSpeech(text, persona = 'friendly', preferredProvider
 
     // ⚡ Fast path: Return cached synthesized audio buffer (0ms latency, refresh LRU)
     if (ttsAudioCache.has(cacheKey)) {
-        console.log(`[TTS] ⚡ Cache hit for: "${cleanText.substring(0, 35)}..."`);
+        logger.debug('TTS cache hit', { preview: cleanText.substring(0, 35) });
         const cached = ttsAudioCache.get(cacheKey);
         ttsAudioCache.delete(cacheKey);
         ttsAudioCache.set(cacheKey, cached);
@@ -360,7 +363,7 @@ export async function textToSpeech(text, persona = 'friendly', preferredProvider
         if (fs.existsSync(clipPath)) {
             try {
                 const clipBuffer = fs.readFileSync(clipPath);
-                console.log(`[TTS] ⚡ Static reaction clip hit: "${cleanText.substring(0, 35)}..." (${clipId})`);
+                logger.debug('TTS static reaction clip hit', { preview: cleanText.substring(0, 35), clipId });
                 const entry = { audio: clipBuffer, contentType: 'audio/mpeg', provider: 'static-reaction-clip', voice: 'pinned-neural' };
                 setTtsCacheEntry(cacheKey, entry);
                 return entry;
@@ -422,7 +425,7 @@ export async function textToSpeech(text, persona = 'friendly', preferredProvider
             if (result) {
                 const latency = Date.now() - t0;
                 updateStats(name, true, latency);
-                console.log(`[TTS] ✓ ${name} succeeded (${latency}ms, voice: ${result.voice || 'default'})`);
+                logger.info('TTS provider succeeded', { provider: name, latencyMs: latency, voice: result.voice || 'default' });
                 return result;
             }
             updateStats(name, false);
@@ -965,7 +968,7 @@ async function kokoroTTS(text, persona, gender = 'female') {
         const wavBuffer = Buffer.from(audio.toWav());
         if (wavBuffer.length < 100) throw new Error('Kokoro returned empty audio');
 
-        console.log(`[Kokoro] Generated ${(audio.audio.length / audio.sampling_rate).toFixed(1)}s audio in ${latency}ms (voice: ${voice}, chars: ${text.length})`);
+        logger.info('Kokoro TTS audio generated', { durationSec: Number((audio.audio.length / audio.sampling_rate).toFixed(1)), latencyMs: latency, voice, chars: text.length });
         return { audio: trimWavSilence(wavBuffer), contentType: 'audio/wav', provider: 'kokoro', voice };
     } catch (err) {
         console.warn('[Kokoro] Generation failed:', err.message?.substring(0, 120));
@@ -1022,7 +1025,7 @@ async function preloadKokoroTTS() {
     try {
         const instance = await getKokoroTTS();
         if (instance) {
-            console.log('[Kokoro] Preloaded at startup ✓  (first TTS will be instant)');
+            logger.info('Kokoro preloaded at startup');
         } else {
             console.warn('[Kokoro] Preload skipped — model unavailable, will use fallback providers');
         }

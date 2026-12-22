@@ -1,5 +1,8 @@
 // Free Indian Job APIs - Production-ready with proper error handling and data extraction
 import { CircuitBreaker } from './circuitBreaker.js';
+import { createLogger } from './structuredLogger.js';
+
+const logger = createLogger('indian-job-apis');
 
 // Circuit breaker for job search APIs
 const jobSearchBreaker = new CircuitBreaker('jobSearch', {
@@ -288,7 +291,7 @@ export async function fetchLinkedInIndiaJobs(query = 'software developer') {
 // export async function fetchRemotiveJobs(query = 'software developer') { ... }
 
 export async function fetchAllIndianJobs(query = 'software developer', location = 'India') {
-  console.log(`Fetching Indian jobs for: ${query}`);
+  logger.info('Fetching Indian jobs', { query, location });
   
   // Try all Indian job portals in parallel
   const [indeedJobs, naukriJobs, founditJobs, linkedinJobs] = await Promise.allSettled([
@@ -306,11 +309,17 @@ export async function fetchAllIndianJobs(query = 'software developer', location 
   ];
 
   if (allJobs.length === 0) {
-    console.log('No jobs from Indian portals');
+    logger.info('No jobs returned from Indian portals', { query });
     return [];
   }
 
-  console.log(`Got ${allJobs.length} jobs from Indian portals (Indeed: ${indeedJobs.status === 'fulfilled' ? indeedJobs.value.length : 0}, Naukri: ${naukriJobs.status === 'fulfilled' ? naukriJobs.value.length : 0}, Foundit: ${founditJobs.status === 'fulfilled' ? founditJobs.value.length : 0}, LinkedIn: ${linkedinJobs.status === 'fulfilled' ? linkedinJobs.value.length : 0})`);
+  logger.info('Fetched Indian jobs', {
+    total: allJobs.length,
+    indeed: indeedJobs.status === 'fulfilled' ? indeedJobs.value.length : 0,
+    naukri: naukriJobs.status === 'fulfilled' ? naukriJobs.value.length : 0,
+    foundit: founditJobs.status === 'fulfilled' ? founditJobs.value.length : 0,
+    linkedin: linkedinJobs.status === 'fulfilled' ? linkedinJobs.value.length : 0,
+  });
   
   return allJobs.map(job => ({
     ...job,

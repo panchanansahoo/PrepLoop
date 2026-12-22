@@ -104,7 +104,7 @@ describe('Milestone 1 — Root Automation, Scripts & Forwarding Verification', (
 
     const titles = results.map((r) => r.title);
     expect(titles).toContain('Environment Mode');
-    expect(titles).toContain('Advanced Security Middleware');
+    expect(titles).toContain('Security Middleware');
   });
 
   it('performanceReport.js calculates system, memory and event loop metrics', async () => {

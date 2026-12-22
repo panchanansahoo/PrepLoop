@@ -9,6 +9,9 @@ import {
   getVerificationEmailHTML,
 } from '../../utils/emailVerification.js';
 import { findAuthUserByEmail } from './helpers.js';
+import { createLogger } from '../../utils/structuredLogger.js';
+
+const logger = createLogger('auth-verification');
 
 const router = express.Router();
 
@@ -126,10 +129,7 @@ router.post(['/resend-verification-email', '/resend-verification'], verification
     const verificationUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/verify-email?token=${verificationToken}&email=${encodeURIComponent(email)}`;
 
     if (process.env.NODE_ENV !== 'production') {
-      console.log('----------------------------------------------------');
-      console.log(`🔗 [DEV] Resent Email Verification Link for ${email}:`);
-      console.log(verificationUrl);
-      console.log('----------------------------------------------------');
+      logger.info('[DEV] Resent email verification link', { email, verificationUrl });
     }
 
     if (isEmailConfigured()) {
