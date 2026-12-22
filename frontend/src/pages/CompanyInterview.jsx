@@ -1,7 +1,7 @@
 import { updateInterviewHistory } from '../utils/accountStorage';
 import { useState, useRef, useCallback, useEffect, useMemo, lazy, Suspense } from 'react';
 import './CompanyInterview.css';
-import { Mic, MicOff, Video, VideoOff, MessageSquare, Phone, Send, Clock, Users, Sparkles, ChevronRight, AlertCircle, BarChart3, ArrowLeft, Volume2, X, Lightbulb, Brain, Zap, Timer, Eye, Code2, Settings } from 'lucide-react';
+import { Mic, MicOff, Video, VideoOff, MessageSquare, Phone, Send, Clock, Users, Sparkles, ChevronRight, AlertCircle, BarChart3, ArrowLeft, Volume2, X, Lightbulb, Loader, Brain, Zap, Timer, Eye, Code2, Settings } from 'lucide-react';
 import { Upload, FileText } from 'lucide-react';
 import { COMPANIES, STAGES, ROLES, DIFFICULTIES } from '../data/companyPrepMeta';
 import { useAuth } from '../context/AuthContext';

@@ -19,6 +19,7 @@ export default [
       '**/node_modules/**',
       '.vite/**',
       '**/.vite/**',
+      'src/examples/**',
     ],
   },
   {
@@ -59,6 +60,7 @@ export default [
       'react-refresh/only-export-components': 'off',
       'react/jsx-uses-react': 'off',
       'react/jsx-uses-vars': 'warn',
+      'react/jsx-no-undef': 'error',
       'react/react-in-jsx-scope': 'off',
       'react/prop-types': 'off',
     },

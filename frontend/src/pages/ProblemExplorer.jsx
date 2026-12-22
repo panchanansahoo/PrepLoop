@@ -275,7 +275,7 @@ export default function ProblemExplorer() {
     useEffect(() => {
         const timer = setTimeout(() => setInitialLoading(false), 700);
         return () => clearTimeout(timer);
-    }, []);
+    }, [setInitialLoading]);
 
     const toggleListItem = (list, setter, item) => {
         setter(prev => prev.includes(item) ? prev.filter(i => i !== item) : [...prev, item]);
@@ -291,7 +291,7 @@ export default function ProblemExplorer() {
             localStorage.setItem('cl_bookmarks', JSON.stringify([...next]));
             return next;
         });
-    }, []);
+    }, [setBookmarks]);
 
 
 
@@ -357,7 +357,7 @@ export default function ProblemExplorer() {
         e.stopPropagation();
         setActiveNote(problemId);
         setNoteText(notes[String(problemId)] || notes[problemId] || '');
-    }, [notes]);
+    }, [notes, setActiveNote, setNoteText]);
 
     // Track recently viewed when navigating
     const goToProblem = useCallback((problemId) => {
@@ -400,7 +400,7 @@ export default function ProblemExplorer() {
         if (activeFilterCount > 0 || search || activePlan) {
             setViewMode('all');
         }
-    }, [activeFilterCount, search, activePlan]);
+    }, [activeFilterCount, search, activePlan, setViewMode]);
 
     const clearAll = () => {
         setSelectedDifficulties([]);

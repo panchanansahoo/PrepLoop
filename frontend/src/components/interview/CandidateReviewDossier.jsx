@@ -33,12 +33,12 @@ export function CandidateReviewDossier({
   onClose = null,
   inline = false,
 }) {
-  const scores = submission?.scores || {};
+  const scores = useMemo(() => submission?.scores || {}, [submission?.scores]);
   const overallScore = Math.round(Number(submission?.overall_score ?? scores.serverOverallScore ?? scores.score ?? 0));
   const passingScore = Number(scores.passingScore ?? 70);
   const decision = scores.decision || (overallScore >= passingScore ? 'qualified' : 'review_needed');
-  const integrity = scores.integrity || {};
-  const breakdown = Array.isArray(scores.breakdown) ? scores.breakdown : [];
+  const integrity = useMemo(() => scores.integrity || {}, [scores.integrity]);
+  const breakdown = useMemo(() => (Array.isArray(scores.breakdown) ? scores.breakdown : []), [scores.breakdown]);
   const durationMinutes = Math.round((Number(submission?.duration) || 0) / 60);
 
   // Cohort ranking & percentile calculation
@@ -210,7 +210,7 @@ export function CandidateReviewDossier({
         `Hiring Recommendation: ${hiringRecommendation}`,
       ],
     };
-  }, [scores, overallScore, passingScore, decision, integrity, breakdown]);
+  }, [submission, scores, overallScore, passingScore, decision, integrity, breakdown]);
 
   if (!submission) return null;
 

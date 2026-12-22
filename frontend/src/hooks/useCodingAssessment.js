@@ -1301,7 +1301,7 @@ export default function useCodingAssessment(props = {}) {
         console.warn('Failed to save multiRoundResult to sessionStorage:', err);
       }
     }
-  }, [role, company, difficulty, totalDurationSeconds, addProctoringLog, captureSnapshot]);
+  }, [role, company, difficulty, totalDurationSeconds]);
 
   const submitExamRef = useRef(submitExam);
   submitExamRef.current = submitExam;
