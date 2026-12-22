@@ -7,7 +7,7 @@ import { buildAuthHeaders } from '../utils/authHeaders';
 import { authFetch } from '../utils/authFetch';
 import { buildApiUrl } from '../utils/safeApiUrl';
 import { downloadResumeDocx } from '../utils/docxExport';
-import { Upload, FileText, CheckCircle2, XCircle, AlertTriangle, TrendingUp, Sparkles, Target, Award, ChevronRight, Clock, Loader2, Trash2, Download, ArrowRight, BarChart3, Tag, RefreshCw, Eye, Mic, Zap, Shield, BookOpen, Briefcase, Star, Info, Layout, Layers, Sliders, Plus, Minus } from 'lucide-react';
+import { Upload, FileText, CheckCircle2, XCircle, AlertTriangle, TrendingUp, Sparkles, Target, Award, ChevronRight, Loader2, Download, ArrowRight, BarChart3, Tag, RefreshCw, Eye, Mic, Zap, Shield, BookOpen, Briefcase, Star, Layout, Layers, Sliders, Plus, Minus } from 'lucide-react';
 import { ATSGauge, KeywordTag } from '../features/resume';
 
 export { ATSGauge, KeywordTag };

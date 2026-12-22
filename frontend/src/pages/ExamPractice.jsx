@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Clock, BookOpen, Target, Hash, Check, X, Send, Grid3X3, Bookmark, BookmarkCheck, AlertTriangle, Shield, Play, BarChart3, RotateCcw, Home, Timer, Calculator } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Clock, Target, Check, X, Send, Grid3X3, Bookmark, BookmarkCheck, AlertTriangle, Play, RotateCcw, Home, Timer, Calculator } from 'lucide-react';
 import { getExamById, getFullExamQuestions, getExamSectionQuestions } from '../data/examData';
 import { useTheme } from '../context/ThemeContext';
 

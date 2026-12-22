@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
-import { ArrowLeft, Bug, Play, Timer, CheckCircle, X, AlertTriangle, Eye, Wrench, Zap, TrendingUp, RotateCcw, ChevronRight, MessageSquare, Award, Clock, Target, Code2, Lightbulb, ArrowRight } from 'lucide-react';
+import { ArrowLeft, Bug, Timer, CheckCircle, X, AlertTriangle, Eye, Wrench, Zap, TrendingUp, RotateCcw, ChevronRight, MessageSquare, Award, Clock, Target, Lightbulb } from 'lucide-react';
 import {DEBUGGING_CHALLENGES} from '../data/interviewModesData';
 import { analyzeDebuggingBehavior } from '../utils/interviewScoringEngine';
 import InterviewRemediationPanel from '../components/InterviewRemediationPanel';

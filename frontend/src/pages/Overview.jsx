@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { authFetch } from '../utils/authFetch';
 import { API_URL } from '../config/api.js';
-import { Flame, Crown, User, ArrowRight, X, BookOpen, MessageSquare, Brain, Grid3X3, TrendingUp, Zap, ChevronRight, Clock, Bookmark, Code } from 'lucide-react';
+import { Flame, Crown, User, MessageSquare, Brain, TrendingUp, Zap, ChevronRight, Clock, Code } from 'lucide-react';
 
 export default function Dashboard() {
   const { user } = useAuth();

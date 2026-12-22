@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sparkles, Trophy, Zap, GraduationCap, ChevronDown, Map, BarChart3, Database, Target, ChevronRight } from 'lucide-react';
+import { Trophy, ChevronDown, Map, Database, Target, ChevronRight } from 'lucide-react';
 import {SQL_STAGES, getSQLTopicIds, getSQLTopicsByStage} from '../data/sqlLearningPathData';
 import {getSQLTopicProgress, getSQLOverallProgress} from '../data/sqlLearningProgress';
 import { useTheme } from '../context/ThemeContext';

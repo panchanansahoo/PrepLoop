@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, Clock, Plus, Trash2, Users, Briefcase, LogOut, ChevronRight, CheckCircle, X, Building, Video, Star, MapPin, DollarSign, Link as _LinkIcon, FileText } from 'lucide-react';
+import { Calendar, Clock, Plus, Trash2, Users, Briefcase, LogOut, CheckCircle, Building, Video, Star, MapPin, DollarSign, Link as _LinkIcon } from 'lucide-react';
 import { buildApiUrl } from '../utils/safeApiUrl';
 import { authFetch } from '../utils/authFetch';
 

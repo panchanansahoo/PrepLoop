@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import {
   Printer,
   X,
@@ -9,12 +9,7 @@ import {
   TrendingUp,
   Sparkles,
   Clock,
-  User,
-  FileText,
-  AlertTriangle,
   Check,
-  BarChart3,
-  Users,
 } from 'lucide-react';
 import { CompetencyRadarChart } from './CompetencyRadarChart';
 import { AudioTimelinePlayer } from './AudioTimelinePlayer';

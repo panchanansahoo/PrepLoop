@@ -14,7 +14,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Mail,
-  Copy,
   Check,
   TrendingUp,
   Users,
@@ -23,7 +22,6 @@ import {
   MapPin,
   DollarSign,
   AlertCircle,
-  FileText,
   Target,
   ArrowRight,
   RefreshCw,
@@ -31,8 +29,6 @@ import {
   Bookmark,
   Sliders,
   CheckCircle2,
-  Tag,
-  Star,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { authFetch } from '../utils/authFetch';

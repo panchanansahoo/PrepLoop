@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useMemo, useEffect, useReducer } from 'react';
 
 import './SystemDesignSimulator.css';
-import { ArrowLeft, Search, ChevronRight, ChevronDown, ChevronUp, Clock, Sparkles, Plus, Trash2, Zap, Check, X, RotateCcw, MousePointer, Link2, Eye, EyeOff, Lightbulb, Target, AlertTriangle, Star, Maximize2, Minimize2, ZoomIn, ZoomOut, Grid3X3, Undo2, Redo2, Layout, Settings2, Tag, Shield, Copy, Move, Globe, Smartphone, Cpu, Server, HardDrive, Database, Cloud, Wifi, Radio, Router, Layers, MessageSquare, Bell, Lock, BarChart3, Activity, MonitorCheck, Workflow, Container, Cog, Network, FileText, Archive, Gauge, GitBranch, Bot, BookOpen, Image, Play, Pause, Square, Flame, Skull, Unplug, TrendingUp, Brain, Timer, SkipForward, Wrench, DollarSign, CircleDot } from 'lucide-react';
+import { ArrowLeft, Search, ChevronRight, ChevronDown, ChevronUp, Clock, Sparkles, Plus, Trash2, Zap, Check, X, RotateCcw, Link2, Eye, EyeOff, Lightbulb, Target, AlertTriangle, Star, Maximize2, ZoomIn, ZoomOut, Grid3X3, Undo2, Redo2, Layout, Settings2, Tag, Shield, Copy, Move, Globe, Smartphone, Cpu, Server, HardDrive, Database, Cloud, Wifi, Radio, Router, Layers, MessageSquare, Bell, Lock, BarChart3, Activity, MonitorCheck, Workflow, Container, Cog, Network, FileText, Archive, Gauge, GitBranch, Bot, BookOpen, Image, Play, Pause, Square, Skull, Unplug, TrendingUp, Brain, Timer, Wrench, DollarSign } from 'lucide-react';
 
 const ICON_MAP = {
     'web-client': Globe, 'mobile-client': Smartphone, 'iot-device': Cpu,

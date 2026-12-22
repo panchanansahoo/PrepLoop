@@ -1,5 +1,5 @@
 import {useState, useEffect} from 'react';
-import { BarChart3, TrendingUp, Trophy, Star, Clock, Target, Briefcase, Code2, Brain, Users, ArrowLeft, ChevronRight, Award, Zap, AlertTriangle, Loader2 } from 'lucide-react';
+import { BarChart3, TrendingUp, Trophy, Star, Clock, Target, Briefcase, ArrowLeft, ChevronRight, Zap, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { buildAuthHeaders } from '../utils/authHeaders';
 import { authFetch } from '../utils/authFetch';

@@ -6,8 +6,8 @@ import { getEstimatedInterviewDuration } from '../../pages/aiInterviewTiming';
 import {
     ArrowLeft, ArrowRight, CheckCircle, Sparkles, Users,
     FileText, Search, Star, Code2, MessageSquare, X,
-    GraduationCap, Briefcase, RefreshCw, Zap, Mic, Volume2, KeyRound, User, Video, VideoOff, AlertTriangle,
-    Calendar, Clock, Timer, Download,
+    GraduationCap, Briefcase, RefreshCw, Zap, Mic, KeyRound, User, AlertTriangle,
+    Calendar, Clock, Download,
 } from 'lucide-react';
 
 // ─── Static data (hoisted outside component to avoid recreation) ───

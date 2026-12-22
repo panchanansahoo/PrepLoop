@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useState } from 'react';
-import { TrendingUp, Target, BarChart3, PieChart, Clock, CheckCircle2, Activity, Brain, Award, Zap, ChevronRight, Layers, Flame, Code2 } from 'lucide-react';
+import { TrendingUp, PieChart, Clock, CheckCircle2, Activity, ChevronRight, Layers, Flame, Code2 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import useDashboardData from '../hooks/useDashboardData';
 

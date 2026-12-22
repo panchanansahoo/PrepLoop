@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
-import { Trophy, Target, Clock, Zap, Check, X, ChevronDown, ChevronRight, ArrowLeft, RotateCcw, ArrowRight, Lightbulb, BarChart3, BookOpen, Bookmark, Star, TrendingUp } from 'lucide-react';
+import { Target, Clock, Zap, Check, X, ChevronDown, ArrowLeft, RotateCcw, ArrowRight, Lightbulb, BarChart3, TrendingUp } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 
 export default function AptitudeResults() {

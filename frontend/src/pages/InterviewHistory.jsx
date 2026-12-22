@@ -1,9 +1,9 @@
 import { readInterviewHistory, updateInterviewHistory } from '../utils/accountStorage';
 import { useState, useEffect } from 'react';
 import {
-    Clock, Star, ChevronRight, ArrowLeft, Briefcase, Code2, Brain, Users,
-    Zap, Filter, Loader2, MessageSquare, BarChart3, Search,
-    Copy, Check, Download, Trash2, Award, CheckCircle2, AlertCircle, FileText,
+    Clock, ChevronRight, ArrowLeft, Briefcase, Code2, Brain, Users,
+    Zap, Loader2, MessageSquare, BarChart3, Search,
+    Copy, Check, Download, Trash2, Award, CheckCircle2,
     Printer, RotateCcw, Sparkles, Send, X
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
