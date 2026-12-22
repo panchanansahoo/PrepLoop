@@ -16,8 +16,6 @@ import {
   BookOpen
 } from 'lucide-react';
 import { authFetch } from '../utils/authFetch';
-import { buildApiUrl } from '../utils/safeApiUrl';
-import { API_URL } from '../config/api.js';
 import './Dashboard.css';
 
 function buildEmployerApiUrl(path) {

@@ -5,11 +5,9 @@ import {
   Clock,
   Code2,
   ArrowRight,
-  Sparkles,
   Building2,
   ShieldCheck,
   Play,
-  Layers,
   GraduationCap
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';

@@ -1,11 +1,11 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, BookOpen, Zap, Sparkles, Target, Check, ChevronRight, Clock, AlertTriangle, Lightbulb, Code2, ExternalLink, CheckCircle2, Circle } from 'lucide-react';
+import { ArrowLeft, BookOpen, Zap, Sparkles, Target, Check, ChevronRight, Clock, AlertTriangle, Lightbulb, Code2, CheckCircle2, Circle } from 'lucide-react';
 import { DSA_TOPICS } from '../data/dsaLearningPathData';
 import { DSA_THEORY } from '../data/dsaTheoryData';
 import {
     getDSATopicProgress, markDSAConceptComplete, markDSAThinkingComplete,
-    markDSATricksComplete, recordDSAPracticeAttempt
+    markDSATricksComplete
 } from '../data/dsaLearningProgress';
 import './LearningPath.css';
 

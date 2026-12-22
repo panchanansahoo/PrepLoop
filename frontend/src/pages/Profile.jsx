@@ -5,7 +5,7 @@ import { useCoins } from '../context/CoinContext';
 import useDashboardData from '../hooks/useDashboardData';
 import { mergeAuthHeaders } from '../utils/authHeaders';
 import { authFetch } from '../utils/authFetch';
-import { User, Mail, Briefcase, Award, GraduationCap, Shield, LogOut, Github, Sparkles, FileText, Upload, Pencil, Save, X, Zap, Copy, Check, Link2, Palette, PenSquare, LayoutGrid, Layout, Zap as _Bolt, ChevronRight, Building, MapPin, Calendar, Code, Coffee, Users, Star, Phone, Calendar as _CalendarIcon, MapPin as LocationIcon, ExternalLink, Hash, Tag, Camera, Info, GitFork, Globe, Linkedin, Twitter } from 'lucide-react';
+import { User, Mail, Briefcase, Award, GraduationCap, Shield, LogOut, Github, Sparkles, FileText, Upload, Pencil, Save, X, Zap, Copy, Check, Link2, Palette, PenSquare, LayoutGrid, Layout, Zap as _Bolt, ChevronRight, Building, MapPin, Code, Coffee, Users, Star, Phone, Calendar as _CalendarIcon, MapPin as LocationIcon, ExternalLink, Hash, Camera, Info, GitFork, Globe, Linkedin, Twitter } from 'lucide-react';
 import AIMatchReportModal from '../components/AIMatchReportModal';
 import './Profile.css';
 import {

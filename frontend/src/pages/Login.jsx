@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { LoginRequestSchema } from '@preploop/contracts/auth';
 import { useAuth } from '../context/AuthContext';

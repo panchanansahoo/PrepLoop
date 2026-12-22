@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Play, Send, ChevronDown, Settings, Timer, Maximize2, Code2, FileCode, Braces, Palette, Keyboard } from 'lucide-react';
+import { Play, Send, ChevronDown, Timer, Maximize2, FileCode, Braces, Palette, Keyboard } from 'lucide-react';
 import {LANGUAGES, ALL_TEMPLATES} from '../../data/dsaTemplates';
 import { EDITOR_THEMES } from '../../data/editorThemes';
 

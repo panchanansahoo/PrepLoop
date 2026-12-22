@@ -6,11 +6,11 @@ import CandidateReviewDossier from '../components/interview/CandidateReviewDossi
 import { adminApi, StatCard, Pagination, getSubmissionDecision } from '../features/admin';
 import {
   Users, FileText, BarChart3, Trash2, ShieldCheck, Shield,
-  Search, ChevronLeft, ChevronRight, AlertTriangle, TrendingUp,
+  Search, AlertTriangle, TrendingUp,
   UserCheck, UserX, MessageSquare, Loader2, RefreshCw,
   Briefcase, Plus, Edit3, ToggleLeft, ToggleRight, X, ExternalLink,
   ListChecks, Copy, Check, UploadCloud, FileUp, ChevronDown, ChevronUp,
-  Eye, Clock, HelpCircle, Sparkles, Share2, Download, Printer, CheckCircle2, XCircle,
+  Eye, Clock, Sparkles, Share2, Download, Printer, CheckCircle2, XCircle,
   Mail, Send, Camera
 } from 'lucide-react';
 

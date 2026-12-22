@@ -1,12 +1,12 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Sparkles, Target, Brain, FileText, Mic, Code2,
+  Sparkles, Target, Brain, FileText, Code2,
   History, Building2, Loader2, ArrowRight, Clock,
   BarChart3, GitPullRequest, Zap,
   TrendingUp, Award, ChevronRight, Flame, Timer,
   Radio, BookOpen, Users, Video, CheckCircle2, ShieldCheck,
-  Terminal, Play, Star
+  Terminal, Star
 } from 'lucide-react';
 import { authFetch } from '../utils/authFetch';
 import './InterviewHub.css';

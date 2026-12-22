@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useContext, useRef, useMemo } from 'r
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ToastContext from '../context/ToastContext';
-import { Briefcase, Search, MapPin, Clock, ExternalLink, Building2, Loader2, AlertCircle, Tag, DollarSign, Calendar, Sparkles, Globe, Bookmark, TrendingUp, GraduationCap, Users, Zap, Brain, X, ArrowRight, Wand2, Target, CheckCircle2, ChevronDown, Plus } from 'lucide-react';
+import { Briefcase, Search, MapPin, Clock, Building2, Loader2, AlertCircle, Tag, DollarSign, Sparkles, Globe, Bookmark, TrendingUp, GraduationCap, Users, Zap, Brain, ArrowRight, Wand2, Target, CheckCircle2, ChevronDown, Plus } from 'lucide-react';
 import { buildAuthHeaders } from '../utils/authHeaders';
 import { authFetch } from '../utils/authFetch';
 import { buildApiUrl } from '../utils/safeApiUrl';

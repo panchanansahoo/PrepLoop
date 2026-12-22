@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
-import { ArrowUpRight, Briefcase, CheckCircle2, ChevronRight, FileText, Loader2, Linkedin, Sparkles, Star, Target, TrendingUp, Twitter, Upload, Wand2, MessageCircle, XCircle, Send, Bot } from 'lucide-react';
+import { ArrowUpRight, Briefcase, CheckCircle2, FileText, Loader2, Sparkles, Star, Target, TrendingUp, Upload, Wand2, MessageCircle, XCircle, Send, Bot } from 'lucide-react';
 import {useLocation} from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { buildApiUrl } from '../utils/safeApiUrl';

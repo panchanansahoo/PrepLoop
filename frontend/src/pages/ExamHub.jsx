@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GraduationCap, Clock, Target, Zap, ChevronRight, ChevronDown, Building2, FileText, Shield, AlertTriangle, Play, Sparkles, Trophy, BarChart3, Timer, Hash, BookOpen, Star } from 'lucide-react';
+import { Clock, Target, ChevronRight, ChevronDown, Building2, FileText, Shield, AlertTriangle, Play, Trophy, BarChart3, Timer, Hash, BookOpen, Star } from 'lucide-react';
 import { EXAM_CATALOG, getExamsByCompany } from '../data/examData';
 import { useTheme } from '../context/ThemeContext';
 
