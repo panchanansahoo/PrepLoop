@@ -1,20 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import apiClient from '../utils/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   Compass,
-  Sparkles,
   CheckCircle2,
   Circle,
-  TrendingUp,
   AlertCircle,
   Calendar,
-  Award,
   ChevronRight,
-  Code2,
-  BookOpen,
   ArrowRight,
   RefreshCw,
   Target,

@@ -1,6 +1,6 @@
 import { updateInterviewHistory } from '../utils/accountStorage';
-import React, { useState, useRef, useCallback, useMemo } from 'react';
-import { Play, ChevronRight, Trophy, Star, BarChart3, CheckCircle, Clock, ArrowRight, RotateCcw, Zap, Code2, Users, Brain, Briefcase, Award, Target, ShieldCheck, ShieldAlert, AlertTriangle } from 'lucide-react';
+import React, { useState, useRef, useMemo } from 'react';
+import { Play, Trophy, BarChart3, CheckCircle, ArrowRight, RotateCcw, Zap, Code2, Users, Brain, Briefcase, ShieldCheck, ShieldAlert } from 'lucide-react';
 import {  COMPANIES, ROLES, DIFFICULTIES } from '../data/companyPrepMeta';
 import { useAuth } from '../context/AuthContext';
 import { buildAuthHeaders } from '../utils/authHeaders';

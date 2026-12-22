@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import './AlgorithmPlayground.css';
-import { Play, Pause, SkipForward, SkipBack, RotateCcw, ChevronRight, ChevronLeft, Zap, Clock, Cpu, FastForward, Rewind, Settings2, Info, Search, ArrowLeft, Filter, Sparkles, Maximize2, ChevronDown, Lightbulb, BookOpen, Keyboard, HardDrive } from 'lucide-react';
+import { Play, Pause, SkipForward, SkipBack, RotateCcw, ChevronRight, Clock, Cpu, Search, ArrowLeft, Sparkles, ChevronDown, Lightbulb, BookOpen, Keyboard, HardDrive } from 'lucide-react';
 import { ALGORITHMS, generateSteps } from '../data/algorithmVisualizations';
 import { ALGORITHM_CODES } from '../data/algorithmCodes';
 import { ALGORITHM_CODES_MULTI, CODE_LANGUAGES } from '../data/algorithmCodesMulti';

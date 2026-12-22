@@ -1,4 +1,4 @@
-import React, { memo, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { memo, useState, useEffect, useCallback, useMemo } from 'react';
 import Editor from '@monaco-editor/react';
 import {
     Play,
@@ -12,8 +12,6 @@ import {
     ChevronRight,
     Code2,
     Sparkles,
-    HelpCircle,
-    AlertTriangle,
     Lightbulb,
     Loader2,
     FileText,

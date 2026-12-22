@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   Play,
   Pause,
@@ -6,16 +6,11 @@ import {
   RotateCw,
   Volume2,
   VolumeX,
-  MessageSquare,
   Sparkles,
-  AlertTriangle,
-  AlertCircle,
-  CheckCircle2,
   Send,
   Trash2,
   AtSign,
   Clock,
-  User,
   Users,
   Flag,
 } from 'lucide-react';

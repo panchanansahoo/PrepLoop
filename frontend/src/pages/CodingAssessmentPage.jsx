@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
 import {
@@ -29,14 +29,11 @@ import {
   Info,
   Camera,
   CameraOff,
-  Mic,
-  MicOff,
   Sliders,
   Download,
   Share2,
   Eye,
   Video,
-  Layers,
   Settings2,
   FileCode,
   Sparkles,
@@ -44,13 +41,11 @@ import {
   CheckCheck,
   Lightbulb,
   History,
-  AlignLeft,
   Minus,
   Plus,
   Move,
 } from 'lucide-react';
 import useCodingAssessment, { COMPANY_FOCUS_POOLS } from '../hooks/useCodingAssessment';
-import { PROBLEMS } from '../data/problemsDatabase';
 import { CandidateReviewDossier } from '../components/interview/CandidateReviewDossier';
 import './CodingAssessmentPage.css';
 

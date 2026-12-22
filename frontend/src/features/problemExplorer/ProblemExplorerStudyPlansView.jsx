@@ -1,5 +1,4 @@
-import React, { useMemo } from 'react';
-import { ArrowLeft, CheckCircle2, ChevronRight, Lock, Target } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Target } from 'lucide-react';
 import { ProblemExplorerAllQuestionsView } from './ProblemExplorerAllQuestionsView';
 
 export function ProblemExplorerStudyPlansView({

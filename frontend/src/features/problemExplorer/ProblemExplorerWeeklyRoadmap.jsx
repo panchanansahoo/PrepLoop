@@ -1,8 +1,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { 
-  ChevronDown, ChevronRight, CheckCircle2, ExternalLink, 
-  Play, Clock, Trophy, Target, Flame, BookOpen, 
-  ArrowRight, Zap, Lock
+  ChevronDown, CheckCircle2, ExternalLink, 
+  Play, Trophy, BookOpen
 } from 'lucide-react';
 import { WEEKLY_ROADMAP } from '../../data/weeklyRoadmapData';
 import { PROBLEMS } from '../../data/problemsDatabase';

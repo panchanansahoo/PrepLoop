@@ -1,14 +1,12 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Calendar as CalendarIcon,
   Clock,
   Globe,
   Video,
   CheckCircle2,
-  ChevronLeft,
   ChevronRight,
   Download,
-  ExternalLink,
   RotateCcw,
   Sparkles,
   Building2,

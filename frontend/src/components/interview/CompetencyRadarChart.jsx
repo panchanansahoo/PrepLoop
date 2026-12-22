@@ -1,14 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Brain,
   Code2,
   MessageSquare,
   Network,
-  Info,
-  TrendingUp,
   Award,
-  CheckCircle2,
-  Sliders,
 } from 'lucide-react';
 
 /**

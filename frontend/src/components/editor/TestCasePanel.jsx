@@ -1,8 +1,8 @@
 import { useState, useEffect, forwardRef, useImperativeHandle } from 'react';
-import { Play, Plus, Trash2, CheckCircle2, XCircle, Clock, Cpu, Zap, FlaskConical, X, Bot } from 'lucide-react';
+import { Play, Plus, CheckCircle2, XCircle, Clock, Cpu, FlaskConical, X, Bot } from 'lucide-react';
 import { diffChars } from 'diff';
 import {
-  EDGE_CASE_TEMPLATES, createTestCase, runTestCases,
+  createTestCase,
   generateStressTests, detectProblemType
 } from '../../data/testCaseEngine';
 import { buildAuthHeaders } from '../../utils/authHeaders';
