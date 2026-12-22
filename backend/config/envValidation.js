@@ -5,7 +5,7 @@ const logger = createLogger('env-validation');
 /**
  * Common placeholder patterns that indicate a value was never configured
  */
-const PLACEHOLDER_PATTERNS = [
+export const PLACEHOLDER_PATTERNS = [
   /your_/i,
   /_here$/i,
   /_hier$/i,
@@ -21,6 +21,7 @@ const PLACEHOLDER_PATTERNS = [
   /your_razorpay_key_secret_here/i,
   /your_gemini_api_key_here/i,
   /your_groq_api_key_here/i,
+  /your_openrouter_api_key_here/i,
   /your_nvidia_api_key_here/i,
   /your_elevenlabs_api_key_here/i,
   /your_openai_api_key_here/i,
@@ -28,6 +29,21 @@ const PLACEHOLDER_PATTERNS = [
   /your_adzuna_app_key_here/i,
   /your_rapidapi_key_here/i,
 ];
+
+export const CRITICAL_ENV_VARS = [
+  'JWT_SECRET',
+  'SUPABASE_URL',
+  'SUPABASE_ANON_KEY',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'SMTP_PASS',
+  'RAZORPAY_KEY_SECRET',
+  'GROQ_API_KEY',
+  'GEMINI_API_KEY',
+];
+
+export function isPlaceholderEnvValue(value) {
+  return Boolean(value) && PLACEHOLDER_PATTERNS.some((p) => p.test(value));
+}
 
 /**
  * Required environment variables for all environments
@@ -164,26 +180,13 @@ export function validateEnvironment() {
   }
 
   // Warn about placeholder values in non-production environments
-  const CRITICAL_VARS = [
-    'JWT_SECRET',
-    'SUPABASE_URL',
-    'SUPABASE_ANON_KEY',
-    'SUPABASE_SERVICE_ROLE_KEY',
-    'SMTP_PASS',
-    'RAZORPAY_KEY_SECRET',
-    'GROQ_API_KEY',
-    'GEMINI_API_KEY',
-  ];
-  for (const varName of CRITICAL_VARS) {
+  for (const varName of CRITICAL_ENV_VARS) {
     const value = process.env[varName];
-    if (!value) continue;
-    const isPlaceholder = PLACEHOLDER_PATTERNS.some(p => p.test(value));
-    if (isPlaceholder) {
-      warnings.push(
-        `Placeholder value detected for ${varName} ("${value}"). ` +
-        'Replace with a real secret before deploying to production.'
-      );
-    }
+    if (!isPlaceholderEnvValue(value)) continue;
+    warnings.push(
+      `Placeholder value detected for ${varName} ("${value}"). ` +
+      'Replace with a real secret before deploying to production.'
+    );
   }
 
   // Log results
