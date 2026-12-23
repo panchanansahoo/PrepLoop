@@ -120,7 +120,7 @@ jobs:
           npm ci --prefix frontend
 
       - name: Install Vercel CLI
-        run: npm install --global vercel@latest
+        run: npm install --global vercel@69
 
       - name: Reset Vercel link
         run: rm -rf .vercel frontend/.vercel
@@ -212,7 +212,7 @@ jobs:
           npm ci --prefix frontend
 
       - name: Install Vercel CLI
-        run: npm install --global vercel@latest
+        run: npm install --global vercel@69
 
       - name: Reset Vercel link
         run: rm -rf .vercel frontend/.vercel
