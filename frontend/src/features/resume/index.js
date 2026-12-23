@@ -1,2 +1,3 @@
 export { default as ATSGauge } from './components/ATSGauge';
 export { default as KeywordTag } from './components/KeywordTag';
+export { default as ResumePreviewMode } from './components/ResumePreviewMode';
