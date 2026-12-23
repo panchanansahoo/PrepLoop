@@ -165,7 +165,7 @@ const LoadingScreen = ({ onFinished, minimumDuration = 400 }) => {
       setTipIndex((prev) => (prev + 1) % tips.length);
     }, 2200);
     return () => clearInterval(interval);
-  }, []);
+  }, [tips.length]);
 
   if (phase === 'done') return null;
 

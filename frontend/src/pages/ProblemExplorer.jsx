@@ -351,7 +351,7 @@ export default function ProblemExplorer() {
         } catch (err) {
             console.error('Failed to persist note to server', err);
         }
-    }, [bookmarkIdsRef, setBookmarks, setNotes]);
+    }, [bookmarkIdsRef, setActiveNote, setBookmarks, setNotes]);
 
     const _openNote = useCallback((e, problemId) => {
         e.stopPropagation();

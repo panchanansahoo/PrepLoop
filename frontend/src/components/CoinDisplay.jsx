@@ -13,7 +13,7 @@ export default function CoinDisplay() {
     redeemCoins,
   } = useCoins();
   const [animate, setAnimate] = useState(false);
-  const [prevCoins, setPrevCoins] = useState(coins);
+  const prevCoinsRef = useRef(coins);
   const [open, setOpen] = useState(false);
   const [redeemState, setRedeemState] = useState({ loadingId: '', message: '', error: '' });
   const rootRef = useRef(null);
@@ -22,12 +22,12 @@ export default function CoinDisplay() {
   const recentHistory = useMemo(() => history.slice(0, 6), [history]);
 
   useEffect(() => {
-    if (coins > prevCoins && prevCoins !== 0) {
+    if (coins > prevCoinsRef.current && prevCoinsRef.current !== 0) {
       setAnimate(true);
       clearTimeout(animTimerRef.current);
       animTimerRef.current = setTimeout(() => setAnimate(false), 800);
     }
-    setPrevCoins(coins);
+    prevCoinsRef.current = coins;
   }, [coins]);
 
   useEffect(() => () => clearTimeout(animTimerRef.current), []);

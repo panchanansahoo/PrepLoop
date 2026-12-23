@@ -120,10 +120,12 @@ export default function CalendarWidget() {
     };
 
     // Build upcoming agenda (next 14 days with events, show max 3)
+    const todayKey = today.toDateString();
     const upcoming = useMemo(() => {
         const result = [];
+        const baseDate = new Date(todayKey);
         for (let i = 0; i <= 14 && result.length < 3; i++) {
-            const d = new Date(today);
+            const d = new Date(baseDate);
             d.setDate(d.getDate() + i);
             const key = dateKey(d.getFullYear(), d.getMonth(), d.getDate());
             if (events[key] && events[key].length > 0) {
@@ -135,7 +137,7 @@ export default function CalendarWidget() {
             }
         }
         return result;
-    }, [events, today.toDateString()]);
+    }, [events, todayKey]);
 
     const selectedEvents = events[selKey] || [];
 

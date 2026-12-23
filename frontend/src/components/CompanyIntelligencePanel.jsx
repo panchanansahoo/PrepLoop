@@ -26,7 +26,10 @@ export default function CompanyIntelligencePanel({
   const [loadingFollowUps, setLoadingFollowUps] = useState(false);
   const [followUpError, setFollowUpError] = useState('');
 
-  const safeQuestions = Array.isArray(questions) ? questions : [];
+  const safeQuestions = useMemo(
+    () => (Array.isArray(questions) ? questions : []),
+    [questions]
+  );
 
   const stats = useMemo(() => {
     const tracks = { SWE: 0, PM: 0, Data: 0, Design: 0 };

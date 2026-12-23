@@ -352,7 +352,7 @@ export default function AIInterviewPage() {
             setEvaluatingStep((prev) => (prev + 1) % EVAL_THINKING_STEPS.length);
         }, 2200);
         return () => clearInterval(interval);
-    }, [loading, voiceAI.state]);
+    }, [loading, voiceAI.state, EVAL_THINKING_STEPS.length]);
 
     useEffect(() => {
         if (phase !== 'interview') return;
