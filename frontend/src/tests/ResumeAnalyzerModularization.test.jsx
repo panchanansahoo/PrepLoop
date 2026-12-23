@@ -1,6 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import ResumeAnalyzer, { ATSGauge, KeywordTag } from '../pages/ResumeAnalyzer';
 import { authFetch } from '../utils/authFetch';

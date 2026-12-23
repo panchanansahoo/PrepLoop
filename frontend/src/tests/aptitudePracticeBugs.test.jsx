@@ -3,7 +3,6 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import React from 'react';
 
 const mocks = vi.hoisted(() => ({
   sampleCallCount: 0,

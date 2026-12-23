@@ -3,7 +3,6 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import React from 'react';
 import { ThemeProvider } from '../context/ThemeContext';
 import { dailyChallenges } from '../data/dailyChallenges';
 import DailyChallengesPage from '../pages/DailyChallengesPage';

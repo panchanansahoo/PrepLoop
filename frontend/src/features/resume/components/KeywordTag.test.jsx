@@ -1,6 +1,5 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import React from 'react';
 import { KeywordTag } from './KeywordTag';
 import { KeywordTag as ImportedFromIndex } from '../index';
 import { KeywordTag as ReExportedFromPage } from '../../../pages/ResumeAnalyzer';

@@ -1,6 +1,5 @@
 import { render, screen, act } from '@testing-library/react';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import React from 'react';
 import { ATSGauge } from './ATSGauge';
 import { ATSGauge as ImportedFromIndex } from '../index';
 import { ATSGauge as ReExportedFromPage } from '../../../pages/ResumeAnalyzer';

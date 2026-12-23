@@ -1,5 +1,4 @@
 /* @vitest-environment jsdom */
-import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import CompetencyRadarChart, { calculateCompetencies } from './CompetencyRadarChart';
