@@ -1,5 +1,5 @@
 import { useAuth } from '../context/AuthContext';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Calendar, TrendingUp, Filter, ChevronRight, Clock } from 'lucide-react';
 
 import { authFetch } from '../utils/authFetch';
@@ -19,11 +19,7 @@ function InterviewHistoryContent({ userId, onSelectInterview }) {
   const [selectedType, setSelectedType] = useState('all');
   const [sortBy, setSortBy] = useState('recent');
 
-  useEffect(() => {
-    fetchInterviewHistory();
-  }, []);
-
-  const fetchInterviewHistory = async () => {
+  const fetchInterviewHistory = useCallback(async () => {
     setError('');
     if (!userId) {
       setInterviews([]);
@@ -47,7 +43,11 @@ function InterviewHistoryContent({ userId, onSelectInterview }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [userId]);
+
+  useEffect(() => {
+    fetchInterviewHistory();
+  }, [fetchInterviewHistory]);
 
   const filteredInterviews = interviews
     .filter(interview => selectedType === 'all' || String(interview.type || '').toLowerCase() === selectedType.toLowerCase())

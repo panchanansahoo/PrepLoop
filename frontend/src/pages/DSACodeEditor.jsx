@@ -484,7 +484,7 @@ function DSACodeEditorContent({ userId }) {
     } finally {
       setRunning(false);
     }
-  }, [code, language, problem, problemId]);
+  }, [code, language, problem, problemId, userId]);
 
   // ─── Keyboard shortcuts ───
   useEffect(() => {

@@ -33,7 +33,7 @@ export default function SQLLearningPath() {
     );
 
     const topicIds = useMemo(() => getSQLTopicIds(), []);
-    const overall = useMemo(() => getSQLOverallProgress(topicIds), []);
+    const overall = useMemo(() => getSQLOverallProgress(topicIds), [topicIds]);
 
     const toggleStage = (id) =>
         setExpandedStages(prev => ({ ...prev, [id]: !prev[id] }));

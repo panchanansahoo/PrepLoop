@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {Play, Pause, Download, Share2, ThumbsUp, ArrowLeft} from 'lucide-react';
 
 import { authFetch } from '../utils/authFetch';
@@ -10,7 +10,10 @@ import { buildApiUrl } from '../utils/safeApiUrl';
  */
 export default function InterviewReplay() {
   const API_BASE_URL = import.meta.env.VITE_API_URL || '';
-  const buildInterviewApiUrl = (path) => buildApiUrl(path, { rawBaseUrl: API_BASE_URL, apiPrefix: '/api' });
+  const buildInterviewApiUrl = useCallback(
+    (path) => buildApiUrl(path, { rawBaseUrl: API_BASE_URL, apiPrefix: '/api' }),
+    [API_BASE_URL]
+  );
   const [interviews, setInterviews] = useState([]);
   const [selectedInterview, setSelectedInterview] = useState(null);
   const [playingIdx, setPlayingIdx] = useState(null);
@@ -19,11 +22,7 @@ export default function InterviewReplay() {
   const [sortBy, setSortBy] = useState('recent');
   const audioRefs = useRef({});
 
-  useEffect(() => {
-    fetchInterviews();
-  }, [sortBy]);
-
-  const fetchInterviews = async () => {
+  const fetchInterviews = useCallback(async () => {
     try {
       setLoading(true);
       const response = await authFetch(`${buildInterviewApiUrl('/interviews')}?sort=${sortBy}`);
@@ -46,7 +45,11 @@ export default function InterviewReplay() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [buildInterviewApiUrl, sortBy]);
+
+  useEffect(() => {
+    fetchInterviews();
+  }, [fetchInterviews]);
 
   const downloadInterview = (interviewId) => {
     (async () => {

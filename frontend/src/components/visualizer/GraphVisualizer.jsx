@@ -23,7 +23,7 @@ const LIGHT_COLORS = {
 };
 
 export default function GraphVisualizer({ step }) {
-  const nodes = step?.nodes || [];
+  const nodes = useMemo(() => step?.nodes || [], [step?.nodes]);
   const edges = step?.edges || [];
   const visited = step?.visited || [];
   const current = step?.current;

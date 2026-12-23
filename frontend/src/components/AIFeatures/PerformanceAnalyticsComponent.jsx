@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   getPerformanceTrends,
   getInterviewHistory,
@@ -23,11 +23,7 @@ const PerformanceAnalyticsComponent = () => {
   const [error, setError] = useState(null);
   const [selectedType, setSelectedType] = useState(null);
 
-  useEffect(() => {
-    loadAnalytics();
-  }, [selectedType]);
-
-  const loadAnalytics = async () => {
+  const loadAnalytics = useCallback(async () => {
     setLoading(true);
     setError(null);
 
@@ -57,7 +53,11 @@ const PerformanceAnalyticsComponent = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedType]);
+
+  useEffect(() => {
+    loadAnalytics();
+  }, [loadAnalytics]);
 
   if (loading) {
     return (

@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect, useState, useMemo } from 'react';
 import { Radar, ChevronRight } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useNavigate } from 'react-router-dom';
@@ -12,13 +12,13 @@ export default function SkillRadar({ data }) {
 
     const skillData = data || { dsa: 65, sql: 80, aptitude: 45, systemDesign: 30, behavioral: 90 };
 
-    const skills = [
+    const skills = useMemo(() => [
         { label: 'DSA', value: skillData.dsa },
         { label: 'SQL', value: skillData.sql },
         { label: 'Aptitude', value: skillData.aptitude },
         { label: 'Sys Design', value: skillData.systemDesign },
         { label: 'Behavioral', value: skillData.behavioral },
-    ];
+    ], [skillData.dsa, skillData.sql, skillData.aptitude, skillData.systemDesign, skillData.behavioral]);
 
     useEffect(() => {
         let start = null;

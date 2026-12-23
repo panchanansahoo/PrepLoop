@@ -63,21 +63,12 @@ export default function ResumeAnalyzer() {
   const shareTimerRef = useRef(null);
   const [createFormData, setCreateFormData] = useState(createDefaultCreateForm);
 
-  // Fetch history on mount
-  useEffect(() => {
-    if (user) fetchHistory();
-  }, [user]);
-
-  useEffect(() => () => {
-    clearTimeout(shareTimerRef.current);
-  }, []);
-
   const buildResumeApiUrl = useCallback(
     (path) => buildApiUrl(path, { rawBaseUrl: import.meta.env.VITE_API_URL || '', apiPrefix: '/api' }),
     []
   );
 
-  const fetchHistory = async () => {
+  const fetchHistory = useCallback(async () => {
     setLoadingHistory(true);
     try {
       const res = await authFetch(buildResumeApiUrl('/resume/history'));
@@ -89,7 +80,16 @@ export default function ResumeAnalyzer() {
       console.error('History fetch error:', err);
     }
     setLoadingHistory(false);
-  };
+  }, [buildResumeApiUrl]);
+
+  // Fetch history on mount
+  useEffect(() => {
+    if (user) fetchHistory();
+  }, [user, fetchHistory]);
+
+  useEffect(() => () => {
+    clearTimeout(shareTimerRef.current);
+  }, []);
 
   const handleFileUpload = useCallback((file) => {
     if (!file) return;
