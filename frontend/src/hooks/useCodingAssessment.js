@@ -1454,7 +1454,7 @@ export default function useCodingAssessment(props = {}) {
             });
           }
         }
-      } catch (networkErr) {
+      } catch {
         // Fall back to client-side simulation
       }
 
@@ -1601,7 +1601,7 @@ export default function useCodingAssessment(props = {}) {
             });
           }
         }
-      } catch (networkErr) {
+      } catch {
         // Fall back to client-side simulation
       }
 

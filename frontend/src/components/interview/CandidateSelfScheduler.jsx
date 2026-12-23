@@ -165,7 +165,7 @@ export default function CandidateSelfScheduler({
           const json = await res.json();
           bookingResult = json.booking;
         }
-      } catch (apiErr) {
+      } catch {
         // Fallback for standalone/mock usage
       }
 

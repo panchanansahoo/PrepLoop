@@ -4,7 +4,6 @@ import {
   correctSttTechnicalTerms,
   COMMON_ENGLISH_WORDS,
   FUZZY_TECHNICAL_TARGETS,
-  levenshteinDistance,
   normalizedLevenshteinSimilarity,
 } from './aiInterviewVoiceUtils';
 

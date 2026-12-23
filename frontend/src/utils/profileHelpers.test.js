@@ -3,7 +3,6 @@ import {
   buildInitialProfile,
   fillLinkedinBlanks,
   normalizeProfileData,
-  buildProfilePayload,
   splitSkillChips,
   calculateProfileCompletion,
   normalizeExternalUrl,

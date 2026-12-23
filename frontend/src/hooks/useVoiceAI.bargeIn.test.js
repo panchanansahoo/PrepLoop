@@ -125,10 +125,9 @@ describe("useVoiceAI — Conversational Full-Duplex 'Barge-In' Interruption", ()
     });
 
     // Invoke bargeIn
-    let bargeInResult;
     act(() => {
       // Mock stateRef to speaking
-      bargeInResult = result.current.bargeIn();
+      result.current.bargeIn();
     });
 
     // Should return true or handle speaking transition

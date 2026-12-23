@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 
 import {
   correctSttTechnicalTerms,
@@ -8,7 +8,6 @@ import {
   getRecentSttTelemetry,
   clearSttTelemetry,
   sttTelemetryLog,
-  COMMON_ENGLISH_WORDS,
   FUZZY_TECHNICAL_TARGETS,
   levenshteinDistance,
   normalizedLevenshteinSimilarity,

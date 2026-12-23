@@ -177,7 +177,6 @@ export function useRenderMetrics(componentName) {
                 : 0;
 
             if (renderCountRef.current % 10 === 0) {
-                // eslint-disable-next-line no-console
                 console.log(
                     `[${componentName}] Renders: ${renderCountRef.current}, Avg 10-render time: ${avgTime.toFixed(2)}ms`
                 );

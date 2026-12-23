@@ -4,7 +4,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import {
     InterviewCodingSandbox,
     SUPPORTED_LANGUAGES,
-    DEFAULT_STARTER_CODES,
     analyzeTestRunnerResults,
 } from './InterviewCodingSandbox';
 

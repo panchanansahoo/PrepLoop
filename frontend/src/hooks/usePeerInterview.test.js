@@ -75,7 +75,7 @@ describe('usePeerInterview — iceCandidatesQueue buffering', () => {
         this.config = config;
         this.remoteDescription = null;
         this.localDescription = null;
-        this.addIceCandidate = vi.fn().mockImplementation(async (cand) => {
+        this.addIceCandidate = vi.fn().mockImplementation(async (_cand) => {
           if (!this.remoteDescription) {
             throw new Error('InvalidStateError: remoteDescription is null');
           }

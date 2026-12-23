@@ -156,7 +156,7 @@ function DiffViewer({ expected, actual }) {
   let differences = [];
   try {
     differences = diffChars(expectedStr, actualStr);
-  } catch (e) {
+  } catch {
     // Fallback if diff fails
     return <span>{actualStr}</span>;
   }
@@ -237,14 +237,14 @@ const TestCasePanel = forwardRef(function TestCasePanel({
              // Handle raw strings that aren't valid JSON (e.g. "abc" instead of '"abc"')
              try { return JSON.parse(p.value); } catch { return p.value; }
            }) : [tc.input];
-        } catch (e) {
+        } catch {
            parsedInput = [tc.input];
         }
         
         let parsedOutput;
         try {
            parsedOutput = JSON.parse(tc.expectedOutput || tc.expected || 'null');
-        } catch (e) {
+        } catch {
            parsedOutput = tc.expectedOutput || tc.expected;
         }
 

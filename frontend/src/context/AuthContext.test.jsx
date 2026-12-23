@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { AuthProvider, useAuth } from './AuthContext';
 import apiClient from '../utils/apiClient';
 import { authFetch } from '../utils/authFetch';

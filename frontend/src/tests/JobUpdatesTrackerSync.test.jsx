@@ -172,7 +172,7 @@ describe('JobUpdates Job Discovery <-> Job Tracker Integration', () => {
 
   it('handles duplicate bookmarks gracefully and navigates to tracker when already tracked', async () => {
     // Mock user having job-101 already tracked in phone_screen stage
-    authFetchMock.mockImplementation((url, options) => {
+    authFetchMock.mockImplementation((url) => {
       const urlStr = String(url);
       if (urlStr.includes('/api/jobs')) {
         return Promise.resolve({
