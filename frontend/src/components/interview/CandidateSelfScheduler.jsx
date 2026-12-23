@@ -77,7 +77,6 @@ export default function CandidateSelfScheduler({
   const [isBooking, setIsBooking] = useState(false);
   const [bookingConfirmed, setBookingConfirmed] = useState(null);
   const [error, setError] = useState(null);
-  const [currentMonthOffset, setCurrentMonthOffset] = useState(0);
 
   // Raw slots either passed in or generated
   const allSlots = useMemo(() => {

@@ -585,7 +585,7 @@ function AccountPlayground({ sidebarCollapsed, userId, problemId }) {
   const lastVoiceSignatureRef = useRef("");
   const voiceAudioRef = useRef(null);
 
-  const [solutionUnlocked, setSolutionUnlocked] = useState(() => readDraft(unlockKey, userId) === "true");
+  const [solutionUnlocked] = useState(() => readDraft(unlockKey, userId) === "true");
 
   const [problem, setProblem] = useState(null);
   const [allProblems, setAllProblems] = useState([]);

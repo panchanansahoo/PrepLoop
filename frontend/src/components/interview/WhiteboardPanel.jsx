@@ -18,8 +18,6 @@ const COLORS = [
   '#f87171', // red
 ];
 
-const STROKE_WIDTHS = [2, 4, 8];
-
 /**
  * WhiteboardPanel — System Design Visual Architecture Canvas
  *
@@ -29,7 +27,7 @@ const STROKE_WIDTHS = [2, 4, 8];
  * - Undo stack & clear
  * - Canvas snapshot export for interview context submission
  */
-function WhiteboardPanel({ onSnapshotChange, stage = 'System Design' }) {
+function WhiteboardPanel({ onSnapshotChange, stage: _stage = 'System Design' }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const isDrawingRef = useRef(false);

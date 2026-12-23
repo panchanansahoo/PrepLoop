@@ -13,7 +13,7 @@ function findProblemByTitle(title) {
   );
 }
 
-function DifficultyBadge({ difficulty, isLight }) {
+function DifficultyBadge({ difficulty, isLight: _isLight }) {
   const colors = {
     Easy: { bg: 'rgba(110,231,183,0.12)', text: '#6ee7b7', border: 'rgba(110,231,183,0.25)' },
     Medium: { bg: 'rgba(251,191,36,0.12)', text: '#fbbf24', border: 'rgba(251,191,36,0.25)' },

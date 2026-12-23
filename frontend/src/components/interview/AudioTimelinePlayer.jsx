@@ -63,7 +63,7 @@ export function AudioTimelinePlayer({
   duration = 600, // 10 minutes default
   flags = [],
   initialComments = [],
-  candidateName = 'Candidate',
+  candidateName: _candidateName = 'Candidate',
   onAddComment = null,
   className = '',
 }) {

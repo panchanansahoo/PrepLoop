@@ -108,7 +108,7 @@ function LiveCaptions({
 
     if (!captionData) return null;
 
-    const { isUserSpeaking, isWaiting, isWhisper, liveInterim, speakerName, displayText, words } = captionData;
+    const { isUserSpeaking, isWaiting, isWhisper, liveInterim, speakerName, words } = captionData;
 
     // Mic-level bars for Whisper mode: 5 bars scaled by inputLevel (0–1)
     const whisperLevelBars = isWhisper && isWaiting ? (

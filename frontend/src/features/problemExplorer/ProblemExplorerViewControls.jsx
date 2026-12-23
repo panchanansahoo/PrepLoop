@@ -2,7 +2,7 @@ import {CheckCircle2, Eye, EyeOff, List, Sparkles, Layout, Map} from 'lucide-rea
 
 export function ProblemExplorerViewControls({
   isLight,
-  activePlan,
+  activePlan: _activePlan,
   setActivePlan,
   setViewMode,
   setPage,

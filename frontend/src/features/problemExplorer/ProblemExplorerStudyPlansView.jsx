@@ -9,14 +9,14 @@ export function ProblemExplorerStudyPlansView({
     setActivePlan,
     solvedSet,
     problems,
-    filteredProblems,
+    filteredProblems: _filteredProblems,
     sortBy,
     sortDir,
     setSortBy,
     setSortDir,
     onSolveProblem,
     getExplanationSnippet,
-    navigate
+    navigate: _navigate
 }) {
     if (viewMode !== 'plans') return null;
 

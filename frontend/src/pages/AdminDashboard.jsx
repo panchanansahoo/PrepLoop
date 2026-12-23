@@ -110,7 +110,7 @@ export default function AdminDashboard() {
   const [dispatchingInvites, setDispatchingInvites] = useState(false);
   const [dispatchResults, setDispatchResults] = useState(null);
   const [testingWebhook, setTestingWebhook] = useState(false);
-  const [testWebhookResult, setTestWebhookResult] = useState(null);
+  const [, setTestWebhookResult] = useState(null);
   const [quickInviteInput, setQuickInviteInput] = useState('');
   const [addingInvites, setAddingInvites] = useState(false);
 

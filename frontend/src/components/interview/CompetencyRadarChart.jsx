@@ -123,7 +123,7 @@ export function calculateCompetencies({
       system_architecture: { total: 0, weightSum: 0, topics: [] },
     };
 
-    breakdown.forEach((q, idx) => {
+    breakdown.forEach((q, _idx) => {
       const qScore = Math.max(0, Math.min(100, Math.round(Number(q.score) || baseScore)));
       const textToScan = `${q.question || ''} ${q.category || ''} ${(q.coveredTopics || []).join(' ')} ${(q.missedTopics || []).join(' ')}`.toLowerCase();
 
@@ -232,7 +232,7 @@ export function CompetencyRadarChart({
   overallScore = 75,
   customScores = null,
   targetScore = 70,
-  cohortAverages = null,
+  cohortAverages: _cohortAverages = null,
   className = '',
 }) {
   const [activeCompetency, setActiveCompetency] = useState(null);

@@ -136,7 +136,7 @@ export function InterviewActionCard({ data, onActionClick }) {
 
 export function InteractiveQuizCard({ data }) {
   const [selectedOption, setSelectedOption] = useState(null);
-  const [showExplanation, setShowExplanation] = useState(false);
+  const [, setShowExplanation] = useState(false);
 
   if (!data || !data.question || !Array.isArray(data.options)) return null;
 

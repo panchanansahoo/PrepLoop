@@ -104,7 +104,7 @@ jobs:
         run: |
           cd frontend
           npm ci --ignore-scripts
-          npx eslint . --max-warnings=145
+          npx eslint . --max-warnings=122
 
   # --- Job 4: Test Suite ---
   tests:

@@ -43,8 +43,6 @@ const TTS_PLAYBACK_GUARD_MS = 30000;
 const INTERRUPT_LEVEL = 0.08;
 const BARGE_IN_VAD_DURATION_MS = 100; // 100ms sustained vocalization triggers instantaneous barge-in
 const BARGE_IN_GRACE_PERIOD_MS = 250; // 250ms buffer settling to eliminate speaker transient click echo
-const INTERRUPT_DURATION = BARGE_IN_VAD_DURATION_MS;
-const INTERRUPT_GRACE_PERIOD_MS = BARGE_IN_GRACE_PERIOD_MS;
 
 // Endpoints
 const RAW_API_BASE_URL = import.meta.env.VITE_API_URL || undefined;
@@ -177,7 +175,7 @@ export function isAudioContentType(contentType = "") {
 
 function playBrowserSpeechFallback(
   text,
-  { voice, gender, controller, guardMs, onStartCb, prosody },
+  { voice, controller, guardMs, onStartCb, prosody },
 ) {
   if (!("speechSynthesis" in window) || controller?.signal.aborted) return Promise.resolve();
 

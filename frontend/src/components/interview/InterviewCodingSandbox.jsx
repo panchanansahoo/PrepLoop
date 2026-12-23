@@ -64,7 +64,6 @@ export function analyzeTestRunnerResults(results = {}, options = {}) {
     const topError = String(results.error || '').trim();
     const executionTime = Number(results.executionTime) || 0;
     const timeLimitMs = Number(options.timeLimitMs) || 3000;
-    const problemTitle = options.problemTitle || 'Coding Problem';
 
     const allPassed = totalCount > 0 && passedCount === totalCount && !topError;
 
@@ -240,7 +239,7 @@ export const InterviewCodingSandbox = memo(function InterviewCodingSandbox({
     theme = 'vs-dark',
     splitLayout = 'split',
     showAiFeedback = true,
-    interviewContext = null,
+    interviewContext: _interviewContext = null,
 }) {
     // 1. Language state
     const [language, setLanguage] = useState(initialLanguage);
