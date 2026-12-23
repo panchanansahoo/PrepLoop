@@ -112,7 +112,7 @@ function DSACodeEditorContent({ userId }) {
   const [focusMode, setFocusMode] = useState(false);
   const [timer, setTimer] = useState(0);
   const [timerActive, setTimerActive] = useState(true);
-  const [_testResults, setTestResults] = useState(null);
+  const [_testResults] = useState(null);
   const [editorTheme, setEditorTheme] = useState(() => getSavedTheme('dsa-editor-theme'));
   const monacoRef = useRef(null);
 

@@ -164,7 +164,7 @@ export default function AIInterviewPage() {
         setupStep, experienceLevel, targetRole, targetCompany, companySearch,
         companyTab, resumeFile, activeResumeContext, analysisResult,
         captionsOn, workspacePanelOpen, workspaceDropdownOpen,
-        cameraError, showEndConfirm, awaitingAnswer, isOnline, lifecycleState, sessionError,
+        cameraError, showEndConfirm, awaitingAnswer, isOnline, sessionError,
         customQuestionSet, questionSetLoading, questionSetError, questionSetAccessError, questionSetPasscode, candidateEmail, candidateName, submissionStatus, resumeParseError,
         answerReview, focusArea: activeFocusArea, hasPendingSubmission,
         interviewerMood, realisticJitter, whiteboardSnapshot, realismScore, isStillListening,
@@ -186,10 +186,10 @@ export default function AIInterviewPage() {
         setSetupStep, setExperienceLevel, setTargetRole, setTargetCompany,
         setCompanySearch, setCompanyTab, setResumeFile, clearResumeContext, setResumeParseError,
         setAnalysisResult,
-        setInterviewerMood, setRealisticJitter, setWhiteboardSnapshot,
+        setRealisticJitter, setWhiteboardSnapshot,
         setCaptionsOn, setWorkspacePanelOpen, setWorkspaceDropdownOpen,
         setElapsed,
-        retryCustomSubmission, reconnectSession, handleSessionErrorAction, retryAnalysis,
+        retryCustomSubmission, handleSessionErrorAction, retryAnalysis,
         setQuestionSetPasscode, setCandidateEmail, setCandidateName, setQuestionSetAccessError,
         clearSavedSession, restoreSession, setTranscript,
         handleLanguageChange, handleReset, startInterview, sendAnswer,
@@ -430,18 +430,6 @@ export default function AIInterviewPage() {
             isListening,
         });
     }, [isListening, questionElapsed, transcript]);
-
-    const liveWpm = paceCoach?.wpm ?? null;
-
-    const wpmInfo = useMemo(() => {
-        if (!paceCoach) return null;
-        return {
-            label: paceCoach.label,
-            status: paceCoach.status,
-            message: paceCoach.message,
-            wpm: paceCoach.wpm,
-        };
-    }, [paceCoach]);
 
     const fillerTooltip = useMemo(() => {
         if (!intelligence?.fillerCounts) return 'No fillers detected';

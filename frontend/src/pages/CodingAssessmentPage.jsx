@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
 import {
   Clock,
@@ -136,7 +136,6 @@ function formatOutputForDisplay(output) {
 export default function CodingAssessmentPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const location = useLocation();
 
   // Retrieve multiRoundContext if available
   const multiRoundCtx = useMemo(() => {
@@ -203,7 +202,6 @@ export default function CodingAssessmentPage() {
     setDurationMinutes,
     questionCount = 2,
     setQuestionCount,
-    selectedQuestionIds,
     setSelectedQuestionIds,
     // Webcam & Proctoring
     webcamEnabled = false,
@@ -320,7 +318,7 @@ export default function CodingAssessmentPage() {
   }, [camPos]);
 
   // Pane dragging handler (Horizontal)
-  const handleResizerMouseDown = useCallback((e) => {
+  const handleResizerMouseDown = useCallback((_e) => {
     isDraggingRef.current = true;
     if (typeof document !== 'undefined') {
       document.body.style.cursor = 'col-resize';

@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { Search, BookOpen, Star, Loader, X, Filter, BookText, ExternalLink } from 'lucide-react';
 import { getBooks, updateBook } from '../api/libraryService';
@@ -11,9 +10,7 @@ export default function Library() {
         tags: 'Tags (comma-separated)',
     };
 
-    const { theme } = useTheme();
     const { user } = useAuth();
-    const isLight = theme === 'light';
     const isAdmin = user?.role === 'admin';
     
     const [searchTerm, setSearchTerm] = useState('');

@@ -438,7 +438,6 @@ export function useInterviewSession(options = {}) {
   const [candidatePacingOffset, setCandidatePacingOffset] = useState(0);
   const candidatePausesRef = useRef([]);
   const turnsSinceLastBackchannelRef = useRef(3);
-  const [isStillListening, setIsStillListening] = useState(false);
 
   const isCodingRound = /dsa|coding|oa/i.test(STAGE_API_MAP[interviewType] || interviewType || "") || activeTab === "code";
 
@@ -752,7 +751,7 @@ export function useInterviewSession(options = {}) {
   const intelligence = useInterviewIntelligence({ getAuthHeaders });
   const isListening = voiceAI.state === "listening";
 
-  const backchannel = useBackchannelPlayer({
+  useBackchannelPlayer({
     isListening,
     aiSpeaking,
     speakerMuted,

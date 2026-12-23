@@ -18,14 +18,12 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { usePeerInterview, DEFAULT_ICE_SERVERS, getIceServers } from '../hooks/usePeerInterview';
-import { useAuth } from '../context/AuthContext';
 
 export { DEFAULT_ICE_SERVERS, getIceServers };
 
 export default function PeerInterviewRoom() {
   const { roomCode: paramRoomCode } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
 
   const [copied, setCopied] = useState(false);
   const [chatInput, setChatInput] = useState('');
@@ -46,7 +44,6 @@ export default function PeerInterviewRoom() {
   const remoteVideoRef = useRef(null);
 
   const {
-    connected,
     session,
     role,
     setRole,
@@ -65,7 +62,6 @@ export default function PeerInterviewRoom() {
     evaluation,
     submitEvaluation,
     statusMessage,
-    iceCandidatesQueue,
   } = usePeerInterview({ roomCode: paramRoomCode, iceServers: DEFAULT_ICE_SERVERS });
 
   // Bind video streams to elements

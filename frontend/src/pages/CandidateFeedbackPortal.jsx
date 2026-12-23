@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import {
   Sparkles,
@@ -18,11 +18,6 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import CandidateSelfScheduler from '../components/interview/CandidateSelfScheduler';
-
-/**
- * Sensitive recruiter-only keywords that must never be rendered in candidate feedback.
- */
-const FORBIDDEN_STRINGS = ['qualified', 'rejected', 'review_needed', 'no hire', 'cheat', 'flagged'];
 
 export default function CandidateFeedbackPortal() {
   const params = useParams();
@@ -140,13 +135,6 @@ export default function CandidateFeedbackPortal() {
   const handlePrint = () => {
     window.print();
   };
-
-  // Safe checks: ensure no internal rubrics are in report
-  const isCandidateSafe = useMemo(() => {
-    if (!report) return true;
-    const jsonStr = JSON.stringify(report).toLowerCase();
-    return !FORBIDDEN_STRINGS.some(term => jsonStr.includes(term));
-  }, [report]);
 
   if (loading) {
     return (

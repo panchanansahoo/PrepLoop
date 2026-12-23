@@ -41,7 +41,7 @@ export default function CompanyPrep() {
   const [isOfflineFallback, setIsOfflineFallback] = useState(false);
   const QUESTIONS_PER_PAGE = 25;
 
-  const { progress, toggleSolved, setNote, toggleBookmark, stats, isSolved, isBookmarked, getNote, getRecommendations } = useCompanyPrepProgress(questions);
+  const { toggleSolved, setNote, toggleBookmark, stats, isSolved, isBookmarked, getNote, getRecommendations } = useCompanyPrepProgress(questions);
 
   const activeCompany = selectedCompanyTile || (selectedCompanies.length === 1 ? selectedCompanies[0] : '');
 

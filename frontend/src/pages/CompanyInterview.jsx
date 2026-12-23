@@ -129,7 +129,7 @@ export default function CompanyInterview() {
     const [transcript, setTranscript] = useState('');
     const [interimText, setInterimText] = useState('');
     const [speechFeedback, setSpeechFeedback] = useState(null);
-    const [speechStartTime, setSpeechStartTime] = useState(null);
+    const [, setSpeechStartTime] = useState(null);
     const [aiSpeaking, setAiSpeaking] = useState(false);
     const [autoSendCountdown, setAutoSendCountdown] = useState(0);
     const autoSendTimerRef = useRef(null);
@@ -1551,23 +1551,6 @@ export default function CompanyInterview() {
         }
         setLoading(false);
         setInterviewerStatus('');
-    };
-
-    const fetchSpeechFeedback = async (text, duration) => {
-        try {
-            const res = await authFetch(`${API_URL}/api/company-interview/speech-feedback`, {
-                method: 'POST',
-                body: JSON.stringify({ transcript: text, duration })
-            });
-            const data = await res.json();
-            setSpeechFeedback(data);
-        } catch {
-            setSpeechFeedback({
-                wpm: duration > 0 ? Math.round((text.split(/\s+/).length / duration) * 60) : 0,
-                paceAssessment: 'Analysis unavailable', totalFillers: 0, clarityScore: 75,
-                tips: ['Keep practicing']
-            });
-        }
     };
 
     latestStateRef.current = {

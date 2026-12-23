@@ -282,7 +282,7 @@ export default function JobTracker() {
   // Matched Jobs state
   const [matchedJobs, setMatchedJobs] = useState([]);
   const [matchedLoading, setMatchedLoading] = useState(false);
-  const [matchedError, setMatchedError] = useState(null);
+  const [, setMatchedError] = useState(null);
   const [lastRefreshed, setLastRefreshed] = useState(null);
   const toastTimerRef = useRef(null);
   const copiedTimerRef = useRef(null);

@@ -197,7 +197,7 @@ export function splitSkillChips(skillsValue = '', resumeProfile = null) {
   return deduped.slice(0, 14);
 }
 
-export function calculateProfileCompletion(profile, resumeSnapshot) {
+export function calculateProfileCompletion(profile, _resumeSnapshot) {
   const fields = [
     profile.fullName,
     profile.bio,

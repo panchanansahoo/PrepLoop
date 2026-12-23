@@ -468,7 +468,7 @@ export const COMPANY_FOCUS_POOLS = {
  */
 export function selectAssessmentProblems({
   company = 'google',
-  role = 'SDE',
+  role: _role = 'SDE',
   difficulty = 'Medium',
   questionCount = 2,
   questions = null,

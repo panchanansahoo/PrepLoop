@@ -403,7 +403,7 @@ export const LOW_TRANSITIONS = [
     "Fair enough — let's shift focus to another relevant area."
 ];
 
-export function getConversationalTransition(score = 70, stage = 'Technical', questionIndex = 1, sessionOrOptions = null) {
+export function getConversationalTransition(score = 70, _stage = 'Technical', questionIndex = 1, sessionOrOptions = null) {
     const list = score >= 80 ? HIGH_TRANSITIONS : (score >= 60 ? MID_TRANSITIONS : LOW_TRANSITIONS);
     let sessionOffset = 0;
     let recentTransitions = null;

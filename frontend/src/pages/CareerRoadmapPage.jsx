@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import apiClient from '../utils/apiClient';
-import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   Compass,
@@ -18,13 +17,12 @@ import {
 } from 'lucide-react';
 
 export default function CareerRoadmapPage() {
-  const { user } = useAuth();
   const { theme } = useTheme();
   const navigate = useNavigate();
   const isLight = theme === 'light';
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [, setError] = useState(null);
   const [roadmap, setRoadmap] = useState(null);
   const [completedMilestones, setCompletedMilestones] = useState(() => {
     try {

@@ -592,29 +592,6 @@ export default function Profile() {
     linkedinInputRef.current?.click();
   };
 
-  const applyImportedProfileData = useCallback((profileData = {}) => {
-    setProfile(prev => ({
-      ...prev,
-      fullName: profileData.fullName || prev.fullName,
-      full_name: profileData.fullName || prev.full_name,
-      currentRole: profileData.currentRole || prev.currentRole,
-      designation: profileData.currentRole || prev.designation,
-      bio: profileData.bio || prev.bio,
-      skills: profileData.skills || prev.skills,
-      experience: profileData.experience || prev.experience,
-      experienceLevel: profileData.experience || prev.experienceLevel,
-      experience_level: profileData.experience || prev.experience_level,
-      education: profileData.education || prev.education,
-      location: profileData.location || prev.location,
-      company: profileData.company || prev.company,
-      website: profileData.website || prev.website,
-      phone: profileData.phone || prev.phone,
-      socialLinks: profileData.linkedin
-        ? { ...(prev.socialLinks || {}), linkedin: profileData.linkedin }
-        : prev.socialLinks
-    }));
-  }, []);
-
   const handleLinkedinIdImport = async () => {
     const parsed = normalizeLinkedinInput(linkedinInput);
     if (!parsed) {

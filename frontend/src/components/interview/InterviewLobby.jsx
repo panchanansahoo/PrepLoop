@@ -103,9 +103,6 @@ const COMPANY_TABS = [
  *  - onResumeFileChange   (e) => void
  */
 
-// ─── Device Preflight Component alias ───
-const DevicePreflightCheck = PreFlightCheck;
-
 // ─── Format Candidate Guidance ───
 function formatCandidateGuidance(rawText) {
     if (!rawText || typeof rawText !== 'string') return '';

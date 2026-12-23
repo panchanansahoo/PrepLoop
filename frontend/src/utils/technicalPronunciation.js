@@ -70,7 +70,7 @@ const STT_TECHNICAL_CORRECTIONS = [
   { pattern: /\b(?:aws\s*lamb\s*da|lamb\s*da\s+function)\b/gi, replacement: 'AWS Lambda' },
 ];
 
-export function correctSttTechnicalTerms(text, options = {}) {
+export function correctSttTechnicalTerms(text, _options = {}) {
   if (!text || typeof text !== 'string') return '';
   const isGeometry = GEOMETRY_KEYWORDS.test(text);
 
