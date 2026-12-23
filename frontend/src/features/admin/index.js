@@ -9,3 +9,6 @@ export { AdminQuestionSetsTab } from './components/AdminQuestionSetsTab';
 export { JobDescriptionAiModal } from './components/JobDescriptionAiModal';
 export { QuestionSetPreviewModal } from './components/QuestionSetPreviewModal';
 export { PrintableReportModal } from './components/PrintableReportModal';
+export { QuestionSetFormModal } from './components/QuestionSetFormModal';
+export { SubmissionsModal } from './components/SubmissionsModal';
+export { PersonalizedInvitesModal } from './components/PersonalizedInvitesModal';
