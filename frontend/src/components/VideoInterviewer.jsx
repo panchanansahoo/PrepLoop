@@ -57,6 +57,7 @@ const VideoInterviewer = ({
   // Sync video with state
   useEffect(() => {
     const targetMode = state === 'speaking' ? 'speaking' : 'listening';
+    const playbackPositions = playbackPositionRef.current;
     const activeVideo = targetMode === 'speaking' ? speakingVideoRef.current : listeningVideoRef.current;
     const inactiveVideo = targetMode === 'speaking' ? listeningVideoRef.current : speakingVideoRef.current;
 
@@ -81,7 +82,7 @@ const VideoInterviewer = ({
     }
 
     return () => {
-      playbackPositionRef.current[targetMode] = activeVideo.currentTime || 0;
+      playbackPositions[targetMode] = activeVideo.currentTime || 0;
     };
   }, [state, videoReady]);
 

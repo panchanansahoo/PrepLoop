@@ -331,7 +331,7 @@ export function useInterviewSession(options = {}) {
     return () => {
       isCancelled = true;
     };
-  }, [questionSetCode, authFetch]);
+  }, [questionSetCode]);
 
   useEffect(() => {
     try {
@@ -4364,7 +4364,7 @@ export function useInterviewSession(options = {}) {
     setAnalysisLoading(true);
     setPhase("summary");
     phaseRef.current = "summary";
-  }, [authFetch, clearSavedSession, questionSetCode, stopVoiceRecording, voiceAI]);
+  }, [clearSavedSession, questionSetCode, stopVoiceRecording, voiceAI]);
 
   const togglePause = useCallback(() => {
     if (isPaused) {

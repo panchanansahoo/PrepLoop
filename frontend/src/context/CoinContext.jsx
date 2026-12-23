@@ -41,15 +41,16 @@ export function CoinProvider({ children }) {
 
   useEffect(() => {
     isMountedRef.current = true;
+    const activeControllers = activeControllersRef.current;
     return () => {
       isMountedRef.current = false;
       // M9: Abort all in-flight requests across all call sites on unmount to prevent setting state after unmount
-      for (const ctrl of activeControllersRef.current) {
+      for (const ctrl of activeControllers) {
         try {
           ctrl.abort();
         } catch {}
       }
-      activeControllersRef.current.clear();
+      activeControllers.clear();
     };
   }, []);
 

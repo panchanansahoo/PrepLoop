@@ -153,7 +153,7 @@ export default function CodeReviewInterview() {
       failedConcepts,
     });
     setPhase(PHASES.RESULTS);
-  }, [scenario, comments, overallVerdict, summaryComment, timer]);
+  }, [scenario, comments, overallVerdict, summaryComment]);
 
   const formatTime = (sec) => {
     const m = Math.floor(sec / 60);

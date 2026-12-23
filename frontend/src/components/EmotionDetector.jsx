@@ -138,6 +138,7 @@ export default function EmotionDetector({ videoRef, enabled = true, onMetricsUpd
         if (!enabled || !videoRef?.current) return;
 
         let cancelled = false;
+        const injectedScripts = injectedScriptsRef.current;
 
         async function init() {
             try {
@@ -217,13 +218,13 @@ export default function EmotionDetector({ videoRef, enabled = true, onMetricsUpd
             faceMeshRef.current?.close();
             // Only remove scripts injected by this mount that failed/never finished loading;
             // keep loaded CDN scripts intact for remounts or other detectors.
-            injectedScriptsRef.current.forEach((script) => {
+            injectedScripts.forEach((script) => {
                 if (script.dataset.loaded !== 'true') {
                     if (script.remove) script.remove();
                     else if (script.parentNode) script.parentNode.removeChild(script);
                 }
             });
-            injectedScriptsRef.current.clear();
+            injectedScripts.clear();
         };
     }, [enabled, videoRef, loadScript, analyzeFace]);
 

@@ -47,7 +47,7 @@ export default function AICopilot({ isOpen, onToggle, currentQuestion, partialAn
             // silence — copilot is a non-critical feature
         }
         setLoading(false);
-    }, [stage, company, role, getAuthHeaders, jdContext]);
+    }, [stage, company, role, jdContext]);
 
     // Auto re-fetch when question changes
     useEffect(() => {
