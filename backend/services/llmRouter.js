@@ -23,11 +23,9 @@ import { aiCallWithRetry } from '../utils/aiClient.js';
 import { createLogger } from '../utils/structuredLogger.js';
 import { quotaGuard, DEGRADATION_MODES } from './quotaGuard.js';
 import { deferredJobQueue } from './deferredJobQueue.js';
-import { supabaseAdmin } from '../db/supabaseClient.js';
 import {
   createOpenRouterChatCompletion,
   isOpenRouterAvailable,
-  OPENROUTER_MODELS,
   stripReasoningTokens,
 } from './openRouterService.js';
 import { clampToTwoSentences, safeJsonParse, verifyGroqModelsOnStartup } from '../routes/company-interview/helpers.js';
@@ -43,7 +41,33 @@ import {
   buildDecisionAlignedFollowUp,
 } from './llm/turnDecision.js';
 
+import { ROUTER_MODELS, bindGroqModels } from './llm/models.js';
+import {
+  sessionScorers,
+  getSessionScorer,
+  setSessionScorer,
+  loadSessionScorer,
+  selectInitialScorer,
+  clearSessionScorer,
+} from './llm/scorerPinning.js';
+import {
+  TECHNICAL_WHITELIST,
+  sanitizePromptForFreeTier,
+  buildTokenSavingHistory,
+} from './llm/promptUtils.js';
+
 export {
+  ROUTER_MODELS,
+  bindGroqModels,
+  sessionScorers,
+  getSessionScorer,
+  setSessionScorer,
+  loadSessionScorer,
+  selectInitialScorer,
+  clearSessionScorer,
+  TECHNICAL_WHITELIST,
+  sanitizePromptForFreeTier,
+  buildTokenSavingHistory,
   VALID_ANSWER_TYPES,
   detectTradeOffsCovered,
   extractSpecificClaimFromAnswer,
@@ -57,25 +81,7 @@ import { sanitizeDocumentForPrompt, fenceUntrustedContent } from '../utils/promp
 
 const logger = createLogger('llm-router');
 
-// ── Models ──
-export const ROUTER_MODELS = {
-  GROQ_20B: process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b',
-  GROQ_120B: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-  GEMINI_FLASH: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-  OPENROUTER_8B: OPENROUTER_MODELS.LLAMA_8B_FREE,
-  OPENROUTER_70B: OPENROUTER_MODELS.LLAMA_70B_FREE,
-};
-
-export function bindGroqModels(fastModel, deepModel) {
-  if (fastModel) {
-    ROUTER_MODELS.GROQ_20B = fastModel;
-    process.env.GROQ_FAST_MODEL = fastModel;
-  }
-  if (deepModel) {
-    ROUTER_MODELS.GROQ_120B = deepModel;
-    process.env.GROQ_MODEL = deepModel;
-  }
-}
+// ROUTER_MODELS and bindGroqModels are imported from ./llm/models.js and re-exported above.
 
 // Telemetry metrics for parsing, truncation, and fast-reply latency distribution
 export const routerMetrics = {
@@ -123,235 +129,8 @@ async function getGeminiClient() {
   return geminiClient;
 }
 
-// Technical keywords and computing concepts protected from accidental name redaction
-export const TECHNICAL_WHITELIST = new Set([
-  'redis', 'raft', 'paxos', 'kafka', 'zookeeper', 'kraft', 'docker', 'kubernetes', 'k8s',
-  'postgres', 'postgresql', 'mysql', 'sqlite', 'mongodb', 'cassandra', 'dynamodb', 'couchdb',
-  'react', 'angular', 'vue', 'svelte', 'next', 'nuxt', 'vite', 'webpack', 'babel',
-  'node', 'nodejs', 'deno', 'bun', 'express', 'fastify', 'nestjs', 'spring', 'springboot',
-  'django', 'flask', 'fastapi', 'rails', 'laravel', 'gin', 'echo', 'actix',
-  'python', 'java', 'golang', 'rust', 'c++', 'c#', 'ruby', 'php', 'typescript', 'javascript',
-  'aws', 'gcp', 'azure', 'lambda', 'ec2', 's3', 'ecs', 'eks', 'cloudrun', 'bigquery',
-  'graphql', 'grpc', 'rest', 'soap', 'websocket', 'webrtc', 'tcp', 'udp', 'http', 'https',
-  'oauth', 'jwt', 'saml', 'oidc', 'cors', 'csrf', 'tls', 'ssl',
-  'b-tree', 'btree', 'lsm', 'acid', 'base', 'cap', 'mvcc', 'bloom', 'star',
-  'linux', 'unix', 'ubuntu', 'debian', 'centos', 'alpine', 'windows', 'macos',
-  'git', 'github', 'gitlab', 'bitbucket', 'ci/cd', 'jenkins', 'argo', 'terraform', 'ansible'
-]);
-
-// Session-pinned scorers: Map<sessionId, { provider: 'groq'|'gemini'|'openrouter', model: string, pinnedAt: number }>
-export const sessionScorers = new Map();
-
-export function getSessionScorer(sessionId) {
-  if (!sessionId) return null;
-  return sessionScorers.get(sessionId) || null;
-}
-
-/**
- * Persists pinned scorer to in-memory map AND Supabase (session_pinned_scorers table & interview_sessions row)
- * so cold process restarts never reset the assigned scoring model.
- */
-const MAX_SESSION_SCORERS = 2000;
-
-export function setSessionScorer(sessionId, provider, model) {
-  if (!sessionId) return;
-  const entry = { provider, model, pinnedAt: Date.now() };
-  if (sessionScorers.size >= MAX_SESSION_SCORERS && !sessionScorers.has(sessionId)) {
-    const oldestKey = sessionScorers.keys().next().value;
-    if (oldestKey !== undefined) sessionScorers.delete(oldestKey);
-  }
-  sessionScorers.set(sessionId, entry);
-
-  if (supabaseAdmin) {
-    Promise.allSettled([
-      // 1. Standalone table for rapid session scorer lookup
-      supabaseAdmin
-        .from('session_pinned_scorers')
-        .upsert(
-          {
-            session_id: sessionId,
-            provider,
-            model,
-            pinned_at: new Date(entry.pinnedAt).toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'session_id' }
-        ),
-      // 2. Persist in interview_sessions row so session row maintains model attribution
-      supabaseAdmin
-        .from('interview_sessions')
-        .update({
-          pinned_scorer: entry,
-          ai_model_version: `${provider}:${model}`,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('session_id', sessionId),
-    ]).catch((err) => {
-      logger.warn('[LLM Router] Supabase session scorer persist skipped:', err.message);
-    });
-  }
-}
-
-/**
- * Loads session-pinned scorer from Supabase on cold start / restart.
- */
-export async function loadSessionScorer(sessionId) {
-  if (!sessionId) return null;
-  if (sessionScorers.has(sessionId)) return sessionScorers.get(sessionId);
-  if (!supabaseAdmin) return null;
-
-  try {
-    // 1. Check session_pinned_scorers table
-    const { data: standalone } = await supabaseAdmin
-      .from('session_pinned_scorers')
-      .select('provider, model, pinned_at')
-      .eq('session_id', sessionId)
-      .maybeSingle();
-
-    if (standalone?.provider && standalone?.model) {
-      const entry = {
-        provider: standalone.provider,
-        model: standalone.model,
-        pinnedAt: standalone.pinned_at ? new Date(standalone.pinned_at).getTime() : Date.now(),
-      };
-      if (sessionScorers.size >= MAX_SESSION_SCORERS && !sessionScorers.has(sessionId)) {
-        const oldestKey = sessionScorers.keys().next().value;
-        if (oldestKey !== undefined) sessionScorers.delete(oldestKey);
-      }
-      sessionScorers.set(sessionId, entry);
-      return entry;
-    }
-
-    // 2. Fallback check on interview_sessions row
-    const { data: sessRow } = await supabaseAdmin
-      .from('interview_sessions')
-      .select('pinned_scorer, ai_model_version')
-      .eq('session_id', sessionId)
-      .maybeSingle();
-
-    if (sessRow?.pinned_scorer?.provider && sessRow?.pinned_scorer?.model) {
-      const entry = {
-        provider: sessRow.pinned_scorer.provider,
-        model: sessRow.pinned_scorer.model,
-        pinnedAt: sessRow.pinned_scorer.pinnedAt || Date.now(),
-      };
-      if (sessionScorers.size >= MAX_SESSION_SCORERS && !sessionScorers.has(sessionId)) {
-        const oldestKey = sessionScorers.keys().next().value;
-        if (oldestKey !== undefined) sessionScorers.delete(oldestKey);
-      }
-      sessionScorers.set(sessionId, entry);
-      return entry;
-    }
-
-    if (sessRow?.ai_model_version && sessRow.ai_model_version.includes(':')) {
-      const [prov, mod] = sessRow.ai_model_version.split(':');
-      const entry = { provider: prov, model: mod, pinnedAt: Date.now() };
-      if (sessionScorers.size >= MAX_SESSION_SCORERS && !sessionScorers.has(sessionId)) {
-        const oldestKey = sessionScorers.keys().next().value;
-        if (oldestKey !== undefined) sessionScorers.delete(oldestKey);
-      }
-      sessionScorers.set(sessionId, entry);
-      return entry;
-    }
-  } catch (err) {
-    logger.warn('[LLM Router] Failed to load session scorer from Supabase:', err.message);
-  }
-  return null;
-}
-
-/**
- * Load spreading: distributes new candidate sessions between Groq 20b and Google AI Studio (Gemini).
- * Prevents Groq 20b RPM exhaustion by sharing candidate load across healthy free providers.
- */
-export function selectInitialScorer(sessionId) {
-  if (sessionId && sessionId.includes('gemini')) return 'gemini';
-  if (sessionId && sessionId.includes('groq')) return 'groq';
-
-  // If Groq is down or in rate-limit cooldown, route directly to Gemini
-  const groqOk = quotaGuard.canUseModel(ROUTER_MODELS.GROQ_20B, 400).allowed;
-  const geminiOk = Boolean(process.env.GEMINI_API_KEY) && quotaGuard.canUseModel(ROUTER_MODELS.GEMINI_FLASH, 400).allowed;
-
-  if (!groqOk && geminiOk) return 'gemini';
-  if (!groqOk && !geminiOk) return 'openrouter';
-
-  // If load spreading is enabled via env var, route a calibrated portion of sessions to Gemini
-  const rawGeminiRatio = process.env.GEMINI_SCORING_RATIO;
-  const geminiRatio = (rawGeminiRatio !== undefined && rawGeminiRatio !== '' && Number.isFinite(Number(rawGeminiRatio)))
-    ? Number(rawGeminiRatio)
-    : (process.env.LOAD_SPREAD_GEMINI === 'true' ? 0.3 : 0.25);
-  if (geminiRatio > 0 && geminiOk && sessionId) {
-    let hash = 0;
-    for (let i = 0; i < sessionId.length; i++) {
-      hash = ((hash << 5) - hash + sessionId.charCodeAt(i)) | 0;
-    }
-    const bucket = (Math.abs(hash) % 100) / 100;
-    if (bucket < geminiRatio) {
-      return 'gemini';
-    }
-  }
-
-  return 'groq';
-}
-
-export function clearSessionScorer(sessionId) {
-  if (!sessionId) return;
-  sessionScorers.delete(sessionId);
-}
-
-/**
- * PII Sanitizer for Public Free-Tier LLMs (Google AI Studio, OpenRouter free):
- * Strips candidate emails, phone numbers, and full names before sending to external free endpoints.
- * Whitelists technical computing terms so architecture words (e.g. Redis, Raft) are never mangled.
- */
-export function sanitizePromptForFreeTier(text = '') {
-  if (!text || typeof text !== 'string') return '';
-  return text
-    // Replace emails
-    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[candidate_email_redacted]')
-    // Replace phone numbers (international or local formats)
-    .replace(/(?:\+?\d{1,4}[-.\s]?)?(?:\(?\d{2,5}\)?[-.\s]?)?\d{3,4}[-.\s]?\d{3,6}\b/g, '[phone_redacted]')
-    // Replace LinkedIn profiles
-    .replace(/https?:\/\/(?:www\.)?linkedin\.com\/in\/[a-zA-Z0-9_-]+/gi, '[linkedin_url_redacted]')
-    // Replace explicit name tags: e.g. "Candidate Name: Alice Smith" or "Applicant: Bob"
-    .replace(/\b(?:candidate name|applicant name|applicant)\s*[:=-]\s*([A-Za-z\s]+)/gi, 'Candidate Name: [candidate_name_redacted]')
-    // Replace conversational introductions: "My name is Alice Smith" while protecting technical nouns
-    .replace(/\b(?:my name is|call me)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/gi, (match, name) => {
-      const words = name.toLowerCase().split(/\s+/);
-      const isTech = words.some((w) => TECHNICAL_WHITELIST.has(w));
-      if (isTech) return match;
-      return 'my name is [candidate_name_redacted]';
-    })
-    // Replace explicit candidate identity phrases like "Candidate Alice Smith" while protecting tech
-    .replace(/\bCandidate\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/gi, (match, name) => {
-      const words = name.toLowerCase().split(/\s+/);
-      const isTech = words.some((w) => TECHNICAL_WHITELIST.has(w));
-      if (isTech) return match;
-      return 'Candidate';
-    })
-    .trim();
-}
-
-/**
- * Token-Saving History Compressor:
- * Sends only the last 2 turns (4 messages: user + assistant) plus a 1-sentence running summary.
- */
-export function buildTokenSavingHistory(history = [], runningSummary = '') {
-  if (!Array.isArray(history) || history.length === 0) {
-    return runningSummary ? `Context Summary: ${runningSummary}` : '';
-  }
-
-  // Max 2 turns = 4 messages (1 user, 1 assistant per turn)
-  const recent = history.slice(-4);
-  const formattedRecent = recent
-    .map((msg) => `${msg.role === 'candidate' || msg.role === 'user' ? 'Candidate' : 'Interviewer'}: ${String(msg.content || '').substring(0, 300)}`)
-    .join('\n');
-
-  if (runningSummary && history.length > 4) {
-    return `Context Summary: ${runningSummary}\n\nRecent Turns:\n${formattedRecent}`;
-  }
-
-  return formattedRecent;
-}
+// TECHNICAL_WHITELIST, sanitizePromptForFreeTier, buildTokenSavingHistory are imported from ./llm/promptUtils.js.
+// sessionScorers and scorer pinning helpers are imported from ./llm/scorerPinning.js.
 
 // ── Provider Execution Wrappers ──
 
