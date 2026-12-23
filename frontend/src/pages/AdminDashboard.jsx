@@ -5,21 +5,24 @@ import { QUESTION_SET_TEMPLATES } from '../data/questionSetTemplates.js';
 import CandidateReviewDossier from '../components/interview/CandidateReviewDossier.jsx';
 import {
   adminApi,
-  Pagination,
   getSubmissionDecision,
   AdminStatsTab,
   AdminUsersTab,
   AdminContentTab,
   AdminJobsTab,
   AdminJobModal,
+  AdminQuestionSetsTab,
+  JobDescriptionAiModal,
+  QuestionSetPreviewModal,
+  PrintableReportModal,
 } from '../features/admin';
 import {
   Users, BarChart3, Trash2, ShieldCheck, Shield,
-  Search, AlertTriangle,
+  AlertTriangle,
   UserCheck, MessageSquare, Loader2, RefreshCw,
-  Briefcase, Plus, Edit3, ToggleLeft, ToggleRight, X, ExternalLink,
+  Briefcase, Plus, X,
   ListChecks, Copy, Check, UploadCloud, FileUp, ChevronDown, ChevronUp,
-  Eye, Clock, Sparkles, Share2, Download, Printer, CheckCircle2, XCircle,
+  Eye, Clock, Sparkles, Download, Printer, CheckCircle2, XCircle,
   Mail, Send, Camera
 } from 'lucide-react';
 
@@ -1419,241 +1422,31 @@ export default function AdminDashboard() {
 
       {/* ═══ QUESTION SETS TAB ═══ */}
       {activeTab === 'question-sets' && !loading && (
-        <div className="admin-qsets-section">
-          <div className="admin-toolbar">
-            <div className="admin-search">
-              <Search size={16} />
-              <input
-                type="text"
-                placeholder="Search question sets by title or type..."
-                value={questionSetSearch}
-                onChange={e => { setQuestionSetSearch(e.target.value); setQuestionSetPage(1); }}
-              />
-            </div>
-            <button
-              className="admin-btn-secondary"
-              onClick={openAiGenModal}
-              style={{
-                background: 'linear-gradient(135deg, rgba(99,102,241,0.2) 0%, rgba(168,85,247,0.2) 100%)',
-                borderColor: 'rgba(168,85,247,0.4)',
-                color: '#e9d5ff',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
-              <Sparkles size={16} /> Generate with AI
-            </button>
-            <button className="admin-btn-primary" onClick={openCreateSet}>
-              <Plus size={16} /> Create Question Set
-            </button>
-            <button className="admin-btn-icon" onClick={fetchQuestionSets} title="Refresh">
-              <RefreshCw size={16} />
-            </button>
-          </div>
-
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Type & Role</th>
-                  <th>Questions</th>
-                  <th>Access</th>
-                  <th>Status</th>
-                  <th>Share Link</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {questionSets.map(qs => {
-                  const qCount = Array.isArray(qs.questions) ? qs.questions.length : 0;
-                  const shareUrl = `${window.location.origin}/ai-interview?token=${qs.share_code}`;
-                  const isCopied = copiedCode === qs.share_code;
-
-                  return (
-                    <tr key={qs.id}>
-                      <td>
-                        <div style={{ fontWeight: '700', color: '#fff', fontSize: '14px', marginBottom: '2px' }}>
-                          {qs.title}
-                        </div>
-                        {qs.description && (
-                          <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.45)', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {qs.description}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
-                          <span className={`admin-badge admin-badge-${qs.interview_type || 'technical'}`} style={{ textTransform: 'capitalize', fontSize: '11px', padding: '2px 8px', borderRadius: '6px' }}>
-                            {qs.interview_type || 'Technical'}
-                          </span>
-                          {qs.settings?.roleName && (
-                            <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)' }}>
-                              {qs.settings.roleName}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        <span style={{ color: '#818cf8', fontWeight: '700' }}>{qCount} Qs</span>
-                        <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', textTransform: 'capitalize' }}>
-                          {qs.difficulty || 'medium'}
-                        </div>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleRequiresLogin(qs)}
-                          style={{
-                            background: qs.requires_login ? 'rgba(99,102,241,0.15)' : 'rgba(34,197,94,0.15)',
-                            color: qs.requires_login ? '#a5b4fc' : '#86efac',
-                            border: qs.requires_login ? '1px solid rgba(99,102,241,0.3)' : '1px solid rgba(34,197,94,0.3)',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            fontSize: '11px',
-                            fontWeight: '600',
-                            cursor: 'pointer',
-                            display: 'inline-block',
-                          }}
-                          title="Click to toggle candidate login requirement"
-                        >
-                          {qs.requires_login ? 'Login Req.' : 'Link Only'}
-                        </button>
-                        {qs.has_allowlist && <span style={{ display: 'block', width: 'fit-content', marginTop: '4px', fontSize: '10px', color: '#6ee7b7' }}>Email Allowlist</span>}
-                        {qs.has_passcode && <span style={{ display: 'block', width: 'fit-content', marginTop: '4px', fontSize: '10px', color: '#c4b5fd' }}>Passcode</span>}
-                        {(qs.scheduled_at || qs.settings?.scheduledAt) && (
-                          <span style={{ display: 'block', width: 'fit-content', marginTop: '4px', fontSize: '10px', color: '#38bdf8', background: 'rgba(56,189,248,0.1)', padding: '2px 6px', borderRadius: '4px' }}>
-                            🗓️ {new Date(qs.scheduled_at || qs.settings?.scheduledAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} ({qs.scheduled_duration_minutes || qs.settings?.scheduledDurationMinutes || 45}m)
-                          </span>
-                        )}
-                        {qs.expires_at && <span style={{ display: 'block', marginTop: '4px', fontSize: '10px', color: new Date(qs.expires_at) <= new Date() ? '#fca5a5' : 'rgba(255,255,255,.45)' }}>Expires {new Date(qs.expires_at).toLocaleDateString()}</span>}
-                        {Number.isInteger(qs.max_attempts) && <span style={{ display: 'block', marginTop: '4px', fontSize: '10px', color: 'rgba(255,255,255,.45)' }}>{qs.attempts_started || 0}/{qs.max_attempts} attempts used</span>}
-                      </td>
-                      <td>
-                        <button
-                          className={`admin-status-toggle ${qs.is_active ? 'active' : 'inactive'}`}
-                          onClick={() => handleToggleSetActive(qs)}
-                          title="Click to toggle status"
-                        >
-                          {qs.is_active ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
-                          <span>{qs.is_active ? 'Active' : 'Inactive'}</span>
-                        </button>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <button
-                            className="admin-btn-sm"
-                            onClick={() => handleCopyShareLink(qs.share_code)}
-                            style={{ background: isCopied ? 'rgba(34,197,94,0.15)' : 'rgba(99,102,241,0.15)', color: isCopied ? '#86efac' : '#a5b4fc', border: '1px solid rgba(99,102,241,0.3)', padding: '4px 8px', gap: '4px', display: 'flex', alignItems: 'center' }}
-                            title={`Copy candidate invite link: ${shareUrl}`}
-                          >
-                            {isCopied ? <Check size={13} /> : <Copy size={13} />}
-                            <span style={{ fontSize: '11px', fontWeight: '600' }}>
-                              {isCopied ? 'Copied!' : (qs.share_code?.length > 12 ? `${qs.share_code.slice(0, 8)}...` : qs.share_code)}
-                            </span>
-                          </button>
-                          <button
-                            className="admin-btn-sm"
-                            onClick={() => handleCopyFullInvite(qs)}
-                            style={{ background: copiedInviteCode === qs.share_code ? 'rgba(34,197,94,0.15)' : 'rgba(56,189,248,0.12)', color: copiedInviteCode === qs.share_code ? '#86efac' : '#38bdf8', border: '1px solid rgba(56,189,248,0.25)', padding: '4px 8px', gap: '4px', display: 'flex', alignItems: 'center' }}
-                            title="Copy formatted email/Slack invitation template with full schedule details"
-                          >
-                            {copiedInviteCode === qs.share_code ? <Check size={13} /> : <Share2 size={13} />}
-                            <span style={{ fontSize: '11px' }}>Invite</span>
-                          </button>
-                          <a
-                            href={shareUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="admin-btn-icon"
-                            title="Open candidate lobby in new tab"
-                            style={{ width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <ExternalLink size={13} />
-                          </a>
-                        </div>
-                      </td>
-                      <td className="admin-actions-cell">
-                        <button
-                          className="admin-btn-sm"
-                          style={{ background: 'rgba(59, 130, 246, 0.1)', color: '#93c5fd', border: '1px solid rgba(59, 130, 246, 0.25)', padding: '4px 8px', gap: '4px', display: 'flex', alignItems: 'center' }}
-                          onClick={() => setPreviewModalSet(qs)}
-                          title="Preview interview sequence"
-                        >
-                          <Eye size={13} />
-                          <span style={{ fontSize: '11px' }}>Preview</span>
-                        </button>
-                        <button
-                          className="admin-btn-sm"
-                          style={{ background: 'rgba(129, 140, 248, 0.1)', color: '#a5b4fc', border: '1px solid rgba(129, 140, 248, 0.25)', padding: '4px 8px', gap: '4px', display: 'flex', alignItems: 'center' }}
-                          onClick={() => handleViewSubmissions(qs)}
-                          title="View candidate submissions"
-                        >
-                          <BarChart3 size={13} />
-                          <span style={{ fontSize: '11px' }}>Results</span>
-                        </button>
-                        <button
-                          className="admin-btn-sm"
-                          style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#6ee7b7', border: '1px solid rgba(16, 185, 129, 0.25)', padding: '4px 8px', gap: '4px', display: 'flex', alignItems: 'center' }}
-                          onClick={() => {
-                            setActiveSetForInvites(qs);
-                            setShowPersonalizedInvitesModal(true);
-                          }}
-                          title="Generate candidate personalized invite links"
-                        >
-                          <Share2 size={13} />
-                          <span style={{ fontSize: '11px' }}>Invites</span>
-                        </button>
-                        {(qs.scheduled_at || qs.settings?.scheduledAt) && (
-                          <button
-                            className="admin-btn-sm"
-                            style={{ background: 'rgba(56, 189, 248, 0.1)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.25)', padding: '4px 8px', gap: '4px', display: 'flex', alignItems: 'center' }}
-                            onClick={() => handleDownloadAdminIcs(qs)}
-                            title="Download .ICS Calendar Invitation"
-                          >
-                            <Download size={13} />
-                            <span style={{ fontSize: '11px' }}>.ICS</span>
-                          </button>
-                        )}
-                        <button
-                          className="admin-btn-sm"
-                          style={{ background: 'rgba(255, 255, 255, 0.05)', color: '#cbd5e1', border: '1px solid rgba(255, 255, 255, 0.15)', padding: '4px 8px', gap: '4px', display: 'flex', alignItems: 'center' }}
-                          onClick={() => handleDuplicateSet(qs)}
-                          title="Duplicate / Clone Question Set"
-                        >
-                          <Copy size={13} />
-                          <span style={{ fontSize: '11px' }}>Clone</span>
-                        </button>
-                        <button className="admin-btn-sm promote" onClick={() => openEditSet(qs)} title="Edit Question Set">
-                          <Edit3 size={14} />
-                        </button>
-                        <button
-                          className="admin-btn-sm delete"
-                          onClick={() => handleDeleteQuestionSet(qs.id)}
-                          title="Delete Question Set"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {questionSets.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="admin-empty">
-                      No question sets found. Click "Create Question Set" to add one!
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {totalQuestionSetPages > 1 && (
-            <Pagination current={questionSetPage} total={totalQuestionSetPages} onChange={setQuestionSetPage} />
-          )}
-        </div>
+        <AdminQuestionSetsTab
+          questionSets={questionSets}
+          questionSetSearch={questionSetSearch}
+          setQuestionSetSearch={setQuestionSetSearch}
+          questionSetPage={questionSetPage}
+          setQuestionSetPage={setQuestionSetPage}
+          totalQuestionSetPages={totalQuestionSetPages}
+          copiedCode={copiedCode}
+          copiedInviteCode={copiedInviteCode}
+          openAiGenModal={openAiGenModal}
+          openCreateSet={openCreateSet}
+          fetchQuestionSets={fetchQuestionSets}
+          handleToggleRequiresLogin={handleToggleRequiresLogin}
+          handleToggleSetActive={handleToggleSetActive}
+          handleCopyShareLink={handleCopyShareLink}
+          handleCopyFullInvite={handleCopyFullInvite}
+          setPreviewModalSet={setPreviewModalSet}
+          handleViewSubmissions={handleViewSubmissions}
+          setActiveSetForInvites={setActiveSetForInvites}
+          setShowPersonalizedInvitesModal={setShowPersonalizedInvitesModal}
+          handleDownloadAdminIcs={handleDownloadAdminIcs}
+          handleDuplicateSet={handleDuplicateSet}
+          openEditSet={openEditSet}
+          handleDeleteQuestionSet={handleDeleteQuestionSet}
+        />
       )}
 
       {/* ═══ CREATE / EDIT QUESTION SET MODAL ═══ */}
@@ -2354,302 +2147,31 @@ export default function AdminDashboard() {
 
       {/* ═══ GENERATE FROM JOB DESCRIPTION (AI) MODAL ═══ */}
       {showAiGenModal && (
-        <div className="admin-modal-overlay" onClick={() => !aiGenerating && setShowAiGenModal(false)}>
-          <div className="admin-modal" style={{ maxWidth: '680px', maxHeight: '90vh' }} onClick={e => e.stopPropagation()}>
-            <div className="admin-modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ background: 'linear-gradient(135deg, #6366f1 0%, #a855f7 100%)', borderRadius: '8px', padding: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Sparkles size={18} color="#fff" />
-                </div>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: '18px' }}>Generate Assessment with AI</h2>
-                  <p style={{ margin: 0, fontSize: '12px', color: 'rgba(255,255,255,0.5)' }}>
-                    Paste a Job Description to extract competencies and generate tailored questions.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="admin-modal-close"
-                onClick={() => !aiGenerating && setShowAiGenModal(false)}
-                disabled={aiGenerating}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleGenerateFromJd} style={{ padding: '20px 24px 24px' }}>
-              {aiGenError && (
-                <div style={{ background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '8px', padding: '10px 14px', marginBottom: '16px', color: '#fca5a5', fontSize: '13px' }}>
-                  {aiGenError}
-                </div>
-              )}
-
-              <div className="form-group" style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Job Description *</span>
-                  <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: '11px' }}>Paste requirements or role summary</span>
-                </label>
-                <textarea
-                  rows={6}
-                  required
-                  value={aiJdText}
-                  onChange={e => setAiJdText(e.target.value)}
-                  placeholder={`e.g.\nRole: Senior Full Stack Engineer (React + Node)\nResponsibilities:\n- Build scalable frontend microfrontends in React and TypeScript\n- Architect robust REST and GraphQL APIs in Node.js\n- Optimize PostgreSQL queries and Redis caching layer\n- Maintain CI/CD pipelines and Kubernetes workloads\nRequirements:\n- 5+ years experience in React, TypeScript, Node.js\n- Strong understanding of event loops, distributed caching, and ACID transactions`}
-                  style={{ width: '100%', fontSize: '12px', fontFamily: 'monospace' }}
-                />
-              </div>
-
-              <div className="form-row" style={{ display: 'flex', gap: '12px', marginBottom: '14px' }}>
-                <div className="form-group" style={{ flex: 1.5, marginBottom: 0 }}>
-                  <label>Target Role Title (optional)</label>
-                  <input
-                    type="text"
-                    value={aiRoleTitle}
-                    onChange={e => setAiRoleTitle(e.target.value)}
-                    placeholder="e.g. Senior Frontend Engineer (or auto-infer)"
-                  />
-                </div>
-
-                <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                  <label>Interview Type</label>
-                  <select
-                    className="admin-select"
-                    value={aiInterviewType}
-                    onChange={e => setAiInterviewType(e.target.value)}
-                    style={{ width: '100%', colorScheme: 'dark', backgroundColor: '#12131a', color: '#ffffff' }}
-                  >
-                    <option value="technical" style={{ backgroundColor: '#161822', color: '#ffffff' }}>Technical</option>
-                    <option value="system-design" style={{ backgroundColor: '#161822', color: '#ffffff' }}>System Design</option>
-                    <option value="behavioral" style={{ backgroundColor: '#161822', color: '#ffffff' }}>Behavioral (STAR)</option>
-                    <option value="coding" style={{ backgroundColor: '#161822', color: '#ffffff' }}>Coding & Algorithms</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="form-row" style={{ display: 'flex', gap: '12px', marginBottom: '20px' }}>
-                <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                  <label>Target Difficulty</label>
-                  <select
-                    className="admin-select"
-                    value={aiDifficulty}
-                    onChange={e => setAiDifficulty(e.target.value)}
-                    style={{ width: '100%', colorScheme: 'dark', backgroundColor: '#12131a', color: '#ffffff' }}
-                  >
-                    <option value="easy" style={{ backgroundColor: '#161822', color: '#ffffff' }}>Easy</option>
-                    <option value="medium" style={{ backgroundColor: '#161822', color: '#ffffff' }}>Medium</option>
-                    <option value="hard" style={{ backgroundColor: '#161822', color: '#ffffff' }}>Hard</option>
-                  </select>
-                </div>
-
-                <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                  <label>Question Count</label>
-                  <select
-                    className="admin-select"
-                    value={aiQuestionCount}
-                    onChange={e => setAiQuestionCount(Number(e.target.value))}
-                    style={{ width: '100%', colorScheme: 'dark', backgroundColor: '#12131a', color: '#ffffff' }}
-                  >
-                    <option value={3} style={{ backgroundColor: '#161822', color: '#ffffff' }}>3 Questions (~6-9 mins)</option>
-                    <option value={5} style={{ backgroundColor: '#161822', color: '#ffffff' }}>5 Questions (~10-15 mins)</option>
-                    <option value={7} style={{ backgroundColor: '#161822', color: '#ffffff' }}>7 Questions (~15-20 mins)</option>
-                    <option value={10} style={{ backgroundColor: '#161822', color: '#ffffff' }}>10 Questions (~20-30 mins)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="admin-modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="button"
-                  className="admin-btn-secondary"
-                  onClick={() => setShowAiGenModal(false)}
-                  disabled={aiGenerating}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="admin-btn-primary"
-                  disabled={aiGenerating || !aiJdText.trim()}
-                  style={{
-                    background: 'linear-gradient(135deg, #6366f1 0%, #a855f7 100%)',
-                    borderColor: '#818cf8',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '8px 18px',
-                  }}
-                >
-                  {aiGenerating ? (
-                    <>
-                      <Loader2 size={16} className="spin" />
-                      <span>Analyzing JD & Generating Questions...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles size={16} />
-                      <span>Generate Assessment</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <JobDescriptionAiModal
+          aiGenerating={aiGenerating}
+          aiGenError={aiGenError}
+          aiJdText={aiJdText}
+          setAiJdText={setAiJdText}
+          aiRoleTitle={aiRoleTitle}
+          setAiRoleTitle={setAiRoleTitle}
+          aiInterviewType={aiInterviewType}
+          setAiInterviewType={setAiInterviewType}
+          aiDifficulty={aiDifficulty}
+          setAiDifficulty={setAiDifficulty}
+          aiQuestionCount={aiQuestionCount}
+          setAiQuestionCount={setAiQuestionCount}
+          handleGenerateFromJd={handleGenerateFromJd}
+          onClose={() => setShowAiGenModal(false)}
+        />
       )}
 
       {/* ═══ QUESTION SET PREVIEW MODAL ═══ */}
       {previewModalSet && (
-        <div className="admin-modal-overlay" onClick={() => setPreviewModalSet(null)}>
-          <div className="admin-modal" style={{ maxWidth: '820px', maxHeight: '90vh' }} onClick={e => e.stopPropagation()}>
-            <div className="admin-modal-header" style={{ borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '16px' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#818cf8', fontWeight: 700 }}>
-                    Interview Preview
-                  </span>
-                  <span className={`admin-badge admin-badge-${previewModalSet.interview_type || 'technical'}`} style={{ fontSize: '10px', padding: '1px 6px' }}>
-                    {previewModalSet.interview_type || 'Technical'}
-                  </span>
-                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', textTransform: 'capitalize' }}>
-                    • {previewModalSet.difficulty || 'medium'}
-                  </span>
-                </div>
-                <h2 style={{ margin: 0, fontSize: '20px', color: '#fff' }}>{previewModalSet.title}</h2>
-                {previewModalSet.settings?.roleName && (
-                  <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#93c5fd' }}>
-                    Target Role: <strong>{previewModalSet.settings.roleName}</strong>
-                    {previewModalSet.settings.companyName ? ` at ${previewModalSet.settings.companyName}` : ''}
-                  </p>
-                )}
-              </div>
-              <button className="admin-modal-close" onClick={() => setPreviewModalSet(null)}>
-                <X size={20} />
-              </button>
-            </div>
-
-            <div style={{ padding: '20px 24px', overflowY: 'auto', maxHeight: 'calc(90vh - 160px)' }}>
-              {/* Interview Metadata Card */}
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                gap: '12px',
-                padding: '14px',
-                background: 'rgba(255,255,255,0.03)',
-                border: '1px solid rgba(255,255,255,0.06)',
-                borderRadius: '10px',
-                marginBottom: '20px'
-              }}>
-                <div>
-                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', display: 'block' }}>Access Mode</span>
-                  <strong style={{ fontSize: '13px', color: previewModalSet.requires_login ? '#c4b5fd' : '#86efac' }}>
-                    {previewModalSet.requires_login ? 'Candidate Login Required' : 'Direct Link Only (Unlisted)'}
-                  </strong>
-                </div>
-                <div>
-                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', display: 'block' }}>Voice Orchestrator</span>
-                  <strong style={{ fontSize: '13px', color: '#67e8f9' }}>NVIDIA VoiceChat (Nemotron)</strong>
-                </div>
-                <div>
-                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', display: 'block' }}>Candidate Token</span>
-                  <code style={{ fontSize: '12px', color: '#fbbf24', background: 'rgba(251,191,36,0.1)', padding: '2px 6px', borderRadius: '4px', wordBreak: 'break-all' }}>
-                    {previewModalSet.share_code}
-                  </code>
-                </div>
-                <div>
-                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', display: 'block' }}>Total Fixed Questions</span>
-                  <strong style={{ fontSize: '13px', color: '#fff' }}>
-                    {Array.isArray(previewModalSet.questions) ? previewModalSet.questions.length : 0} Questions
-                  </strong>
-                </div>
-              </div>
-
-              {previewModalSet.settings?.customInstructions && (
-                <div style={{
-                  padding: '12px 14px',
-                  borderRadius: '8px',
-                  background: 'rgba(99,102,241,0.07)',
-                  border: '1px solid rgba(99,102,241,0.2)',
-                  marginBottom: '20px'
-                }}>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#a5b4fc', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    Interviewer Instructions
-                  </div>
-                  <div style={{ fontSize: '13px', color: '#e0e7ff', lineHeight: 1.5 }}>
-                    {previewModalSet.settings.customInstructions}
-                  </div>
-                </div>
-              )}
-
-              {/* Ordered Question Sequence */}
-              <div>
-                <h3 style={{ fontSize: '14px', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'rgba(255,255,255,0.6)', margin: '0 0 12px' }}>
-                  Fixed Question Sequence (App Enforced)
-                </h3>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {Array.isArray(previewModalSet.questions) && previewModalSet.questions.map((q, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        padding: '14px 16px',
-                        background: 'rgba(255,255,255,0.02)',
-                        border: '1px solid rgba(255,255,255,0.06)',
-                        borderRadius: '10px'
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                        <span style={{ fontSize: '12px', fontWeight: 700, color: '#818cf8' }}>
-                          Question {idx + 1} of {previewModalSet.questions.length}
-                        </span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'rgba(255,255,255,0.45)' }}>
-                          <Clock size={12} />
-                          <span>{q.timeLimit || 60}s time limit</span>
-                        </div>
-                      </div>
-                      <div style={{ fontSize: '14px', fontWeight: 600, color: '#fff', marginBottom: '8px', lineHeight: 1.4 }}>
-                        {q.question}
-                      </div>
-                      {q.context && (
-                        <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.6)', background: 'rgba(255,255,255,0.03)', padding: '6px 10px', borderRadius: '6px', marginBottom: '6px' }}>
-                          <strong style={{ color: 'rgba(255,255,255,0.7)' }}>Context:</strong> {q.context}
-                        </div>
-                      )}
-                      {q.expectedTopics && (
-                        <div style={{ fontSize: '11px', color: '#93c5fd' }}>
-                          <strong style={{ color: '#bfdbfe' }}>Expected Topics:</strong> {q.expectedTopics}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="admin-modal-actions" style={{ borderTop: '1px solid rgba(255,255,255,0.08)', padding: '16px 24px' }}>
-              <button
-                type="button"
-                className="admin-btn-secondary"
-                onClick={() => {
-                  handleCopyShareLink(previewModalSet.share_code);
-                }}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Copy size={14} />
-                <span>Copy Candidate Link</span>
-              </button>
-              <a
-                href={`${window.location.origin}/app?token=${previewModalSet.share_code}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="admin-btn-primary"
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
-              >
-                <ExternalLink size={14} />
-                <span>Open Candidate Lobby</span>
-              </a>
-            </div>
-          </div>
-        </div>
+        <QuestionSetPreviewModal
+          previewModalSet={previewModalSet}
+          handleCopyShareLink={handleCopyShareLink}
+          onClose={() => setPreviewModalSet(null)}
+        />
       )}
 
       {/* ═══ SUBMISSIONS / RESULTS MODAL ═══ */}
@@ -3538,222 +3060,11 @@ export default function AdminDashboard() {
 
       {/* Printable Evaluation Report Dialog */}
       {printingSubmission && (
-        <div
-          className="admin-modal-overlay"
-          onClick={() => setPrintingSubmission(null)}
-          style={{ zIndex: 1200 }}
-        >
-          <div
-            className="admin-modal"
-            id="printable-assessment-report"
-            style={{
-              maxWidth: '850px',
-              width: '92%',
-              maxHeight: '90vh',
-              background: '#0f172a',
-              color: '#f8fafc',
-              border: '1px solid rgba(255,255,255,0.1)',
-              borderRadius: '16px',
-              padding: '32px',
-              overflowY: 'auto',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header with Print & Close controls */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid rgba(255,255,255,0.08)', paddingBottom: '20px', marginBottom: '24px' }}>
-              <div>
-                <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '1px', color: '#6366f1', fontWeight: '800' }}>
-                  PrepLoop Verified Assessment Report
-                </div>
-                <h2 style={{ fontSize: '22px', fontWeight: '800', margin: '4px 0 0', color: '#fff' }}>
-                  {activeSetForSubmissions?.title || 'Private Interview Assessment'}
-                </h2>
-                <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.5)', marginTop: '4px' }}>
-                  Session Code: <code style={{ color: '#38bdf8' }}>{activeSetForSubmissions?.share_code || '—'}</code> · Type: {activeSetForSubmissions?.interview_type || 'Technical'}
-                </div>
-              </div>
-
-              <div className="print-hide" style={{ display: 'flex', gap: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '8px 16px',
-                    background: '#6366f1',
-                    color: '#fff',
-                    border: 'none',
-                    borderRadius: '8px',
-                    fontWeight: '600',
-                    cursor: 'pointer',
-                    fontSize: '13px',
-                  }}
-                >
-                  <Printer size={15} /> Print / Save PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPrintingSubmission(null)}
-                  style={{
-                    background: 'rgba(255,255,255,0.08)',
-                    color: '#fff',
-                    border: 'none',
-                    borderRadius: '8px',
-                    padding: '8px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
-
-            {/* Candidate & Integrity Overview Cards */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-              <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '12px', padding: '14px 16px' }}>
-                <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', fontWeight: '700' }}>Candidate</div>
-                <div style={{ fontSize: '15px', fontWeight: '700', color: '#fff', marginTop: '4px' }}>
-                  {printingSubmission.user_name || 'Guest Candidate'}
-                </div>
-                <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)' }}>
-                  {printingSubmission.user_email || 'Direct invite link'}
-                </div>
-              </div>
-
-              <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '12px', padding: '14px 16px' }}>
-                <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', fontWeight: '700' }}>Performance Score</div>
-                <div style={{ fontSize: '20px', fontWeight: '800', marginTop: '2px', color: (printingSubmission.overall_score || 0) >= 70 ? '#22c55e' : (printingSubmission.overall_score || 0) >= 50 ? '#f59e0b' : '#ef4444' }}>
-                  {printingSubmission.overall_score || 0} <span style={{ fontSize: '13px', fontWeight: '500', color: 'rgba(255,255,255,0.4)' }}>/ 100</span>
-                </div>
-                <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)' }}>
-                  Duration: {Math.round((printingSubmission.duration || 0) / 60)} minutes
-                </div>
-              </div>
-
-              <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '12px', padding: '14px 16px' }}>
-                <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', fontWeight: '700' }}>Session Integrity</div>
-                <div style={{ fontSize: '15px', fontWeight: '700', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px', color: (printingSubmission.scores?.integrity?.tabSwitchCount || 0) === 0 && (printingSubmission.scores?.integrity?.pasteCount || 0) === 0 ? '#22c55e' : (printingSubmission.scores?.integrity?.tabSwitchCount || 0) <= 2 ? '#f59e0b' : '#ef4444' }}>
-                  <Shield size={16} />
-                  {(printingSubmission.scores?.integrity?.tabSwitchCount || 0) === 0 && (printingSubmission.scores?.integrity?.pasteCount || 0) === 0
-                    ? 'Clean Focus (0 switches, 0 pastes)'
-                    : `${printingSubmission.scores?.integrity?.tabSwitchCount || 0} Switch(es) · ${printingSubmission.scores?.integrity?.pasteCount || 0} Paste(s)`}
-                </div>
-                <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)' }}>
-                  Completed: {new Date(printingSubmission.completed_at || printingSubmission.created_at).toLocaleDateString()}
-                </div>
-              </div>
-
-              <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '12px', padding: '14px 16px' }}>
-                <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', fontWeight: '700' }}>Hiring Status</div>
-                <div style={{ fontSize: '15px', fontWeight: '800', marginTop: '4px', textTransform: 'uppercase', letterSpacing: '0.5px', color: (printingSubmission.scores?.decision || 'qualified') === 'qualified' ? '#22c55e' : (printingSubmission.scores?.decision === 'review_needed' ? '#f59e0b' : '#ef4444') }}>
-                  {(printingSubmission.scores?.decision || (printingSubmission.overall_score >= 70 ? 'qualified' : 'review_needed')).replace('_', ' ')}
-                </div>
-                <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)' }}>
-                  Target: {printingSubmission.scores?.passingScore ?? 70}%
-                </div>
-              </div>
-            </div>
-
-            {printingSubmission.scores?.reviewerNotes && (
-              <div style={{ marginBottom: '24px', padding: '14px 16px', borderRadius: '10px', background: 'rgba(99,102,241,0.06)', border: '1px solid rgba(99,102,241,0.2)' }}>
-                <div style={{ fontSize: '11px', textTransform: 'uppercase', color: '#a5b4fc', fontWeight: '800', marginBottom: '4px' }}>
-                  Recruiter Reviewer Notes
-                </div>
-                <div style={{ fontSize: '13px', color: '#fff', lineHeight: '1.5' }}>
-                  {printingSubmission.scores.reviewerNotes}
-                </div>
-              </div>
-            )}
-
-            {/* Proctoring Visual Snapshots */}
-            {Array.isArray(printingSubmission.scores?.integrity?.snapshots) && printingSubmission.scores.integrity.snapshots.length > 0 && (
-              <div style={{ marginBottom: '24px' }}>
-                <h3 style={{ fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.5px', color: '#a78bfa', margin: '0 0 10px' }}>
-                  Verified Proctoring Checkpoints ({printingSubmission.scores.integrity.snapshots.length})
-                </h3>
-                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                  {printingSubmission.scores.integrity.snapshots.map((snap, snapIdx) => (
-                    <div key={snapIdx} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px', padding: '6px', textAlign: 'center' }}>
-                      <img
-                        src={snap.thumbnail}
-                        alt={`Checkpoint ${snapIdx + 1}`}
-                        style={{ width: '120px', height: '90px', objectFit: 'cover', borderRadius: '4px', display: 'block' }}
-                      />
-                      <div style={{ fontSize: '10px', fontWeight: '700', color: '#38bdf8', marginTop: '4px', textTransform: 'capitalize' }}>
-                        {(snap.trigger || 'checkpoint').replace(/_/g, ' ')}
-                      </div>
-                      <div style={{ fontSize: '9px', color: 'rgba(255,255,255,0.4)' }}>
-                        {new Date(snap.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Question by question section */}
-            <div style={{ marginBottom: '24px' }}>
-              <h3 style={{ fontSize: '14px', textTransform: 'uppercase', letterSpacing: '0.5px', color: '#38bdf8', margin: '0 0 14px' }}>
-                Question Performance & Topic Mastery
-              </h3>
-              {Array.isArray(printingSubmission.scores?.breakdown) && printingSubmission.scores.breakdown.length > 0 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  {printingSubmission.scores.breakdown.map((q, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        background: 'rgba(255,255,255,0.02)',
-                        border: '1px solid rgba(255,255,255,0.06)',
-                        borderRadius: '10px',
-                        padding: '14px 16px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-                        <div style={{ fontWeight: '700', fontSize: '14px', color: '#fff' }}>
-                          Question {q.questionIndex}: {q.question}
-                        </div>
-                        <div style={{ fontWeight: '800', fontSize: '14px', color: q.score >= 70 ? '#22c55e' : q.score >= 50 ? '#f59e0b' : '#ef4444' }}>
-                          {q.score} / 100
-                        </div>
-                      </div>
-
-                      {((Array.isArray(q.coveredTopics) && q.coveredTopics.length > 0) || (Array.isArray(q.missedTopics) && q.missedTopics.length > 0)) && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', margin: '8px 0 10px' }}>
-                          {q.coveredTopics?.map((t, tI) => (
-                            <span key={`p-cov-${tI}`} style={{ fontSize: '11px', color: '#86efac', background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.25)', padding: '2px 8px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                              <CheckCircle2 size={10} /> {t}
-                            </span>
-                          ))}
-                          {q.missedTopics?.map((t, tI) => (
-                            <span key={`p-mis-${tI}`} style={{ fontSize: '11px', color: '#fca5a5', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)', padding: '2px 8px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                              <XCircle size={10} /> {t}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      <div style={{ fontSize: '12px', lineHeight: '1.5', color: '#cbd5e1', background: 'rgba(0,0,0,0.25)', padding: '10px 12px', borderRadius: '8px' }}>
-                        {q.answer}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.5)', padding: '16px 0' }}>
-                  No per-question breakdown recorded.
-                </div>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '16px', display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'rgba(255,255,255,0.4)' }}>
-              <span>Generated by PrepLoop Enterprise Evaluation Engine</span>
-              <span>Confidential Assessment Document</span>
-            </div>
-          </div>
-        </div>
+        <PrintableReportModal
+          printingSubmission={printingSubmission}
+          activeSetForSubmissions={activeSetForSubmissions}
+          onClose={() => setPrintingSubmission(null)}
+        />
       )}
 
       {/* Standalone Candidate Review Dossier Dialog */}
