@@ -28,6 +28,9 @@ import {
   playThinkingSound,
 } from "../utils/interviewSounds";
 import useBackchannelPlayer from "./useBackchannelPlayer";
+import useSpeculativeFastReply from "./useSpeculativeFastReply";
+import useInterviewPersistence from "./useInterviewPersistence";
+import { flushPendingEvaluations } from "../utils/interviewEvalFlush";
 import {
   BOILERPLATE,
   AI_INTERVIEW_GENDER_STORAGE_KEY,
@@ -426,13 +429,8 @@ export function useInterviewSession(options = {}) {
     setTranscriptRaw(typeof val === "function" ? val : val || "");
   }, []);
 
-  const speculativeFastReplyRef = useRef(null);
-  const speculativeAbortControllerRef = useRef(null);
-  const speculativePromiseRef = useRef(null);
   const handleSpeculativeCandidateAnswerRef = useRef(null);
   const abortSpeculativeRef = useRef(null);
-  const speculativeHitsRef = useRef(0);
-  const speculativeDiscardsRef = useRef(0);
   const [degradationMode, setDegradationMode] = useState("normal");
   const [speculationAllowed, setSpeculationAllowed] = useState(true);
   const [candidatePacingOffset, setCandidatePacingOffset] = useState(0);
@@ -1147,248 +1145,26 @@ export function useInterviewSession(options = {}) {
   }, [voiceAI.inputLevel, ingestAudioConfidence]);
 
   const [notes, setNotes] = useState("");
-  const [savedSession, setSavedSession] = useState(null);
-  const checkpointKeyRef = useRef(null);
-  const checkpointVersionRef = useRef(0);
-  const checkpointTimerRef = useRef(null);
-
-
-  useEffect(() => {
-    const checkpointIdKey = getAccountStorageKey("interview-session:key", accountUserId) || `${AI_INTERVIEW_SESSION_KEY}:key`;
-    const storedKey = readDraft(checkpointIdKey, accountUserId);
-    const generatedKey = storedKey || (
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `interview-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-    );
-    checkpointKeyRef.current = generatedKey;
-    writeDraft(checkpointIdKey, accountUserId, generatedKey);
-
-    let cancelled = false;
-    if (accountUserId) {
-      authFetch(`/api/company-interview/checkpoints/${generatedKey}`)
-        .then((response) => response.ok ? response.json() : null)
-        .then((data) => {
-          const checkpoint = data?.checkpoint;
-          if (!cancelled && checkpoint?.payload) {
-            checkpointVersionRef.current = checkpoint.version || 0;
-            setSavedSession((current) => {
-              if (current?.timestamp && current.timestamp >= Date.parse(checkpoint.updated_at || 0)) return current;
-              return checkpoint.payload;
-            });
-          }
-        })
-        .catch(() => { });
-    }
-
-    return () => {
-      cancelled = true;
-      if (checkpointTimerRef.current) clearTimeout(checkpointTimerRef.current);
-    };
-  }, [accountUserId]);
-
-  // ─── SessionStorage State Recovery: Preserves active attemptId, questionIndex, and reconnects on refresh ───
-  useEffect(() => {
-    if (sessionRecoveredRef.current || authLoading || phaseRef.current !== "lobby") return;
-    try {
-      if (typeof window === "undefined" || !window.sessionStorage) return;
-      const storageKey = questionSetCode
-        ? `${AI_ACTIVE_SESSION_STORAGE_KEY}_${questionSetCode}`
-        : AI_ACTIVE_SESSION_STORAGE_KEY;
-      let raw = window.sessionStorage.getItem(storageKey);
-      if (!raw && questionSetCode) {
-        raw = window.sessionStorage.getItem(AI_ACTIVE_SESSION_STORAGE_KEY);
-      }
-      if (raw) {
-        const active = JSON.parse(raw);
-        const isFresh = Boolean(active && active.timestamp && (Date.now() - active.timestamp < 3 * 60 * 60 * 1000));
-        const matchesInterview = (active?.questionSetCode || null) === (questionSetCode || null);
-        const matchesOwner = active?.userId === undefined || active.userId === (accountUserId || null);
-        if (active && active.isActive && isFresh && matchesInterview && matchesOwner) {
-          sessionRecoveredRef.current = true;
-          setIsSessionRecovered(true);
-
-          if (active.attemptId) {
-            customAttemptIdRef.current = active.attemptId;
-          }
-          if (active.questionIndex !== undefined) {
-            setQuestionIndex(active.questionIndex);
-            questionIndexRef.current = active.questionIndex;
-          }
-          if (active.currentQuestion) {
-            setCurrentQuestion(active.currentQuestion);
-          }
-          if (active.totalQuestions) {
-            setTotalQuestions(active.totalQuestions);
-          }
-          if (Array.isArray(active.conversation) && active.conversation.length > 0) {
-            setConversation(active.conversation);
-          }
-          if (active.elapsed) {
-            setElapsed(active.elapsed);
-          }
-          if (active.interviewType) {
-            setInterviewType(active.interviewType);
-          }
-          if (active.interviewerGender) {
-            setInterviewerGender(active.interviewerGender);
-          }
-          if (active.code) {
-            setCode(active.code);
-          }
-          if (active.language) {
-            setLanguage(active.language);
-          }
-          if (active.notes) {
-            setNotes(active.notes);
-          }
-          if (active.stagePlan) {
-            setStagePlan(active.stagePlan);
-          }
-          if (active.stageLabel) {
-            setStageLabel(active.stageLabel);
-          }
-          if (Array.isArray(active.questionBank)) {
-            questionBankIdsRef.current = active.questionBank;
-          }
-          if (active.currentQuestionId) {
-            currentQuestionIdRef.current = active.currentQuestionId;
-          }
-          if (active.sessionKey) {
-            checkpointKeyRef.current = active.sessionKey;
-          }
-
-          setPhase("interview");
-          phaseRef.current = "interview";
-          updateLifecycle(INTERVIEW_LIFECYCLE.ACTIVE, "session_recovered");
-
-          restoreCandidateTurn(active.currentQuestion && active.pendingTranscript);
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to recover session from sessionStorage:", e);
-    }
-  }, [_user?.id, authLoading, questionSetCode, restoreCandidateTurn, updateLifecycle]);
-
-  useEffect(() => {
-    const checkpointDraftKey = getAccountStorageKey("interview-session:draft", accountUserId) || AI_INTERVIEW_SESSION_KEY;
-    setSavedSession(null);
-    try {
-      const raw = readDraft(checkpointDraftKey, accountUserId);
-      if (raw) {
-        const session = JSON.parse(raw);
-        if (
-          session.timestamp &&
-          Date.now() - session.timestamp < 2 * 60 * 60 * 1000
-        ) {
-          setSavedSession(session);
-        } else {
-          removeDraft(checkpointDraftKey, accountUserId);
-        }
-      }
-    } catch {
-      removeDraft(checkpointDraftKey, accountUserId);
-    }
-  }, [accountUserId]);
-
-  useEffect(() => {
-    if (phase !== "interview" || conversation.length === 0) return;
-    try {
-      // AI6: Cap checkpoint conversation to the most recent 50 turns to prevent localStorage bloat and quota exhaustion
-      const MAX_CHECKPOINT_TURNS = 50;
-      const checkpointConversation = conversation.length > MAX_CHECKPOINT_TURNS
-        ? conversation.slice(-MAX_CHECKPOINT_TURNS)
-        : conversation;
-
-      const checkpointDraftKey = getAccountStorageKey("interview-session:draft", accountUserId) || AI_INTERVIEW_SESSION_KEY;
-      writeDraft(
-        checkpointDraftKey,
-        accountUserId,
-        JSON.stringify({
-          conversation: checkpointConversation,
-          questionIndex,
-          currentQuestion,
-          elapsed,
-          totalQuestions,
-          interviewType,
-          interviewerGender,
-          code: typeof code === 'string' ? code.slice(0, 50000) : code,
-          language,
-          notes: typeof notes === 'string' ? notes.slice(0, 10000) : notes,
-          sessionKey: checkpointKeyRef.current,
-          timestamp: Date.now(),
-        }),
-      );
-
-      // AI-Active: Persist active interview state to sessionStorage for seamless refresh/reload recovery
-      if (typeof window !== "undefined" && window.sessionStorage) {
-        const activeSessionData = {
-          attemptId: customAttemptIdRef.current,
-          userId: _user?.id || null,
-          questionIndex,
-          currentQuestion,
-          elapsed,
-          totalQuestions,
-          conversation: checkpointConversation,
-          pendingTranscript: candidateTurnActive || answerReview ? transcript.slice(0, 10000) : "",
-          interviewType,
-          interviewerGender,
-          code: typeof code === 'string' ? code.slice(0, 50000) : code,
-          language,
-          notes: typeof notes === 'string' ? notes.slice(0, 10000) : notes,
-          stagePlan,
-          stageLabel,
-          questionSetCode: questionSetCode || undefined,
-          questionBank: questionBankIdsRef.current,
-          currentQuestionId: currentQuestionIdRef.current,
-          sessionKey: checkpointKeyRef.current,
-          timestamp: Date.now(),
-          isActive: true,
-        };
-        window.sessionStorage.setItem(
-          AI_ACTIVE_SESSION_STORAGE_KEY,
-          JSON.stringify(activeSessionData),
-        );
-        if (questionSetCode) {
-          window.sessionStorage.setItem(
-            `${AI_ACTIVE_SESSION_STORAGE_KEY}_${questionSetCode}`,
-            JSON.stringify(activeSessionData),
-          );
-        }
-      }
-
-      if (_user?.id && checkpointKeyRef.current) {
-        const payload = {
-          conversation: checkpointConversation,
-          questionIndex,
-          currentQuestion,
-          elapsed,
-          totalQuestions,
-          interviewType,
-          interviewerGender,
-          code: typeof code === 'string' ? code.slice(0, 50000) : code,
-          language,
-          notes: typeof notes === 'string' ? notes.slice(0, 10000) : notes,
-          timestamp: Date.now(),
-        };
-        const version = checkpointVersionRef.current + 1;
-        checkpointVersionRef.current = version;
-        if (checkpointTimerRef.current) clearTimeout(checkpointTimerRef.current);
-        checkpointTimerRef.current = setTimeout(() => {
-          authFetch(`/api/company-interview/checkpoints/${checkpointKeyRef.current}`, {
-            method: "PUT",
-            body: JSON.stringify({ payload, version }),
-          }).catch(() => { });
-        }, 750);
-      }
-    } catch (err) {
-      if (err?.name === "QuotaExceededError") {
-        console.warn("LocalStorage quota exceeded while saving interview checkpoint:", err);
-      }
-    }
-  }, [
-    conversation,
+  const questionIndexRef = useRef(1);
+  const {
+    savedSession,
+    setSavedSession,
+    checkpointKeyRef,
+    clearSavedSession,
+  } = useInterviewPersistence({
+    accountUserId,
+    userId: _user?.id || null,
+    authLoading,
+    questionSetCode,
+    activeSessionStorageKey: AI_ACTIVE_SESSION_STORAGE_KEY,
     phase,
+    phaseRef,
+    sessionRecoveredRef,
+    customAttemptIdRef,
+    questionIndexRef,
+    questionBankIdsRef,
+    currentQuestionIdRef,
+    conversation,
     questionIndex,
     currentQuestion,
     elapsed,
@@ -1401,29 +1177,26 @@ export function useInterviewSession(options = {}) {
     transcript,
     answerReview,
     candidateTurnActive,
-    _user?.id,
-  ]);
-
-  const clearSavedSession = useCallback(() => {
-    setSavedSession(null);
-    try {
-      removeDraft(getAccountStorageKey("interview-session:draft", accountUserId) || AI_INTERVIEW_SESSION_KEY, accountUserId);
-      removeDraft(getAccountStorageKey("interview-session:key", accountUserId) || `${AI_INTERVIEW_SESSION_KEY}:key`, accountUserId);
-      window.localStorage.removeItem(AI_INTERVIEW_SESSION_KEY);
-      window.localStorage.removeItem(`${AI_INTERVIEW_SESSION_KEY}:key`);
-      window.sessionStorage.removeItem("preploop_active_transcript");
-      window.sessionStorage.removeItem(AI_ACTIVE_SESSION_STORAGE_KEY);
-      if (questionSetCode) {
-        window.sessionStorage.removeItem(`${AI_ACTIVE_SESSION_STORAGE_KEY}_${questionSetCode}`);
-      }
-      if (checkpointTimerRef.current) clearTimeout(checkpointTimerRef.current);
-      if (accountUserId && checkpointKeyRef.current) {
-        authFetch(`/api/company-interview/checkpoints/${checkpointKeyRef.current}`, {
-          method: "DELETE",
-        }).catch(() => { });
-      }
-    } catch { /* empty */ }
-  }, [accountUserId, questionSetCode]);
+    stagePlan,
+    stageLabel,
+    setIsSessionRecovered,
+    setQuestionIndex,
+    setCurrentQuestion,
+    setTotalQuestions,
+    setConversation,
+    setElapsed,
+    setInterviewType,
+    setInterviewerGender,
+    setCode,
+    setLanguage,
+    setNotes,
+    setStagePlan,
+    setStageLabel,
+    setPhase,
+    updateLifecycle,
+    activeLifecycleValue: INTERVIEW_LIFECYCLE.ACTIVE,
+    restoreCandidateTurn,
+  });
 
   const handleSessionErrorAction = useCallback((actionType) => {
     if (actionType === "reconnect") {
@@ -1472,7 +1245,6 @@ export function useInterviewSession(options = {}) {
     restoreCandidateTurn(session.pendingTranscript || session.transcript);
   }, [restoreCandidateTurn, updateLifecycle]);
 
-  const questionIndexRef = useRef(1);
   useEffect(() => {
     questionIndexRef.current = questionIndex;
     setNeedAMomentCount(0);
@@ -1528,75 +1300,32 @@ export function useInterviewSession(options = {}) {
     } catch { }
   }, []);
 
-  const abortSpeculative = useCallback(() => {
-    if (speculativeAbortControllerRef.current) {
-      speculativeAbortControllerRef.current.abort();
-      speculativeAbortControllerRef.current = null;
-      speculativeDiscardsRef.current += 1;
-    }
-    speculativeFastReplyRef.current = null;
-    speculativePromiseRef.current = null;
-  }, []);
+  const {
+    abortSpeculative,
+    handleSpeculativeCandidateAnswer,
+    consumeSpeculativeFastReply,
+  } = useSpeculativeFastReply({
+    speculationAllowed,
+    degradationMode,
+    currentQuestion,
+    questionIndexRef,
+    totalQuestions,
+    topicFollowUpCountRef,
+    focusArea,
+    experienceLevel,
+    code,
+    interviewType,
+    stageApiMap: STAGE_API_MAP,
+    targetCompany,
+    targetRole,
+    conversationRef,
+    conversation,
+    latestCompletedScoreRef,
+    completedScoresRef,
+    isSendingRef,
+    speakSequenceCancelledRef,
+  });
   abortSpeculativeRef.current = abortSpeculative;
-
-  const handleSpeculativeCandidateAnswer = useCallback((textSoFar) => {
-    if (!textSoFar || textSoFar.length < 15) return;
-    // Skip speculative prefetch in Lite, Minimal, and Waitlist degradation modes to preserve zero-cost token budget
-    if (!speculationAllowed || degradationMode === "lite" || degradationMode === "minimal" || degradationMode === "waitlist") {
-      return;
-    }
-    const cleanText = textSoFar.trim();
-    if (speculativeFastReplyRef.current?.answer === cleanText) return;
-    if (isSendingRef.current || speakSequenceCancelledRef.current) return;
-
-    if (speculativeAbortControllerRef.current) {
-      speculativeAbortControllerRef.current.abort();
-      speculativeAbortControllerRef.current = null;
-      speculativeDiscardsRef.current += 1;
-    }
-
-    const controller = new AbortController();
-    speculativeAbortControllerRef.current = controller;
-
-    const resolvedStage = STAGE_API_MAP[interviewType] || "Technical";
-    const resolvedCompany = targetCompany || "Google";
-    const resolvedRole = targetRole || "Software Engineer";
-
-    const payload = {
-      previousQuestion: currentQuestion,
-      userAnswer: cleanText,
-      questionNumber: questionIndexRef.current + 1,
-      totalQuestions,
-      company: resolvedCompany,
-      role: resolvedRole,
-      stage: resolvedStage,
-      lastScore: latestCompletedScoreRef.current,
-      cumulativeScores: completedScoresRef.current,
-    };
-
-    speculativePromiseRef.current = authFetch("/api/company-interview/fast-reply", {
-      method: "POST",
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (controller.signal.aborted) return null;
-        if (res && res.ok) {
-          const resData = await res.json();
-          if (!controller.signal.aborted) {
-            speculativeFastReplyRef.current = { answer: cleanText, data: resData, timestamp: Date.now() };
-            return resData;
-          }
-        }
-        return null;
-      })
-      .catch((err) => {
-        if (err.name !== "AbortError") {
-          console.warn("[Interview Speculative] Prefetch aborted or failed:", err.message);
-        }
-        return null;
-      });
-  }, [currentQuestion, totalQuestions, interviewType, targetCompany, targetRole]);
   handleSpeculativeCandidateAnswerRef.current = handleSpeculativeCandidateAnswer;
 
   useEffect(() => {
@@ -1698,64 +1427,16 @@ export function useInterviewSession(options = {}) {
     const flushTimeoutMs = Math.max(0, Number(options?.evalFlushTimeoutMs ?? 5000));
     // Flush any pending evaluations within a bounded timeout so the report always opens.
     if (pendingEvalsRef.current && pendingEvalsRef.current.length > 0) {
-      const itemsToFlush = [...pendingEvalsRef.current];
-      const promises = itemsToFlush.map((item) => item.promise || item);
-      let timeoutHandle = null;
-      const timeoutPromise = new Promise((resolve) => {
-        timeoutHandle = setTimeout(() => resolve("timeout"), flushTimeoutMs);
+      await flushPendingEvaluations({
+        items: pendingEvalsRef.current,
+        timeoutMs: flushTimeoutMs,
+        getConversation: () => conversationRef.current || [],
+        cancelledTurnIds: cancelledTurnIdsRef.current,
+        upsertFeedback: upsertTurnFeedback,
+        onTimeout: () => {
+          console.warn("[Interview] Pending eval flush timed out; marking remaining turns not_scored.");
+        },
       });
-
-      const raceResult = await Promise.race([
-        Promise.allSettled(promises).then(() => "settled"),
-        timeoutPromise,
-      ]);
-      if (timeoutHandle) clearTimeout(timeoutHandle);
-
-      if (raceResult === "timeout") {
-        console.warn("[Interview] Pending eval flush timed out; marking remaining turns not_scored.");
-        for (const item of itemsToFlush) {
-          try {
-            item?.controller?.abort?.();
-          } catch { /* no-op */ }
-        }
-      }
-
-      // Mark any still-unscored turn as "not scored" (or skipped if skipped)
-      const latestConv = conversationRef.current || [];
-      const scoredTurns = new Set(
-        latestConv
-          .filter(
-            (m) =>
-              m.role === "feedback" &&
-              (m.isSkipped || m.isUnscored || (typeof m.score === "number" && Number.isFinite(m.score))),
-          )
-          .map((m) => m.turnId),
-      );
-      const skippedTurns = new Set(
-        latestConv
-          .filter((m) => m.role === "candidate" && m.isSkipped)
-          .map((m) => m.turnId),
-      );
-
-      for (const item of itemsToFlush) {
-        if (item.id && !scoredTurns.has(item.id) && !cancelledTurnIdsRef.current.has(item.id)) {
-          const isSkipped = skippedTurns.has(item.id);
-          upsertTurnFeedback({
-            role: "feedback",
-            turnId: item.id,
-            score: null,
-            isSkipped,
-            isUnscored: !isSkipped,
-            status: isSkipped ? "skipped" : "not_scored",
-            content: isSkipped
-              ? "Question skipped — excluded from confirmed score."
-              : "Turn evaluation timed out (not scored).",
-            strengths: [],
-            improvements: [],
-            timestamp: Date.now(),
-          });
-        }
-      }
       pendingEvalsRef.current = [];
       pendingEvalPromiseRef.current = null;
     }
@@ -3219,30 +2900,8 @@ export function useInterviewSession(options = {}) {
         followUpPayload.cumulativeScores = completedScoresRef.current;
         followUpPayload.previousScores = rollingScoresRef.current;
 
-        let data = null;
-        const finalAnswerTrimmed = (fullAnswer || "").trim();
-        const speculatedAnswerTrimmed = (speculativeFastReplyRef.current?.answer || "").trim();
-
-        // NORMALIZED EXACT TRANSCRIPT COMPARISON:
-        // Strip trailing punctuation & collapse whitespace so punctuation variations don't discard valid prefetches
-        const normFinal = finalAnswerTrimmed.toLowerCase().replace(/[.,!?;:]/g, "").replace(/\s+/g, " ").trim();
-        const normSpec = speculatedAnswerTrimmed.toLowerCase().replace(/[.,!?;:]/g, "").replace(/\s+/g, " ").trim();
-
-        if (
-          speculativeFastReplyRef.current &&
-          (speculatedAnswerTrimmed === finalAnswerTrimmed || (normFinal.length >= 10 && normSpec === normFinal)) &&
-          Date.now() - speculativeFastReplyRef.current.timestamp < 12000
-        ) {
-          console.log("[Interview] ⚡ Speculative Fast-Reply HIT (Exact/Normalized match)! Reusing pre-generated spoken response.");
-          data = speculativeFastReplyRef.current.data;
-          speculativeHitsRef.current += 1;
-        } else {
-          if (speculativeFastReplyRef.current) {
-            console.log("[Interview] 🔄 Speculative Fast-Reply DISCARDED: transcript changed after mid-pause. Regenerating.");
-            speculativeDiscardsRef.current += 1;
-          }
-        }
-        abortSpeculative();
+        const dataInitial = await consumeSpeculativeFastReply(fullAnswer);
+        let data = dataInitial;
 
         let deadAirTimer = null;
         if (!data) {
