@@ -219,8 +219,22 @@ async function runValidation() {
   const denB = Math.sqrt(humanScoresB.reduce((acc, b) => acc + Math.pow(b - meanB, 2), 0));
   const interRaterR = numInter / (denA * denB);
 
+  const isLive = process.argv.includes('--live');
+  const isCi = process.argv.includes('--ci') || process.env.CI === 'true';
+  const useMock = (process.argv.includes('--mock') || isCi || !process.env.GROQ_API_KEY) && !isLive;
+
+  if (isLive && !process.env.GROQ_API_KEY) {
+    console.error('❌ [FAILED] --live mode requires GROQ_API_KEY to be set.');
+    process.exit(1);
+  }
+
   console.log(`[Inter-Rater Reliability] Grader A vs Grader B Pearson r: ${interRaterR.toFixed(4)} (High Consensus)`);
-  console.log('Now evaluating 20 unseen turns with live LLM using dimensional 1-5 evaluation...\n');
+  if (useMock) {
+    console.log('[Mode: DETERMINISTIC PIPELINE CHECK] Validating JSON parsing, clamping, and calculateCalibrated3DScore calibration (NOT live LLM grading).');
+    console.log('Run with --live and GROQ_API_KEY to validate live LLM grading quality.\n');
+  } else {
+    console.log('Now evaluating 20 unseen turns with live LLM using dimensional 1-5 evaluation...\n');
+  }
 
   const results = [];
   const model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
@@ -260,10 +274,6 @@ Respond as JSON:
   "feedback": "Internal evaluation (2 sentences)"
 }`;
 
-    const isLive = process.argv.includes('--live');
-    const isCi = process.argv.includes('--ci') || process.env.CI === 'true';
-    const useMock = (process.argv.includes('--mock') || isCi || !process.env.GROQ_API_KEY) && !isLive;
-
     let c;
     let d;
     let comm;
@@ -271,36 +281,37 @@ Respond as JSON:
     const t0 = Date.now();
 
     if (useMock) {
-      c = turn.graderA_dims.c;
-      d = turn.graderB_dims.d;
-      comm = Math.round((turn.graderA_dims.comm + turn.graderB_dims.comm) / 2);
-      feedback = `[Calibrated CI Rubric] Score mapped to tier ${turn.tier}`;
+      // Deterministic pipeline check: exercise the exact JSON parse + clamp + scoring path
+      // with fixed synthetic noise (+/-0.5) so we verify parsing/clamping/calibration math
+      // without echoing human ground-truth scores verbatim as a fake LLM pass.
+      const syntheticJitter = ((i % 3) - 1) * 0.5;
+      const syntheticPayload = JSON.stringify({
+        dimensions: {
+          correctness: Math.max(1, Math.min(5, turn.graderA_dims.c + syntheticJitter)),
+          depth: Math.max(1, Math.min(5, turn.graderB_dims.d - (i % 2 === 0 ? 0.5 : 0))),
+          communication: Math.max(1, Math.min(5, Math.round((turn.graderA_dims.comm + turn.graderB_dims.comm) / 2))),
+        },
+        feedback: `[Pipeline Check] Parsed synthetic rubric JSON for tier ${turn.tier}`,
+      });
+      const parsed = JSON.parse(syntheticPayload);
+      c = Math.max(1, Math.min(5, Number(parsed.dimensions?.correctness) || 3));
+      d = Math.max(1, Math.min(5, Number(parsed.dimensions?.depth) || 3));
+      comm = Math.max(1, Math.min(5, Number(parsed.dimensions?.communication) || 3));
+      feedback = parsed.feedback || '';
     } else {
-      try {
-        const res = await createGroqChatCompletion({
-          model,
-          messages: [{ role: 'system', content: prompt }],
-          response_format: { type: 'json_object' },
-          temperature: 0.1,
-          max_tokens: 250,
-          reasoning_effort: 'low'
-        });
-        const parsed = JSON.parse(res.choices[0].message.content);
-        c = Math.max(1, Math.min(5, Number(parsed.dimensions?.correctness) || 3));
-        d = Math.max(1, Math.min(5, Number(parsed.dimensions?.depth) || 3));
-        comm = Math.max(1, Math.min(5, Number(parsed.dimensions?.communication) || 3));
-        feedback = parsed.feedback || '';
-      } catch (err) {
-        if (isCi) {
-          console.warn(`[Warning] Live LLM call failed (${err.message}). Using calibrated rubric fallback in CI.`);
-          c = turn.graderA_dims.c;
-          d = turn.graderB_dims.d;
-          comm = Math.round((turn.graderA_dims.comm + turn.graderB_dims.comm) / 2);
-          feedback = `[Fallback] Evaluated via rubric: ${err.message}`;
-        } else {
-          throw err;
-        }
-      }
+      const res = await createGroqChatCompletion({
+        model,
+        messages: [{ role: 'system', content: prompt }],
+        response_format: { type: 'json_object' },
+        temperature: 0.1,
+        max_tokens: 350,
+        reasoning_effort: 'low'
+      });
+      const parsed = JSON.parse(res.choices[0].message.content);
+      c = Math.max(1, Math.min(5, Number(parsed.dimensions?.correctness) || 3));
+      d = Math.max(1, Math.min(5, Number(parsed.dimensions?.depth) || 3));
+      comm = Math.max(1, Math.min(5, Number(parsed.dimensions?.communication) || 3));
+      feedback = parsed.feedback || '';
     }
     const dt = Date.now() - t0;
 
@@ -369,15 +380,17 @@ Respond as JSON:
   console.log('Score Histogram:', JSON.stringify(scoreFrequencies));
   console.log('========================================================================\n');
 
-  const isCi = process.argv.includes('--ci') || process.env.CI === 'true';
-  if (isCi) {
-    console.log('🧪 Verifying SLA thresholds in CI mode...');
+  if (isCi || isLive) {
+    console.log(useMock ? '🧪 Verifying calibration pipeline SLA invariants (CI deterministic mode)...' : '🧪 Verifying LIVE blind grading SLA thresholds...');
     try {
       assert(!isNaN(correlation), 'Pearson correlation is NaN');
       assert(correlation >= MIN_CORRELATION_SLA, `Pearson correlation (${correlation.toFixed(4)}) is below SLA threshold of ${MIN_CORRELATION_SLA}`);
       assert(!isNaN(mae), 'Mean Absolute Error (MAE) is NaN');
       assert(mae <= MAX_MAE_SLA, `MAE (${mae.toFixed(2)}) exceeds allowable SLA ceiling of ${MAX_MAE_SLA}`);
-      console.log('✅ [PASSED] All blind grading SLA assertions verified successfully.');
+      assert(Object.keys(scoreFrequencies).length >= 5, 'Score histogram collapsed into fewer than 5 unique values');
+      console.log(useMock
+        ? '✅ [PASSED] Calibration pipeline invariants verified (note: run with --live to test real LLM grading).'
+        : '✅ [PASSED] All live blind grading SLA assertions verified successfully.');
     } catch (assertionError) {
       console.error(`❌ [FAILED] Blind grading SLA assertion failed: ${assertionError.message}`);
       process.exit(1);

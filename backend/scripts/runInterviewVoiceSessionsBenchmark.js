@@ -311,9 +311,15 @@ async function runSession(sessionId, persona) {
       const fastReplyData = await fastReplyRes.json();
       const fastReplyDurationMs = Date.now() - fastReplyStart;
 
-      // Audio stream lead time (~85ms). With speculative hit, candidate waits only for silence threshold + audio lead!
+      // Audio stream lead time (~85ms). Measure real overflow when fast-reply exceeds remaining silence window (silenceDelayMs - 800ms).
       const simulatedAudioLeadMs = 85;
-      const lastSpeechToFirstAudioMs = silenceDelayMs + simulatedAudioLeadMs; // 0ms LLM wait!
+      const SPECULATIVE_TRIGGER_OFFSET_MS = 800;
+      const remainingSilenceWindowMs = Math.max(0, silenceDelayMs - SPECULATIVE_TRIGGER_OFFSET_MS);
+      const speculativeOverflowMs = Math.max(0, fastReplyDurationMs - remainingSilenceWindowMs);
+      const lastSpeechToFirstAudioMs = silenceDelayMs + speculativeOverflowMs + simulatedAudioLeadMs;
+      if (speculativeOverflowMs > 0) {
+        sessionLog.speculativeStalls = (sessionLog.speculativeStalls || 0) + 1;
+      }
 
       // 3. Launch async turn evaluation
       pendingEvalPromise = fetch(`http://127.0.0.1:${PORT}/api/company-interview/evaluate-turn`, {
@@ -334,6 +340,7 @@ async function runSession(sessionId, persona) {
         resumed: false,
         evalAwaitDelayMs,
         fastReplyDurationMs,
+        speculativeOverflowMs,
         lastSpeechToFirstAudioMs,
         speculativeHit: true,
         microReaction: fastReplyData.microReaction,
@@ -378,10 +385,13 @@ async function run20SessionsBenchmark() {
   await startServer();
 
   const allLatencies = [];
+  const allFastReplyDurations = [];
+  const allOverflows = [];
   let grandTotalTurns = 0;
   let grandResumedTurns = 0;
   let grandSpeculativeHits = 0;
   let grandSpeculativeDiscards = 0;
+  let grandSpeculativeStalls = 0;
 
   for (let s = 1; s <= sessionCount; s++) {
     const persona = CANDIDATE_PERSONAS[(s - 1) % CANDIDATE_PERSONAS.length];
@@ -391,10 +401,17 @@ async function run20SessionsBenchmark() {
     grandResumedTurns += sessionResult.resumedTurns;
     grandSpeculativeHits += (sessionResult.speculativeHits || 0);
     grandSpeculativeDiscards += (sessionResult.speculativeDiscards || 0);
+    grandSpeculativeStalls += (sessionResult.speculativeStalls || 0);
 
     for (const turn of sessionResult.turns) {
       if (turn.lastSpeechToFirstAudioMs > 0) {
         allLatencies.push(turn.lastSpeechToFirstAudioMs);
+      }
+      if (turn.fastReplyDurationMs >= 0) {
+        allFastReplyDurations.push(turn.fastReplyDurationMs);
+      }
+      if (turn.speculativeOverflowMs > 0) {
+        allOverflows.push(turn.speculativeOverflowMs);
       }
     }
 
@@ -427,11 +444,13 @@ async function run20SessionsBenchmark() {
   console.log(`Total Turns              : ${grandTotalTurns}`);
   console.log(`Resumed Turns            : ${grandResumedTurns}`);
   console.log(`Resume Rate              : ${resumeRate.toFixed(2)}% (SLA Target: <= ${MAX_RESUME_RATE}%)`);
-  console.log(`Speculative Fast-Reply   : ${grandSpeculativeHits} hits / ${grandSpeculativeDiscards} discards (${speculativeHitRate.toFixed(1)}% hit rate, SLA: >= ${MIN_SPECULATIVE_HIT_RATE}%)`);
+  console.log(`Speculative Fast-Reply   : ${grandSpeculativeHits} hits / ${grandSpeculativeDiscards} discards / ${grandSpeculativeStalls} overflow stalls (${speculativeHitRate.toFixed(1)}% hit rate, SLA: >= ${MIN_SPECULATIVE_HIT_RATE}%)`);
+  console.log(`Fast-Reply Duration      : p50 ${getPercentile(allFastReplyDurations, 50)} ms / p95 ${getPercentile(allFastReplyDurations, 95)} ms`);
+  console.log(`Speculative Overflow     : ${allOverflows.length} stalled turns (max overflow: ${allOverflows.length ? Math.max(...allOverflows) : 0} ms)`);
   console.log(`------------------------------------------------------------------------`);
-  console.log(`Latency Metric           : last_speech_to_first_audio_latency`);
+  console.log(`Latency Metric           : last_speech_to_first_audio_latency (measured overflow)`);
   console.log(`Samples Collected        : ${allLatencies.length}`);
-  console.log(`p50 Latency              : ${p50Latency} ms (Speculative savings: ~450ms)`);
+  console.log(`p50 Latency              : ${p50Latency} ms`);
   console.log(`p95 Latency              : ${p95Latency} ms (SLA Ceiling: <= ${MAX_P95_LATENCY_MS} ms)`);
   console.log(`Min Latency              : ${minLatency} ms`);
   console.log(`Max Latency              : ${maxLatency} ms`);
