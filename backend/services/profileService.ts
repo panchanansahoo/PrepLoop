@@ -7,6 +7,7 @@ import { applyCoinTransaction } from '../utils/coinTransactions.js';
 import { isAdminEmail, invalidateUserRole } from '../middleware/auth.ts';
 import { fetchGithubPortfolioData } from './portfolioGithubService.js';
 import { scoreRepositoryVisibility } from './portfolioProfileNormalizerService.js';
+import { createLogger } from '../utils/structuredLogger.js';
 import type {
   PublicPortfolio,
   SettingsCodeEditor,
@@ -16,6 +17,7 @@ import type {
 } from '../types/services.js';
 
 export const PROFILE_COMPLETION_COIN_REWARD = 20;
+const logger = createLogger('profile-service');
 
 export interface RawProfile {
   id?: string;
@@ -148,7 +150,11 @@ export const buildProfileResponse = (reqOrUser: any, profile: RawProfile) => {
 
   let parsedSocialLinks: Record<string, any> = {};
   if (typeof profile?.social_links === 'string') {
-    try { parsedSocialLinks = JSON.parse(profile.social_links); } catch (_e) {}
+    try {
+      parsedSocialLinks = JSON.parse(profile.social_links);
+    } catch (err: any) {
+      logger.debug('Failed to parse profile social_links JSON', { error: err?.message });
+    }
   } else if (typeof profile?.social_links === 'object' && profile.social_links !== null) {
     parsedSocialLinks = profile.social_links;
   }
@@ -404,7 +410,11 @@ export const getPublicPortfolioBySlug = async (rawSlug: string, currentUserId?: 
 
   let parsedSocialLinks: Record<string, any> = {};
   if (typeof profile.social_links === 'string') {
-    try { parsedSocialLinks = JSON.parse(profile.social_links); } catch (_e) {}
+    try {
+      parsedSocialLinks = JSON.parse(profile.social_links);
+    } catch (err: any) {
+      logger.debug('Failed to parse public profile social_links JSON', { error: err?.message });
+    }
   } else if (typeof profile.social_links === 'object' && profile.social_links !== null) {
     parsedSocialLinks = profile.social_links;
   }
@@ -431,14 +441,22 @@ export const getPublicPortfolioBySlug = async (rawSlug: string, currentUserId?: 
   if (Array.isArray(profile.projects)) {
     projects = profile.projects;
   } else if (typeof profile.projects === 'string') {
-    try { projects = JSON.parse(profile.projects); } catch (_e) {}
+    try {
+      projects = JSON.parse(profile.projects);
+    } catch (err: any) {
+      logger.debug('Failed to parse public profile projects JSON', { error: err?.message });
+    }
   }
 
   let achievements: any[] = [];
   if (Array.isArray(profile.certifications)) {
     achievements = profile.certifications;
   } else if (typeof profile.certifications === 'string') {
-    try { achievements = JSON.parse(profile.certifications); } catch (_e) {}
+    try {
+      achievements = JSON.parse(profile.certifications);
+    } catch (err: any) {
+      logger.debug('Failed to parse public profile certifications JSON', { error: err?.message });
+    }
   }
 
   return {

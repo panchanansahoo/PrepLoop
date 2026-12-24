@@ -1339,10 +1339,14 @@ Next question:`;
         for (const client of this.wss.clients) {
           try {
             client.terminate();
-          } catch {}
+          } catch (err) {
+            logger.debug('Failed to terminate realtime interview client during shutdown', { error: err?.message });
+          }
         }
         this.wss.close();
-      } catch {}
+      } catch (err) {
+        logger.debug('Failed to close realtime interview WebSocket server during shutdown', { error: err?.message });
+      }
       this.wss = null;
     }
   }

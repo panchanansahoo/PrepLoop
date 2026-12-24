@@ -1,5 +1,8 @@
 import { aiCallWithRetry } from '../utils/aiClient.js';
+import { createLogger } from '../utils/structuredLogger.js';
 import crypto from 'crypto';
+
+const logger = createLogger('interview-fresher');
 
 export const FRESHER_HR_FIXED = {
     Q1: 'Hey, welcome! Thanks for joining me today. So this will be a pretty relaxed conversation \u2014 I want to get to know you, your interests, and what motivates you. Let\'s kick things off \u2014 tell me a bit about yourself and your journey so far.',
@@ -295,7 +298,9 @@ Requirements:
         const parsed = safeJsonParseLocal(completion.choices?.[0]?.message?.content || '{}');
         const question = String(parsed?.question || '').trim();
         if (question) return question;
-    } catch { }
+    } catch (err) {
+        logger.debug('Fresher interview AI question generation failed; using fallback', { error: err?.message });
+    }
 
     return getFresherFallbackQuestion(questionNumber, company, resumeContext, userAnswer);
 }
@@ -303,7 +308,11 @@ Requirements:
 function safeJsonParseLocal(text) {
     try { return JSON.parse(text); } catch {
         const fenced = text?.match(/```(?:json)?\s*([\s\S]*?)```/);
-        if (fenced?.[1]) { try { return JSON.parse(fenced[1].trim()); } catch { } }
+        if (fenced?.[1]) {
+            try { return JSON.parse(fenced[1].trim()); } catch (err) {
+                logger.debug('Failed to parse fenced JSON from fresher interview AI output', { error: err?.message });
+            }
+        }
         return null;
     }
 }
