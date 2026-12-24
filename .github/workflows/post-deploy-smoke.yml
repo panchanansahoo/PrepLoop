@@ -15,6 +15,7 @@ jobs:
   smoke:
     name: Smoke Validation
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: ${{ github.event_name == 'workflow_dispatch' && 'Production' || github.event.workflow_run.head_branch == 'develop' && 'Preview' || 'Production' }}
     if: >-
       github.event_name == 'workflow_dispatch' ||
@@ -50,8 +51,8 @@ jobs:
           fi
 
           if [ "$HEAD_BRANCH" = "develop" ]; then
-            SELECTED_BACKEND="${STG_BACKEND:-${FALLBACK_HEALTH:-$RENDER_HEALTH}}"
-            SELECTED_FRONTEND="${STG_FRONTEND:-$VERCEL_FRONTEND}"
+            SELECTED_BACKEND="${STG_BACKEND:-${FALLBACK_HEALTH:-}}"
+            SELECTED_FRONTEND="${STG_FRONTEND:-}"
             echo "BACKEND_URL=$SELECTED_BACKEND" >> "$GITHUB_ENV"
             echo "FRONTEND_URL=$SELECTED_FRONTEND" >> "$GITHUB_ENV"
             echo "TARGET_ENV=staging" >> "$GITHUB_ENV"
@@ -67,10 +68,9 @@ jobs:
         shell: bash
         run: |
           if [ -z "$BACKEND_URL" ] || [ -z "$FRONTEND_URL" ]; then
-            echo "Missing smoke URL configuration for target environment: $TARGET_ENV"
-            echo "Defaulting backend to Render and frontend to Vercel production"
-            echo "BACKEND_URL=https://preploop-v35a.onrender.com/health" >> "$GITHUB_ENV"
-            echo "FRONTEND_URL=https://www.preploop.me" >> "$GITHUB_ENV"
+            echo "::error::Missing smoke URL configuration for target environment: $TARGET_ENV"
+            echo "BACKEND_URL=${BACKEND_URL:-<missing>} FRONTEND_URL=${FRONTEND_URL:-<missing>}"
+            exit 1
           fi
 
       - name: Backend health check
@@ -79,18 +79,13 @@ jobs:
         run: |
           for i in {1..20}; do
             if curl -fsS "$BACKEND_URL" > /dev/null 2>&1; then
-              echo "Production backend is healthy at $BACKEND_URL"
-              echo "backend_status=passed" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if [ "$BACKEND_URL" != "https://preploop-v35a.onrender.com/health" ] && curl -fsS "https://preploop-v35a.onrender.com/health" > /dev/null 2>&1; then
-              echo "Configured backend URL was unreachable, but live Render backend is healthy"
-              echo "BACKEND_URL=https://preploop-v35a.onrender.com/health" >> "$GITHUB_ENV"
+              echo "$TARGET_ENV backend is healthy at $BACKEND_URL"
               echo "backend_status=passed" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             sleep 5
           done
+          echo "::error::$TARGET_ENV backend health check failed at $BACKEND_URL"
           echo "backend_status=failed" >> "$GITHUB_OUTPUT"
           exit 1
 
@@ -100,18 +95,13 @@ jobs:
         run: |
           for i in {1..20}; do
             if curl -fsS "$FRONTEND_URL" > /dev/null 2>&1; then
-              echo "Frontend is available at $FRONTEND_URL"
-              echo "frontend_status=passed" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if [ "$FRONTEND_URL" != "https://www.preploop.me" ] && curl -fsS "https://www.preploop.me" > /dev/null 2>&1; then
-              echo "Configured frontend URL was unreachable, but live Vercel domain https://www.preploop.me is available"
-              echo "FRONTEND_URL=https://www.preploop.me" >> "$GITHUB_ENV"
+              echo "$TARGET_ENV frontend is available at $FRONTEND_URL"
               echo "frontend_status=passed" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             sleep 5
           done
+          echo "::error::$TARGET_ENV frontend availability check failed at $FRONTEND_URL"
           echo "frontend_status=failed" >> "$GITHUB_OUTPUT"
           exit 1
 

@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
@@ -33,6 +37,7 @@ jobs:
               - 'backend/routes/dsa.js'
               - 'backend/routes/practice.js'
               - 'backend/utils/executeCode.js'
+              - 'backend/utils/executeCode.ts'
               - 'backend/scripts/smokeDsaCodeEditor.js'
               - 'backend/package.json'
               - 'backend/package-lock.json'
@@ -85,6 +90,11 @@ jobs:
           NODE_OPTIONS: "--max-old-space-size=4096"
           CI: "true"
 
+      - name: Backend scoring calibration check
+        run: npm run validate:scoring --prefix backend -- --ci
+        env:
+          CI: "true"
+
       - name: Backend startup & health smoke test
         timeout-minutes: 5
         run: npm run test:boot --prefix backend
@@ -128,7 +138,7 @@ jobs:
         run: ./packages/contracts/node_modules/.bin/tsc --noEmit -p frontend/tsconfig.json
 
       - name: Frontend lint
-        run: npm run lint --prefix frontend
+        run: npm run lint --prefix frontend -- --max-warnings=70
 
       - name: Frontend unit & component tests
         timeout-minutes: 10

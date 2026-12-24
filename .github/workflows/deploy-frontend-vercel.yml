@@ -1,11 +1,17 @@
 name: Deploy Frontend to Vercel
 
+# Reusable / manual Vercel deployment workflow (no push trigger — Vercel Git
+# integration or explicit workflow_dispatch / workflow_call invokes this).
 on:
   workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: deploy-frontend-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   NODE_VERSION: '22'
@@ -33,6 +39,12 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
+
+      - name: Frontend type check
+        run: ./packages/contracts/node_modules/.bin/tsc --noEmit -p frontend/tsconfig.json
+
+      - name: Frontend lint
+        run: npm run lint --prefix frontend -- --max-warnings=70
 
       - name: Frontend tests
         run: npm run test --prefix frontend
@@ -75,7 +87,11 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
-          HEALTH_URL="${STAGING_HEALTH:-${FALLBACK_HEALTH:-https://preploop-v35a.onrender.com/health}}"
+          HEALTH_URL="${STAGING_HEALTH:-${FALLBACK_HEALTH:-}}"
+          if [ -z "$HEALTH_URL" ]; then
+            echo "Missing staging backend health URL (set STAGING_BACKEND_HEALTHCHECK_URL or BACKEND_HEALTHCHECK_URL)"
+            exit 1
+          fi
           EFFECTIVE_SUPABASE_URL="${VITE_SUPABASE_URL:-$SUPABASE_URL}"
           EFFECTIVE_SUPABASE_ANON_KEY="${VITE_SUPABASE_ANON_KEY:-$SUPABASE_ANON_KEY}"
           if [ -z "$EFFECTIVE_SUPABASE_URL" ] || [ -z "$EFFECTIVE_SUPABASE_ANON_KEY" ]; then
@@ -93,6 +109,10 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            packages/contracts/package-lock.json
+            frontend/package-lock.json
 
       - name: Verify backend is healthy (staging)
         shell: bash
@@ -102,15 +122,9 @@ jobs:
               echo "Staging backend is healthy at $BACKEND_HEALTH_URL"
               exit 0
             fi
-            if [ "$BACKEND_HEALTH_URL" != "https://preploop-v35a.onrender.com/health" ] && curl -fsS "https://preploop-v35a.onrender.com/health" > /dev/null 2>&1; then
-              echo "Primary health check failed, but live Render backend is healthy"
-              echo "BACKEND_HEALTH_URL=https://preploop-v35a.onrender.com/health" >> "$GITHUB_ENV"
-              echo "VITE_API_URL=https://preploop-v35a.onrender.com" >> "$GITHUB_ENV"
-              exit 0
-            fi
             sleep 5
           done
-          echo "Staging backend health check failed"
+          echo "Staging backend health check failed at $BACKEND_HEALTH_URL"
           exit 1
 
       - name: Install dependencies
@@ -126,14 +140,16 @@ jobs:
         run: rm -rf .vercel frontend/.vercel
 
       - name: Pull Vercel project settings (preview)
-        run: vercel pull --yes --environment=preview --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
       - name: Build frontend artifacts (preview)
-        run: vercel build --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel build --token="$VERCEL_TOKEN"
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VITE_API_URL: ${{ env.VITE_API_URL }}
@@ -141,8 +157,9 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ env.VITE_SUPABASE_ANON_KEY }}
 
       - name: Deploy to Vercel preview
-        run: vercel deploy --prebuilt --yes --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --prebuilt --yes --token="$VERCEL_TOKEN"
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
@@ -185,6 +202,10 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            packages/contracts/package-lock.json
+            frontend/package-lock.json
 
       - name: Verify backend is healthy (production)
         shell: bash
@@ -194,15 +215,9 @@ jobs:
               echo "Production backend is healthy at $BACKEND_HEALTH_URL"
               exit 0
             fi
-            if [ "$BACKEND_HEALTH_URL" != "https://preploop-v35a.onrender.com/health" ] && curl -fsS "https://preploop-v35a.onrender.com/health" > /dev/null 2>&1; then
-              echo "Primary health check failed, but live Render production backend is healthy"
-              echo "BACKEND_HEALTH_URL=https://preploop-v35a.onrender.com/health" >> "$GITHUB_ENV"
-              echo "VITE_API_URL=https://preploop-v35a.onrender.com" >> "$GITHUB_ENV"
-              exit 0
-            fi
             sleep 5
           done
-          echo "Production backend health check failed"
+          echo "Production backend health check failed at $BACKEND_HEALTH_URL"
           exit 1
 
       - name: Install dependencies
@@ -218,14 +233,16 @@ jobs:
         run: rm -rf .vercel frontend/.vercel
 
       - name: Pull Vercel project settings (production)
-        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
       - name: Build frontend artifacts (production)
-        run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel build --prod --token="$VERCEL_TOKEN"
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VITE_API_URL: ${{ env.VITE_API_URL }}
@@ -233,7 +250,8 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ env.VITE_SUPABASE_ANON_KEY }}
 
       - name: Deploy to Vercel production
-        run: vercel deploy --prebuilt --yes --prod --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --prebuilt --yes --prod --token="$VERCEL_TOKEN"
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
