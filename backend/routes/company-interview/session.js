@@ -673,8 +673,10 @@ Respond as JSON:
     if (questionSetCode) {
       return res.status(500).json({ error: 'Failed to start custom interview' });
     }
+    const fallbackGreeting = `Hi! Welcome to your ${stage || 'interview'} at ${company || 'PrepLoop'}. Tell me about yourself and your background.`;
     return res.json(withRuntime({
-      question: `Hi! Welcome to your ${stage || 'interview'} at ${company || 'PrepLoop'}. Tell me about yourself and your background.`,
+      question: buildFocusAwareOpening(fallbackGreeting, focusArea),
+      focusArea: focusArea || null,
       context: {
         company: company || 'Company',
         role: role || 'Candidate',
@@ -683,6 +685,7 @@ Respond as JSON:
         totalQuestions: interviewTotalQuestions,
         advancedOptions: normalizedAdvanced,
         interviewRuntimeMode: resolvedRuntimeMode,
+        focusArea: focusArea || null,
       },
       tips: ['Take a moment to collect your thoughts', 'Structure your answer clearly'],
       interviewerReaction: 'greeting',

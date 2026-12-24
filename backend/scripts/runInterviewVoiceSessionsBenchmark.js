@@ -10,26 +10,51 @@ app.use(express.json());
 app.use('/api/company-interview', interactionRouter);
 app.use('/api/company-interview', evaluationRouter);
 
-const PORT = 3847;
+const SIMULATED_TTS_LEAD_MS = Number(process.env.BENCHMARK_SIMULATED_TTS_LEAD_MS || 85);
+let activePort = null;
 let server;
 
 function startServer() {
-  return new Promise((resolve) => {
-    server = app.listen(PORT, '127.0.0.1', () => {
-      console.log(`[Benchmark Server] Running on http://127.0.0.1:${PORT}`);
+  return new Promise((resolve, reject) => {
+    const requestedPort = Number(process.env.BENCHMARK_PORT || 0);
+    server = app.listen(requestedPort, '127.0.0.1', () => {
+      const address = server.address();
+      activePort = typeof address === 'object' && address ? address.port : requestedPort;
+      console.log(`[Benchmark Server] Running on http://127.0.0.1:${activePort}`);
       resolve();
     });
+    server.on('error', reject);
   });
 }
 
 function stopServer() {
   return new Promise((resolve) => {
     if (server) {
-      server.close(() => resolve());
+      const srv = server;
+      server = null;
+      activePort = null;
+      srv.close(() => resolve());
     } else {
       resolve();
     }
   });
+}
+
+async function postJson(endpointPath, body) {
+  const res = await fetch(`http://127.0.0.1:${activePort}${endpointPath}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`POST ${endpointPath} failed with HTTP ${res.status}: ${text.slice(0, 200)}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error(`POST ${endpointPath} returned invalid JSON: ${err.message}`, { cause: err });
+  }
 }
 
 // Semantic silence threshold calculator (matching frontend aiInterviewTiming.js)
@@ -184,6 +209,7 @@ async function runSession(sessionId, persona) {
     turns: [],
     resumedTurns: 0,
     totalTurns: 0,
+    evalErrors: 0,
   };
 
   const completedScores = [];
@@ -218,47 +244,39 @@ async function runSession(sessionId, persona) {
             latestCompletedScore = prevEval.score;
             completedScores.push(prevEval.score);
           }
-        } catch {}
+        } catch (err) {
+          sessionLog.evalErrors += 1;
+          console.warn(`[Session ${sessionId} Q${qIndex}] Previous evaluation failed: ${err.message}`);
+        }
       }
       const evalAwaitDelayMs = Date.now() - awaitStart;
 
       // Discarded speculative call: must execute fresh fast-reply on full merged speech
       const fastReplyStart = Date.now();
-      const fastReplyRes = await fetch(`http://127.0.0.1:${PORT}/api/company-interview/fast-reply`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          company: 'Google',
-          role: 'Software Engineer',
-          stage: 'Technical',
-          previousQuestion: questionText,
-          userAnswer: resumeSpeech,
-          questionNumber: qIndex,
-          totalQuestions: 5,
-          lastScore: latestCompletedScore,
-          cumulativeScores: completedScores,
-        }),
+      const fastReplyData = await postJson('/api/company-interview/fast-reply', {
+        company: 'Google',
+        role: 'Software Engineer',
+        stage: 'Technical',
+        previousQuestion: questionText,
+        userAnswer: resumeSpeech,
+        questionNumber: qIndex,
+        totalQuestions: 5,
+        lastScore: latestCompletedScore,
+        cumulativeScores: completedScores,
       });
-      const fastReplyData = await fastReplyRes.json();
       const fastReplyDurationMs = Date.now() - fastReplyStart;
 
-      // Audio stream lead time (~85ms)
-      const simulatedAudioLeadMs = 85;
-      const lastSpeechToFirstAudioMs = silenceDelayMs + fastReplyDurationMs + simulatedAudioLeadMs;
+      const lastSpeechToFirstAudioMs = silenceDelayMs + fastReplyDurationMs + SIMULATED_TTS_LEAD_MS;
 
       // Launch async turn evaluation
-      pendingEvalPromise = fetch(`http://127.0.0.1:${PORT}/api/company-interview/evaluate-turn`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          company: 'Google',
-          role: 'Software Engineer',
-          stage: 'Technical',
-          previousQuestion: questionText,
-          userAnswer: resumeSpeech,
-          questionNumber: qIndex,
-        }),
-      }).then(r => r.json());
+      pendingEvalPromise = postJson('/api/company-interview/evaluate-turn', {
+        company: 'Google',
+        role: 'Software Engineer',
+        stage: 'Technical',
+        previousQuestion: questionText,
+        userAnswer: resumeSpeech,
+        questionNumber: qIndex,
+      });
 
       sessionLog.turns.push({
         qIndex,
@@ -287,53 +305,46 @@ async function runSession(sessionId, persona) {
             latestCompletedScore = prevEval.score;
             completedScores.push(prevEval.score);
           }
-        } catch {}
+        } catch (err) {
+          sessionLog.evalErrors += 1;
+          console.warn(`[Session ${sessionId} Q${qIndex}] Previous evaluation failed: ${err.message}`);
+        }
       }
       const evalAwaitDelayMs = Date.now() - awaitStart;
 
       // 2. Fast Reply: Speculative prefetch executed during 800ms-2000ms silence interval
       const fastReplyStart = Date.now();
-      const fastReplyRes = await fetch(`http://127.0.0.1:${PORT}/api/company-interview/fast-reply`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          company: 'Google',
-          role: 'Software Engineer',
-          stage: 'Technical',
-          previousQuestion: questionText,
-          userAnswer: rawAnswer,
-          questionNumber: qIndex,
-          totalQuestions: 5,
-          lastScore: latestCompletedScore,
-          cumulativeScores: completedScores,
-        }),
+      const fastReplyData = await postJson('/api/company-interview/fast-reply', {
+        company: 'Google',
+        role: 'Software Engineer',
+        stage: 'Technical',
+        previousQuestion: questionText,
+        userAnswer: rawAnswer,
+        questionNumber: qIndex,
+        totalQuestions: 5,
+        lastScore: latestCompletedScore,
+        cumulativeScores: completedScores,
       });
-      const fastReplyData = await fastReplyRes.json();
       const fastReplyDurationMs = Date.now() - fastReplyStart;
 
-      // Audio stream lead time (~85ms). Measure real overflow when fast-reply exceeds remaining silence window (silenceDelayMs - 800ms).
-      const simulatedAudioLeadMs = 85;
+      // Measure real overflow when fast-reply exceeds remaining silence window (silenceDelayMs - 800ms).
       const SPECULATIVE_TRIGGER_OFFSET_MS = 800;
       const remainingSilenceWindowMs = Math.max(0, silenceDelayMs - SPECULATIVE_TRIGGER_OFFSET_MS);
       const speculativeOverflowMs = Math.max(0, fastReplyDurationMs - remainingSilenceWindowMs);
-      const lastSpeechToFirstAudioMs = silenceDelayMs + speculativeOverflowMs + simulatedAudioLeadMs;
+      const lastSpeechToFirstAudioMs = silenceDelayMs + speculativeOverflowMs + SIMULATED_TTS_LEAD_MS;
       if (speculativeOverflowMs > 0) {
         sessionLog.speculativeStalls = (sessionLog.speculativeStalls || 0) + 1;
       }
 
       // 3. Launch async turn evaluation
-      pendingEvalPromise = fetch(`http://127.0.0.1:${PORT}/api/company-interview/evaluate-turn`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          company: 'Google',
-          role: 'Software Engineer',
-          stage: 'Technical',
-          previousQuestion: questionText,
-          userAnswer: rawAnswer,
-          questionNumber: qIndex,
-        }),
-      }).then(r => r.json());
+      pendingEvalPromise = postJson('/api/company-interview/evaluate-turn', {
+        company: 'Google',
+        role: 'Software Engineer',
+        stage: 'Technical',
+        previousQuestion: questionText,
+        userAnswer: rawAnswer,
+        questionNumber: qIndex,
+      });
 
       sessionLog.turns.push({
         qIndex,
@@ -349,14 +360,17 @@ async function runSession(sessionId, persona) {
     }
   }
 
-  // End of session: flush pending evaluations with 10s timeout
+  // End of session: flush pending evaluations
   if (pendingEvalPromise) {
     try {
       const finalEval = await pendingEvalPromise;
       if (finalEval?.score !== undefined) {
         completedScores.push(finalEval.score);
       }
-    } catch {}
+    } catch (err) {
+      sessionLog.evalErrors += 1;
+      console.warn(`[Session ${sessionId}] Final evaluation failed: ${err.message}`);
+    }
   }
 
   sessionLog.finalScores = completedScores;
@@ -392,44 +406,48 @@ async function run20SessionsBenchmark() {
   let grandSpeculativeHits = 0;
   let grandSpeculativeDiscards = 0;
   let grandSpeculativeStalls = 0;
+  let grandEvalErrors = 0;
 
-  for (let s = 1; s <= sessionCount; s++) {
-    const persona = CANDIDATE_PERSONAS[(s - 1) % CANDIDATE_PERSONAS.length];
-    const sessionResult = await runSession(s, persona);
+  try {
+    for (let s = 1; s <= sessionCount; s++) {
+      const persona = CANDIDATE_PERSONAS[(s - 1) % CANDIDATE_PERSONAS.length];
+      const sessionResult = await runSession(s, persona);
 
-    grandTotalTurns += sessionResult.totalTurns;
-    grandResumedTurns += sessionResult.resumedTurns;
-    grandSpeculativeHits += (sessionResult.speculativeHits || 0);
-    grandSpeculativeDiscards += (sessionResult.speculativeDiscards || 0);
-    grandSpeculativeStalls += (sessionResult.speculativeStalls || 0);
+      grandTotalTurns += sessionResult.totalTurns;
+      grandResumedTurns += sessionResult.resumedTurns;
+      grandSpeculativeHits += (sessionResult.speculativeHits || 0);
+      grandSpeculativeDiscards += (sessionResult.speculativeDiscards || 0);
+      grandSpeculativeStalls += (sessionResult.speculativeStalls || 0);
+      grandEvalErrors += (sessionResult.evalErrors || 0);
 
-    for (const turn of sessionResult.turns) {
-      if (turn.lastSpeechToFirstAudioMs > 0) {
-        allLatencies.push(turn.lastSpeechToFirstAudioMs);
+      for (const turn of sessionResult.turns) {
+        if (turn.lastSpeechToFirstAudioMs > 0) {
+          allLatencies.push(turn.lastSpeechToFirstAudioMs);
+        }
+        if (turn.fastReplyDurationMs >= 0) {
+          allFastReplyDurations.push(turn.fastReplyDurationMs);
+        }
+        if (turn.speculativeOverflowMs > 0) {
+          allOverflows.push(turn.speculativeOverflowMs);
+        }
       }
-      if (turn.fastReplyDurationMs >= 0) {
-        allFastReplyDurations.push(turn.fastReplyDurationMs);
-      }
-      if (turn.speculativeOverflowMs > 0) {
-        allOverflows.push(turn.speculativeOverflowMs);
-      }
+
+      const avgScore = sessionResult.finalScores.length > 0
+        ? Math.round(sessionResult.finalScores.reduce((a, b) => a + b, 0) / sessionResult.finalScores.length)
+        : 'N/A';
+
+      console.log(
+        `Session ${String(s).padStart(2, '0')}/${sessionCount} | Candidate: ${persona.type.padEnd(28)} | Turns: ${sessionResult.totalTurns} | Resumed: ${sessionResult.resumedTurns} | SpecHits: ${sessionResult.speculativeHits || 0} | Avg Score: ${avgScore}`
+      );
     }
-
-    const avgScore = sessionResult.finalScores.length > 0
-      ? Math.round(sessionResult.finalScores.reduce((a, b) => a + b, 0) / sessionResult.finalScores.length)
-      : 'N/A';
-
-    console.log(
-      `Session ${String(s).padStart(2, '0')}/${sessionCount} | Candidate: ${persona.type.padEnd(28)} | Turns: ${sessionResult.totalTurns} | Resumed: ${sessionResult.resumedTurns} | SpecHits: ${sessionResult.speculativeHits || 0} | Avg Score: ${avgScore}`
-    );
+  } finally {
+    await stopServer();
   }
-
-  await stopServer();
 
   const p50Latency = getPercentile(allLatencies, 50);
   const p95Latency = getPercentile(allLatencies, 95);
-  const minLatency = Math.min(...allLatencies);
-  const maxLatency = Math.max(...allLatencies);
+  const minLatency = allLatencies.length ? Math.min(...allLatencies) : 0;
+  const maxLatency = allLatencies.length ? Math.max(...allLatencies) : 0;
   const resumeRate = grandTotalTurns > 0 ? (grandResumedTurns / grandTotalTurns) * 100 : 0;
   const speculativeHitRate = (grandSpeculativeHits / (grandSpeculativeHits + grandSpeculativeDiscards || 1)) * 100;
 
@@ -442,13 +460,14 @@ async function run20SessionsBenchmark() {
   console.log('========================================================================');
   console.log(`Total Simulated Sessions : ${sessionCount}`);
   console.log(`Total Turns              : ${grandTotalTurns}`);
+  console.log(`Evaluation Errors        : ${grandEvalErrors}`);
   console.log(`Resumed Turns            : ${grandResumedTurns}`);
   console.log(`Resume Rate              : ${resumeRate.toFixed(2)}% (SLA Target: <= ${MAX_RESUME_RATE}%)`);
   console.log(`Speculative Fast-Reply   : ${grandSpeculativeHits} hits / ${grandSpeculativeDiscards} discards / ${grandSpeculativeStalls} overflow stalls (${speculativeHitRate.toFixed(1)}% hit rate, SLA: >= ${MIN_SPECULATIVE_HIT_RATE}%)`);
   console.log(`Fast-Reply Duration      : p50 ${getPercentile(allFastReplyDurations, 50)} ms / p95 ${getPercentile(allFastReplyDurations, 95)} ms`);
   console.log(`Speculative Overflow     : ${allOverflows.length} stalled turns (max overflow: ${allOverflows.length ? Math.max(...allOverflows) : 0} ms)`);
   console.log(`------------------------------------------------------------------------`);
-  console.log(`Latency Metric           : last_speech_to_first_audio_latency (measured overflow)`);
+  console.log(`Latency Metric           : last_speech_to_first_audio_latency (measured overflow + ${SIMULATED_TTS_LEAD_MS}ms simulated TTS lead)`);
   console.log(`Samples Collected        : ${allLatencies.length}`);
   console.log(`p50 Latency              : ${p50Latency} ms`);
   console.log(`p95 Latency              : ${p95Latency} ms (SLA Ceiling: <= ${MAX_P95_LATENCY_MS} ms)`);
@@ -471,6 +490,7 @@ async function run20SessionsBenchmark() {
     console.log('🧪 Verifying Voice Pipeline SLA thresholds in CI mode...');
     try {
       assert(allLatencies.length > 0, 'No latency samples recorded');
+      assert(grandEvalErrors === 0, `Recorded ${grandEvalErrors} turn evaluation errors during benchmark`);
       assert(p95Latency <= MAX_P95_LATENCY_MS, `p95 latency (${p95Latency}ms) exceeds SLA ceiling of ${MAX_P95_LATENCY_MS}ms`);
       assert(resumeRate <= MAX_RESUME_RATE, `Resume rate (${resumeRate.toFixed(2)}%) exceeds SLA ceiling of ${MAX_RESUME_RATE}%`);
       assert(speculativeHitRate >= MIN_SPECULATIVE_HIT_RATE, `Speculative hit rate (${speculativeHitRate.toFixed(1)}%) is below SLA floor of ${MIN_SPECULATIVE_HIT_RATE}%`);
@@ -482,8 +502,8 @@ async function run20SessionsBenchmark() {
   }
 }
 
-run20SessionsBenchmark().catch((err) => {
+run20SessionsBenchmark().catch(async (err) => {
   console.error('Benchmark error:', err);
-  if (server) server.close();
+  await stopServer();
   process.exit(1);
 });

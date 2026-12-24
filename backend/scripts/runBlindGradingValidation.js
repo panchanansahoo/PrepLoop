@@ -217,7 +217,7 @@ async function runValidation() {
   const numInter = humanScoresA.reduce((acc, a, i) => acc + (a - meanA) * (humanScoresB[i] - meanB), 0);
   const denA = Math.sqrt(humanScoresA.reduce((acc, a) => acc + Math.pow(a - meanA, 2), 0));
   const denB = Math.sqrt(humanScoresB.reduce((acc, b) => acc + Math.pow(b - meanB, 2), 0));
-  const interRaterR = numInter / (denA * denB);
+  const interRaterR = denA > 0 && denB > 0 ? numInter / (denA * denB) : Number.NaN;
 
   const isLive = process.argv.includes('--live');
   const isCi = process.argv.includes('--ci') || process.env.CI === 'true';
@@ -315,15 +315,14 @@ Respond as JSON:
     }
     const dt = Date.now() - t0;
 
-    const raw = (0.45 * Math.pow(c / 5, 1.2) + 0.40 * Math.pow(d / 5, 1.4) + 0.15 * (comm / 5)) * 5;
-    const computedScore = calculateCalibrated3DScore({ c, d, comm }, { difficultyTag: diff });
+    // Note: calculateCalibrated3DScore currently applies a single difficulty-agnostic 3D curve.
+    const computedScore = calculateCalibrated3DScore({ c, d, comm });
 
     const delta = computedScore - consensus;
     results.push({
       ...turn,
       consensus,
       c, d, comm,
-      rawWeighted: Number(raw.toFixed(2)),
       llmScore: computedScore,
       delta,
       dt,
@@ -343,7 +342,7 @@ Respond as JSON:
   const num = results.reduce((acc, r) => acc + (r.consensus - meanHuman) * (r.llmScore - meanLlm), 0);
   const denHuman = Math.sqrt(results.reduce((acc, r) => acc + Math.pow(r.consensus - meanHuman, 2), 0));
   const denLlm = Math.sqrt(results.reduce((acc, r) => acc + Math.pow(r.llmScore - meanLlm, 2), 0));
-  const correlation = num / (denHuman * denLlm);
+  const correlation = denHuman > 0 && denLlm > 0 ? num / (denHuman * denLlm) : Number.NaN;
 
   // Score Frequency / Clustering Check
   const scoreFrequencies = {};
@@ -366,34 +365,46 @@ Respond as JSON:
       const cov = subset.reduce((a, b) => a + (b.consensus - avgH) * (b.llmScore - avgL), 0);
       rWithin = (cov / (sH * sL)).toFixed(3);
     }
-    const diff = (avgL - avgH).toFixed(1);
-    console.log(`${tier.padEnd(16)} -> Human: ${avgH.toFixed(1).padStart(5)} | LLM: ${avgL.toFixed(1).padStart(5)} | Diff: ${(diff >= 0 ? '+' : '') + diff.padStart(5)} | Within-Tier r: ${rWithin}`);
+    const rawDiff = avgL - avgH;
+    const formattedDiff = `${rawDiff >= 0 ? '+' : ''}${rawDiff.toFixed(1)}`.padStart(6);
+    console.log(`${tier.padEnd(16)} -> Human: ${avgH.toFixed(1).padStart(5)} | LLM: ${avgL.toFixed(1).padStart(5)} | Diff: ${formattedDiff} | Within-Tier r: ${rWithin}`);
   }
 
   const MIN_CORRELATION_SLA = Number(process.env.VALIDATION_MIN_CORRELATION || 0.80);
   const MAX_MAE_SLA = Number(process.env.VALIDATION_MAX_MAE || 10.0);
+  const uniqueScoreCount = Object.keys(scoreFrequencies).length;
 
   console.log('\n------------------------------------------------------------------------');
   console.log(`Mean Absolute Error (MAE) : ${mae.toFixed(2)} points (SLA: <= ${MAX_MAE_SLA})`);
-  console.log(`Pearson Correlation (r)   : ${correlation.toFixed(4)} (SLA: >= ${MIN_CORRELATION_SLA})`);
-  console.log(`Unique Score Values       : ${Object.keys(scoreFrequencies).length} unique scores across 20 turns (No snapping!)`);
+  console.log(`Pearson Correlation (r)   : ${Number.isFinite(correlation) ? correlation.toFixed(4) : 'NaN'} (SLA: >= ${MIN_CORRELATION_SLA})`);
+  console.log(`Unique Score Values       : ${uniqueScoreCount} unique scores across ${n} turns (min required: 5)`);
   console.log('Score Histogram:', JSON.stringify(scoreFrequencies));
   console.log('========================================================================\n');
+
+  const verifyThresholds = () => {
+    assert(Number.isFinite(correlation), 'Pearson correlation is NaN');
+    assert(correlation >= MIN_CORRELATION_SLA, `Pearson correlation (${correlation.toFixed(4)}) is below SLA threshold of ${MIN_CORRELATION_SLA}`);
+    assert(Number.isFinite(mae), 'Mean Absolute Error (MAE) is NaN');
+    assert(mae <= MAX_MAE_SLA, `MAE (${mae.toFixed(2)}) exceeds allowable SLA ceiling of ${MAX_MAE_SLA}`);
+    assert(uniqueScoreCount >= 5, 'Score histogram collapsed into fewer than 5 unique values');
+  };
 
   if (isCi || isLive) {
     console.log(useMock ? '🧪 Verifying calibration pipeline SLA invariants (CI deterministic mode)...' : '🧪 Verifying LIVE blind grading SLA thresholds...');
     try {
-      assert(!isNaN(correlation), 'Pearson correlation is NaN');
-      assert(correlation >= MIN_CORRELATION_SLA, `Pearson correlation (${correlation.toFixed(4)}) is below SLA threshold of ${MIN_CORRELATION_SLA}`);
-      assert(!isNaN(mae), 'Mean Absolute Error (MAE) is NaN');
-      assert(mae <= MAX_MAE_SLA, `MAE (${mae.toFixed(2)}) exceeds allowable SLA ceiling of ${MAX_MAE_SLA}`);
-      assert(Object.keys(scoreFrequencies).length >= 5, 'Score histogram collapsed into fewer than 5 unique values');
+      verifyThresholds();
       console.log(useMock
         ? '✅ [PASSED] Calibration pipeline invariants verified (note: run with --live to test real LLM grading).'
         : '✅ [PASSED] All live blind grading SLA assertions verified successfully.');
     } catch (assertionError) {
       console.error(`❌ [FAILED] Blind grading SLA assertion failed: ${assertionError.message}`);
       process.exit(1);
+    }
+  } else {
+    try {
+      verifyThresholds();
+    } catch (assertionError) {
+      console.warn(`⚠️ [WARNING] Blind grading SLA threshold not met: ${assertionError.message}`);
     }
   }
 }
