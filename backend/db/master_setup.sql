@@ -584,24 +584,34 @@ CREATE POLICY "Admins can update all profiles" ON profiles FOR UPDATE
 -- Security: Revoke direct column updates on role, coins, email_verified from non-admin/client roles
 REVOKE UPDATE (role, coins, email_verified) ON public.profiles FROM authenticated, anon, PUBLIC;
 
--- Security: Prevent unauthorized escalation via trigger
+-- Security: Prevent unauthorized escalation via trigger (SECURITY INVOKER so current_user matches caller)
 CREATE OR REPLACE FUNCTION public.protect_sensitive_profile_columns()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
 BEGIN
-  IF (current_user IN ('anon', 'authenticated') OR (auth.jwt() IS NOT NULL AND auth.role() = 'authenticated')) THEN
+  IF (
+    current_user IN ('anon', 'authenticated')
+    OR (auth.jwt() IS NOT NULL AND COALESCE(auth.role(), '') IN ('anon', 'authenticated'))
+  ) THEN
     IF NEW.role IS DISTINCT FROM OLD.role THEN
-      RAISE EXCEPTION 'Security violation: Users cannot modify their own role.';
+      RAISE EXCEPTION 'Security violation: Users cannot modify their own role.'
+        USING ERRCODE = '42501';
     END IF;
     IF NEW.coins IS DISTINCT FROM OLD.coins THEN
-      RAISE EXCEPTION 'Security violation: Users cannot directly modify their coins balance.';
+      RAISE EXCEPTION 'Security violation: Users cannot directly modify their coins balance.'
+        USING ERRCODE = '42501';
     END IF;
     IF NEW.email_verified IS DISTINCT FROM OLD.email_verified THEN
-      RAISE EXCEPTION 'Security violation: Users cannot directly modify their email verification status.';
+      RAISE EXCEPTION 'Security violation: Users cannot directly modify their email verification status.'
+        USING ERRCODE = '42501';
     END IF;
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$$;
 
 DROP TRIGGER IF EXISTS trg_protect_sensitive_profile_columns ON public.profiles;
 CREATE TRIGGER trg_protect_sensitive_profile_columns

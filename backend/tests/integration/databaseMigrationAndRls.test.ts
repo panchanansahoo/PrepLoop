@@ -108,4 +108,46 @@ describe('Database Migrations, Indexes & RLS Security Contracts', () => {
     expect(poolConfig.statement_timeout).toBe(30000);
     expect(poolConfig.query_timeout).toBe(30000);
   });
+
+  it('verifies forward RLS & trigger hardening v2 fixes SECURITY DEFINER, NULL bypasses, and coverage gaps', () => {
+    const v2File = path.join(dbDir, 'migration_zz_rls_trigger_hardening_v2.sql');
+    expect(fs.existsSync(v2File)).toBe(true);
+    const rawSql = fs.readFileSync(v2File, 'utf8');
+    const sql = rawSql.replace(/--.*$/gm, '');
+
+    // No SECURITY DEFINER on protect_* trigger functions (use SECURITY INVOKER + empty search_path)
+    expect(sql).not.toMatch(/\bSECURITY\s+DEFINER\b/i);
+    expect((sql.match(/\bSECURITY\s+INVOKER\b/gi) || []).length).toBe(6);
+    expect(sql).toContain("SET search_path = ''");
+
+    // Fixes NULL bypass on peer_interview_rooms interviewer check and protects feedback_notes
+    expect(sql).toContain('IS DISTINCT FROM OLD.interviewer_id');
+    expect(sql).toContain('NEW.feedback_notes IS DISTINCT FROM OLD.feedback_notes');
+
+    // Removes public waiting-room SELECT exposure and scopes policies to authenticated
+    expect(sql).toContain('DROP POLICY IF EXISTS "Users can view rooms they participate in or waiting rooms"');
+    expect(sql).not.toMatch(/OR\s+status\s*=\s*'waiting'/i);
+
+    // Guards interview_sessions on both INSERT and UPDATE across score and feedback columns
+    expect(sql).toContain('BEFORE INSERT OR UPDATE ON public.interview_sessions');
+    expect(sql).toContain("'interview_score'");
+    expect(sql).toContain("'overall_score'");
+    expect(sql).toContain("'feedback'");
+    expect(sql).toContain("'performance_metrics'");
+    expect(sql).toContain("'recommendations'");
+
+    // Explicitly rejects NULL scopes on api_keys
+    expect(sql).toContain('IF NEW.scopes IS NULL THEN');
+
+    // Protects multi_round_sessions status and current_round
+    expect(sql).toContain('NEW.status IS DISTINCT FROM OLD.status');
+    expect(sql).toContain('NEW.current_round IS DISTINCT FROM OLD.current_round');
+
+    // Also verifies master_setup.sql uses SECURITY INVOKER for protect_sensitive_profile_columns
+    const masterSql = fs.readFileSync(path.join(dbDir, 'master_setup.sql'), 'utf8');
+    const fnMatch = masterSql.match(/CREATE OR REPLACE FUNCTION public\.protect_sensitive_profile_columns\(\)[\s\S]*?\$\$;/);
+    expect(fnMatch, 'Expected protect_sensitive_profile_columns in master_setup.sql').not.toBeNull();
+    expect(fnMatch![0]).toMatch(/SECURITY INVOKER/i);
+    expect(fnMatch![0]).not.toMatch(/SECURITY DEFINER/i);
+  });
 });

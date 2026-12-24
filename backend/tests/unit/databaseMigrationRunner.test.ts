@@ -32,10 +32,16 @@ describe('Database Migration Runner with Checksum Tracking', () => {
     const fixMismatchesIdx = files.indexOf('migration_fix_mismatches.sql');
     const hrSystemIdx = files.indexOf('migration_hr_system.sql');
     const rlsSecurityIdx = files.indexOf('migration_rls_security_hardening.sql');
+    const rlsV2Idx = files.indexOf('migration_zz_rls_trigger_hardening_v2.sql');
+    const multiRoundIdx = files.indexOf('migration_multi_round_sessions.sql');
+    const securityHotfixIdx = files.indexOf('migration_security_hotfix_audit.sql');
 
     expect(fixMismatchesIdx).toBeGreaterThanOrEqual(0);
     expect(hrSystemIdx).toBeGreaterThan(fixMismatchesIdx);
     expect(rlsSecurityIdx).toBeGreaterThan(hrSystemIdx);
+    expect(rlsV2Idx).toBeGreaterThan(rlsSecurityIdx);
+    expect(rlsV2Idx).toBeGreaterThan(multiRoundIdx);
+    expect(rlsV2Idx).toBeGreaterThan(securityHotfixIdx);
   });
 
   it('retrieves database connection string from environment safely', () => {

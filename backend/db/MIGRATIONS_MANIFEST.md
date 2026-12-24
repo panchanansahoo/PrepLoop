@@ -101,6 +101,7 @@ This manifest documents all 68 SQL migrations in `backend/db/`, organized by dom
 | `migration_subscription_lifecycle.sql` | Adds `subscription_expires_at` and `subscription_billing_cycle` lifecycle tracking | `profiles` |
 | `migration_zero_cost_quota_and_jobs.sql` | Persists daily token budget counters, per-user/IP usage, and deferred jobs | Quota & deferred job tables |
 | `migration_required_bundle.sql` | Idempotent bundle migration for email verification, coins/streak/chat, and interview scheduling | Multiple tables |
+| `migration_zz_rls_trigger_hardening_v2.sql` | Forward RLS & trigger fix: SECURITY INVOKER triggers, peer room NULL/waiting-room fixes, interview_sessions INSERT+feedback guard, API key NULL scope check, multi-round status/progress guard | `peer_interview_rooms`, `challenge_submissions`, `api_keys`, `interview_sessions`, `multi_round_sessions`, `profiles` |
 
 ---
 
