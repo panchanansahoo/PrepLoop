@@ -15,7 +15,7 @@
  *     - Anonymizes candidate names, emails, phone numbers, and sensitive resume snippets before
  *       dispatching to free-tier cloud endpoints.
  *  5. Truncation and Parse-Failure Observability:
- *     - 260 max_tokens headroom for scoring; tracks JSON truncation & parse failure metrics.
+ *     - Unified 350 max_tokens headroom across providers for fast reply & scoring; tracks JSON truncation & parse failure metrics.
  *  6. Candidate Notification:
  *     - Transparently informs the candidate when transitioning to scripted questions in Minimal mode.
  */
@@ -29,6 +29,7 @@ import {
   stripReasoningTokens,
 } from './openRouterService.js';
 import { clampToTwoSentences, safeJsonParse, verifyGroqModelsOnStartup } from '../routes/company-interview/helpers.js';
+import { calculateCalibrated3DScore } from './interviewAnswerEvaluator.js';
 import { verifyEvidenceQuote, stripAttributionPhrase } from '../utils/technicalPronunciation.js';
 import {
   VALID_ANSWER_TYPES,
@@ -80,6 +81,14 @@ export {
 import { sanitizeDocumentForPrompt, fenceUntrustedContent } from '../utils/promptInjectionGuard.js';
 
 const logger = createLogger('llm-router');
+
+// Unified output-token budgets so fallback providers never truncate compared to primary
+export const TOKEN_BUDGETS = {
+  FAST_REPLY: 350,
+  TURN_SCORING: 350,
+  REPORT: 1200,
+  REPORT_FALLBACK: 1000,
+};
 
 // ROUTER_MODELS and bindGroqModels are imported from ./llm/models.js and re-exported above.
 
@@ -150,8 +159,8 @@ async function executeGroqCompletion(options = {}, estimatedTokens = 400) {
   params.model = model;
   if (params.model?.includes('gpt-oss')) {
     params.reasoning_effort = 'low';
-    if (params.max_tokens && params.max_tokens < 350) {
-      params.max_tokens = 350;
+    if (params.max_tokens && params.max_tokens < TOKEN_BUDGETS.TURN_SCORING) {
+      params.max_tokens = TOKEN_BUDGETS.TURN_SCORING;
     }
   }
 
@@ -562,12 +571,12 @@ Respond strictly in valid JSON format:
             ],
             response_format: { type: 'json_object' },
             temperature: 0.65,
-            max_tokens: 300,
+            max_tokens: TOKEN_BUDGETS.FAST_REPLY,
             signal,
             userId,
             ip,
           },
-          300
+          TOKEN_BUDGETS.FAST_REPLY
         ),
       timeoutMs: 8000,
       maxRetries: 1,
@@ -590,8 +599,8 @@ Respond strictly in valid JSON format:
     const completion = await executeGeminiCompletion(
       fastReplyUserPrompt,
       fastReplySystemPrompt,
-      300,
-      300,
+      TOKEN_BUDGETS.FAST_REPLY,
+      TOKEN_BUDGETS.FAST_REPLY,
       { userId, ip }
     );
     const parsed = safeJsonParse(completion.content);
@@ -614,12 +623,12 @@ Respond strictly in valid JSON format:
           { role: 'user', content: fastReplyUserPrompt },
         ],
         temperature: 0.65,
-        max_tokens: 300,
+        max_tokens: TOKEN_BUDGETS.FAST_REPLY,
         signal,
         userId,
         ip,
       },
-      300
+      TOKEN_BUDGETS.FAST_REPLY
     );
     const parsed = safeJsonParse(completion.content);
     if (parsed && (parsed.followUpQuestion || parsed.microReaction)) {
@@ -732,7 +741,7 @@ export async function callTurnScoring({
   const safeCode = code ? sanitizeDocumentForPrompt(String(code).substring(0, 600), 600) : '';
   const fencedCode = safeCode ? fenceUntrustedContent(safeCode, 'candidate_submitted_code', 600) : '';
 
-  // Expanded max_tokens headroom (280 tokens) prevents JSON truncation when models wrap answers
+  // Unified max_tokens headroom across all providers prevents JSON truncation on fallback
   const prompt = `You are a calibrated technical & behavioral evaluator at ${company} scoring a live spoken turn for ${role} (${stage}).
 Difficulty: ${difficultyTag} (easy | medium | hard | staff_architectural)
 Question: "${previousQuestion}"
@@ -795,7 +804,7 @@ Respond as compact JSON:
                 messages: [{ role: 'system', content: prompt }],
                 response_format: { type: 'json_object' },
                 temperature: 0.1,
-                max_tokens: 260,
+                max_tokens: TOKEN_BUDGETS.TURN_SCORING,
                 signal,
                 userId,
                 ip,
@@ -827,7 +836,7 @@ Respond as compact JSON:
     // 2. Google AI Studio (Gemini 3.5 Flash Lite)
     if (candidate === 'gemini') {
       try {
-        const completion = await executeGeminiCompletion(prompt, '', 260, 400, { userId, ip });
+        const completion = await executeGeminiCompletion(prompt, '', TOKEN_BUDGETS.TURN_SCORING, 400, { userId, ip });
         parsed = safeJsonParse(completion.content);
         if (parsed) {
           routerMetrics.jsonParseSuccessCount++;
@@ -853,7 +862,7 @@ Respond as compact JSON:
             model: ROUTER_MODELS.OPENROUTER_70B,
             messages: [{ role: 'system', content: prompt }],
             temperature: 0.1,
-            max_tokens: 260,
+            max_tokens: TOKEN_BUDGETS.TURN_SCORING,
             signal,
             userId,
             ip,
@@ -905,26 +914,17 @@ Respond as compact JSON:
     };
   }
 
-  // Continuous piecewise scoring
+  // Unified calibrated 3D scoring (matches interviewAnswerEvaluator.js & runBlindGradingValidation.js)
   const c = Math.max(1, Math.min(5, Number(parsed?.dimensions?.correctness) || 3));
   const d = Math.max(1, Math.min(5, Number(parsed?.dimensions?.depth) || 3));
   const comm = Math.max(1, Math.min(5, Number(parsed?.dimensions?.communication) || 3));
 
-  const raw = 0.50 * c + 0.35 * d + 0.15 * comm;
-  let resolvedScore;
-  if (raw <= 2.0) {
-    resolvedScore = Math.round(15 + (raw - 1.0) * 30);
-  } else if (raw <= 3.0) {
-    resolvedScore = Math.round(45 + (raw - 2.0) * 20);
-  } else if (raw <= 4.0) {
-    resolvedScore = Math.round(65 + (raw - 3.0) * 17);
-  } else {
-    resolvedScore = Math.round(82 + (raw - 4.0) * 14);
-  }
-
-  if (difficultyTag === 'easy') resolvedScore = Math.min(72, resolvedScore);
-  else if (difficultyTag === 'medium') resolvedScore = Math.min(88, resolvedScore);
-  resolvedScore = Math.max(0, Math.min(100, resolvedScore));
+  const raw = 0.45 * c + 0.40 * d + 0.15 * comm;
+  const resolvedScore = calculateCalibrated3DScore({
+    correctness: c,
+    depth: d,
+    communication: comm,
+  });
 
   const isCascade = Boolean(pinnedScorer && pinnedScorer.provider !== providerUsed && pinnedScorer.provider !== 'heuristic-estimated');
   const isFallback = providerUsed !== 'groq' || isCascade;
@@ -1051,7 +1051,7 @@ Return valid JSON with this shape:
             ],
             response_format: { type: 'json_object' },
             temperature: 0.25,
-            max_tokens: 1200,
+            max_tokens: TOKEN_BUDGETS.REPORT,
             signal,
           },
           1500
@@ -1090,7 +1090,7 @@ Return valid JSON with this shape:
           ],
           response_format: { type: 'json_object' },
           temperature: 0.25,
-          max_tokens: 1000,
+          max_tokens: TOKEN_BUDGETS.REPORT_FALLBACK,
           signal,
         },
         1200
@@ -1122,7 +1122,7 @@ Return valid JSON with this shape:
             { role: 'user', content: `Analyze this interview transcript:\n\n${evidenceSummary}` },
           ],
           temperature: 0.25,
-          max_tokens: 1000,
+          max_tokens: TOKEN_BUDGETS.REPORT_FALLBACK,
           signal,
         },
         1200

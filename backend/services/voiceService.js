@@ -848,16 +848,24 @@ async function edgeNeuralTTS(text, persona, gender = 'female') {
         const isExclamation = sentence.trim().endsWith('!');
         const isFirst = i === 0;
         
+        // Deterministic prosody variation from sentence hash (reproducible & cache-friendly)
+        let hash = 0;
+        for (let ch = 0; ch < sentence.length; ch++) {
+            hash = ((hash << 5) - hash + sentence.charCodeAt(ch)) | 0;
+        }
+        const rateJitter = (Math.abs(hash) % 7) - 3;        // deterministic -3..+3%
+        const pitchJitter = (Math.abs(hash >> 4) % 7) - 3;  // deterministic -3..+3Hz
+
         // Rate variation: questions slightly slower, first sentence warm/slow
         let ratePercent = gender === 'male' ? -3 : -2;
-        ratePercent += Math.floor(Math.random() * 6) - 3; // ±3% jitter
+        ratePercent += rateJitter;
         if (isQuestion) ratePercent -= 3;
         if (isFirst) ratePercent -= 2;
         ratePercent = Math.max(-15, Math.min(5, ratePercent));
         
         // Pitch variation: questions rise, exclamations slightly up
         let pitchHz = gender === 'male' ? -2 : 2;
-        pitchHz += Math.floor(Math.random() * 6) - 3; // ±3Hz jitter
+        pitchHz += pitchJitter;
         if (isQuestion) pitchHz += 4;
         if (isExclamation) pitchHz += 2;
         pitchHz = Math.max(-10, Math.min(10, pitchHz));

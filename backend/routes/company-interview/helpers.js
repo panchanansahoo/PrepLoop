@@ -504,10 +504,7 @@ function stripPiiTokens(str, customEntities = []) {
   let out = str
     .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '')
     .replace(/(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/g, '')
-    .replace(/https?:\/\/\S+|www\.\S+|[a-zA-Z0-9.-]+\.(?:com|org|edu|io|net|dev|me|app)\b/g, '')
-    .replace(/\b(?:alex morgan|david k\.? miller|david miller|sarah jenkins|john doe|jane doe)\b/gi, '')
-    .replace(/\b(?:cloudscale(?:\s+technologies)?|doordash|grubhub|stripe|acme(?:\s+corp)?|mailchimp|google|meta|amazon|apple|microsoft|netflix)\b/gi, '')
-    .replace(/\b(?:university of (?:texas|washington|michigan|georgia|illinois)|northwestern university|tech inst(?:itute)?)\b/gi, '');
+    .replace(/https?:\/\/\S+|www\.\S+|[a-zA-Z0-9.-]+\.(?:com|org|edu|io|net|dev|me|app)\b/g, '');
 
   if (Array.isArray(customEntities)) {
     for (const ent of customEntities) {
@@ -526,11 +523,22 @@ export function formatResumeContext(resumeContext) {
   const entitiesToScrub = [
     ...(Array.isArray(resumeContext.companies) ? resumeContext.companies : []),
     ...(Array.isArray(resumeContext.institutions) ? resumeContext.institutions : []),
+    ...(Array.isArray(resumeContext.schools) ? resumeContext.schools : []),
+    ...(typeof resumeContext.candidateName === 'string' ? [resumeContext.candidateName] : []),
+    ...(typeof resumeContext.name === 'string' ? [resumeContext.name] : []),
   ];
 
   let rawHeadline = sanitizeHeadline(resumeContext.candidateHeadline || '');
-  if (rawHeadline.includes('—')) rawHeadline = rawHeadline.split('—')[1]?.trim() || rawHeadline;
-  if (rawHeadline.includes(' - ')) rawHeadline = rawHeadline.split(' - ')[1]?.trim() || rawHeadline;
+  if (rawHeadline.includes('—')) {
+    const [prefix, rest] = rawHeadline.split('—');
+    if (prefix?.trim().length > 2) entitiesToScrub.push(prefix.trim());
+    rawHeadline = rest?.trim() || rawHeadline;
+  }
+  if (rawHeadline.includes(' - ')) {
+    const [prefix, rest] = rawHeadline.split(' - ');
+    if (prefix?.trim().length > 2) entitiesToScrub.push(prefix.trim());
+    rawHeadline = rest?.trim() || rawHeadline;
+  }
   const headline = stripPiiTokens(rawHeadline, entitiesToScrub).slice(0, 60) || 'Engineering Candidate';
 
   const coreSkills = sanitizeList(
@@ -568,126 +576,45 @@ STRICT resume usage & evaluation rules:
 `;
 }
 
-export const FRESHER_INTERVIEW_TOTAL_QUESTIONS = 13;
-export const HR_CLOSING_MESSAGE = 'Thank you for your time today. It was a pleasure getting to know you and your background. We will review everything and our recruitment team will be in touch with you shortly. Have a great day!';
+import {
+  FRESHER_INTERVIEW_TOTAL_QUESTIONS,
+  HR_CLOSING_MESSAGE,
+  STATIC_INTERVIEW_QUESTIONS,
+  STATIC_INTERVIEW_CLOSINGS,
+  FRESHER_HR_FIXED,
+  FRESHER_HR_TOPICS,
+  FRESHER_HR_CLOSINGS,
+  FRESHER_TECHNICAL_FIXED,
+  FRESHER_TECHNICAL_TOPICS,
+  getStaticInterviewQuestions,
+  getStaticInterviewQuestion,
+  getStaticInterviewClosing,
+  getFresherTechnicalQuestion,
+  getFresherTechnicalAIPrompt,
+  getFresherHRQuestion,
+  getFresherHRAIPrompt,
+  getFresherHRClosing,
+} from './fresherQuestionBank.js';
 
-export const STATIC_INTERVIEW_QUESTIONS = {
-  HR: [
-    'Hey, welcome! Thanks for taking the time to chat with us today. So this is going to be a pretty relaxed conversation — I just want to learn a bit about you, your interests, and what gets you excited. Let\'s start simple — tell me a bit about yourself and your journey so far.',
-    'What attracted you to this role and to our company in particular?',
-    'Can you tell me about a project or achievement that you’re most proud of, and why?',
-    'Describe a time when you faced a difficult problem or challenge. How did you handle it?',
-    'Tell me about a time you had to work closely with someone whose working style was very different from yours.',
-    'How do you usually handle stress or pressure, for example during exams, deadlines, or multiple tasks?',
-    'What are your key strengths, and how will they help you succeed in this role?',
-    'What is one area you’re actively trying to improve, and what are you doing about it?',
-    'Imagine you are assigned to a technology or location you did not expect. How would you approach that situation?',
-    'Do you have any questions for me about the role, team, or company?',
-  ],
-  Technical: [
-    'Can you explain the difference between an abstract class and an interface? When would you pick one over the other?',
-    'How does garbage collection work in your preferred language? What are the different algorithms?',
-    'What is the difference between concurrency and parallelism? Can you give a real-world example?',
-    'Explain how a hash map works internally. What happens during a collision?',
-    'What are SOLID principles? Can you walk me through each one with a quick example?',
-    'How would you debug a production issue where the application is running slow but CPU usage is normal?',
-    'What is the CAP theorem? How does it apply to database selection?',
-    'Explain the event loop in Node.js. How does it handle asynchronous operations?',
-  ],
+export {
+  FRESHER_INTERVIEW_TOTAL_QUESTIONS,
+  HR_CLOSING_MESSAGE,
+  STATIC_INTERVIEW_QUESTIONS,
+  STATIC_INTERVIEW_CLOSINGS,
+  FRESHER_HR_FIXED,
+  FRESHER_HR_TOPICS,
+  FRESHER_HR_CLOSINGS,
+  FRESHER_TECHNICAL_FIXED,
+  FRESHER_TECHNICAL_TOPICS,
+  getStaticInterviewQuestions,
+  getStaticInterviewQuestion,
+  getStaticInterviewClosing,
+  getFresherTechnicalQuestion,
+  getFresherTechnicalAIPrompt,
+  getFresherHRQuestion,
+  getFresherHRAIPrompt,
+  getFresherHRClosing,
 };
-
-export const STATIC_INTERVIEW_CLOSINGS = {
-  HR: HR_CLOSING_MESSAGE,
-  Technical: 'Thank you for your time today. We will review your technical discussion and get back to you with next steps soon.',
-};
-
-// Fresher Technical Interview Fixed Questions
-
-// Fresher HR Interview Fixed Questions
-// Q1: Fixed intro question
-// Q2-Q11: AI-generated from behavioral topics (different each interview)
-// Q12: Fixed wrap-up
-// Q13: Fixed conclusion (YES/NO branching)
-
-export const FRESHER_HR_FIXED = {
-  Q1: 'Hey, welcome! Thanks for joining me today. So this will be a pretty relaxed conversation — I want to get to know you, your interests, and what motivates you. Let\'s kick things off — tell me a bit about yourself and your journey so far.',
-  Q12: 'Do you have any questions for me about the role, the team, or our company?',
-};
-
-// AI Prompt Templates for Fresher HR Q2-Q11 (Behavioral Topics)
-export const FRESHER_HR_TOPICS = {
-  2: { topic: 'Role Interest & Motivation', prompt: 'Ask the candidate what attracted them to this role and to your company in particular. Focus on their genuine interest and alignment with company values.' },
-  3: { topic: 'Project & Achievement', prompt: 'Ask the candidate to describe a project or achievement they\'re most proud of, and why. Push them to explain their specific contribution and impact.' },
-  4: { topic: 'Problem-Solving & Challenges', prompt: 'Ask the candidate to describe a time when they faced a difficult problem or challenge and how they handled it. Focus on their approach, learning, and outcome.' },
-  5: { topic: 'Teamwork & Collaboration', prompt: 'Ask the candidate to tell you about a time they had to work closely with someone whose working style was very different from theirs. Explore how they adapted and the result.' },
-  6: { topic: 'Stress Management', prompt: 'Ask the candidate how they usually handle stress or pressure, for example during exams, deadlines, or multiple simultaneous tasks. Listen for their coping strategies and resilience.' },
-  7: { topic: 'Strengths & Fit', prompt: 'Ask the candidate to share their key strengths and explain how they will help them succeed in this specific role. Encourage them to give concrete examples.' },
-  8: { topic: 'Growth & Development', prompt: 'Ask the candidate what is one area they\'re actively trying to improve and what concrete steps they\'re taking to develop in that area. Look for self-awareness and commitment.' },
-  9: { topic: 'Adaptability & Flexibility', prompt: 'Ask the candidate to imagine they are assigned to a technology or location they did not expect. How would they approach that situation? Explore their flexibility and positive attitude.' },
-  10: { topic: 'Culture & Fit', prompt: 'Ask the candidate how they define a positive work environment and what aspects of our company culture (mission, values, team dynamics) appeal to them most. Probe their values alignment.' },
-  11: { topic: 'Career Goals & Aspirations', prompt: 'Ask the candidate where they see themselves in 3-5 years and how this role fits into their career vision. Look for realistic ambition and alignment with company growth paths.' },
-};
-export const FRESHER_HR_CLOSINGS = {
-  YES: 'Thank you for your thoughtful questions! We really appreciate your interest. We\'ll review our discussion and get back to you soon with next steps.',
-  NO: 'Thank you so much for your time today! You\'ve given some really thoughtful answers. We\'ll review our discussion and be in touch soon. Best of luck!',
-};
-
-export const FRESHER_TECHNICAL_FIXED = {
-  Q1: 'Hey, welcome! So today we\'re going to have a technical chat — we\'ll cover things like databases, OOP, web concepts, that kind of stuff. But first, I\'d love to hear a bit about you. Tell me about yourself and what technologies you\'ve been most interested in lately.',
-  Q12: 'Do you have any questions for me about the role, the team, or our company?',
-  Q13_YES: 'Thank you for your thoughtful questions! We really appreciate your interest. We\'ll review our discussion and get back to you soon with next steps.',
-  Q13_NO: 'Thank you so much for your time today! You\'ve given some really thoughtful technical answers. We\'ll review our discussion and be in touch soon. Best of luck!',
-};
-
-// AI Prompt Templates for Fresher Technical Q2-Q11
-export const FRESHER_TECHNICAL_TOPICS = {
-  2: { topic: 'Resume & Projects', prompt: 'Ask the candidate to elaborate on a specific project from their resume. Focus on their role, the tech stack used, and what they learned. Keep it conversational and encouraging.' },
-  3: { topic: 'Top Skill', prompt: 'Ask the candidate about the programming language or framework they are most confident in, and ask them to explain a concept they recently learned or used practically.' },
-  4: { topic: 'OOP Fundamentals', prompt: 'Ask the candidate to explain one or two foundational OOP concepts (e.g., encapsulation, inheritance, polymorphism, or abstraction) with a real-world example they can think of.' },
-  5: { topic: 'Interface vs Abstract Class', prompt: 'Ask the candidate to compare interfaces and abstract classes: What is the difference? When would they use one over the other? Keep the question clear and focused.' },
-  6: { topic: 'Primary Key vs Foreign Key', prompt: 'Ask the candidate to explain the difference between primary keys and foreign keys in a database. Ask them to give a simple table example to illustrate.' },
-  7: { topic: 'Database Normalization', prompt: 'Ask the candidate what database normalization is and why it matters. Ask them to describe one or two normal forms (1NF, 2NF, 3NF) they\'ve heard of.' },
-  8: { topic: 'Language Strengths', prompt: 'Ask the candidate to explain a core concept or strength of their preferred programming language (e.g., memory management, type system, async model). Keep it practical.' },
-  9: { topic: 'GET vs POST', prompt: 'Ask the candidate to explain the difference between HTTP GET and POST requests. Push them to mention when to use each and any security implications.' },
-  10: { topic: 'Process vs Thread', prompt: 'Ask the candidate to compare processes and threads: What are the key differences? When would you use one over the other? Ask for a clear, straightforward answer.' },
-  11: { topic: 'Data Structures', prompt: 'Ask the candidate to explain one fundamental data structure they are comfortable with (e.g., arrays, linked lists, stacks, queues, trees) and when they would use it in practice.' },
-};
-
-export function getStaticInterviewQuestions(stage = '') {
-  return STATIC_INTERVIEW_QUESTIONS[String(stage || '').trim()] || [];
-}
-
-export function getStaticInterviewQuestion(stage = '', questionNumber = 1) {
-  const questions = getStaticInterviewQuestions(stage);
-  const index = Number(questionNumber) - 1;
-  if (!Number.isFinite(index) || index < 0 || index >= questions.length) return '';
-  return questions[index];
-}
-
-export function getStaticInterviewClosing(stage = '') {
-  return STATIC_INTERVIEW_CLOSINGS[String(stage || '').trim()] || 'Thank you for your time today. We will review everything and follow up soon.';
-}
-
-export function getFresherTechnicalQuestion(qNum) {
-  if (qNum === 1) return FRESHER_TECHNICAL_FIXED.Q1;
-  if (qNum === 12) return FRESHER_TECHNICAL_FIXED.Q12;
-  return null; // Q2-Q11 and Q13 require AI or special handling
-}
-
-export function getFresherTechnicalAIPrompt(qNum) {
-  return FRESHER_TECHNICAL_TOPICS[qNum];
-}
-
-
-export function getFresherHRQuestion(qNum) {
-  if (qNum === 1) return FRESHER_HR_FIXED.Q1;
-  if (qNum === 12) return FRESHER_HR_FIXED.Q12;
-  return null; // Q2-Q11 and Q13 require AI or special handling
-}
-
-export function getFresherHRAIPrompt(qNum) {
-  return FRESHER_HR_TOPICS[qNum];
-}
 
 export async function generateFresherHRQuestion(qNum, _resumeContext = null) {
   if (qNum === 1) return FRESHER_HR_FIXED.Q1;
@@ -723,9 +650,6 @@ export async function generateFresherHRQuestion(qNum, _resumeContext = null) {
     console.error(`Error generating fresher-HR Q${qNum}:`, err.message);
     return null;
   }
-}
-export function getFresherHRClosing(hasQuestions) {
-  return hasQuestions ? FRESHER_HR_CLOSINGS.YES : FRESHER_HR_CLOSINGS.NO;
 }
 
 export async function generateFresherTechnicalQuestion(qNum, _resumeContext = null) {
@@ -1498,78 +1422,13 @@ export const _normalizeInterviewRuntimeMode = normalizeInterviewRuntimeMode;
 export const _buildInterviewRuntime = buildInterviewRuntime;
 export const _FRESHER_INTERVIEW_TOTAL_QUESTIONS = FRESHER_INTERVIEW_TOTAL_QUESTIONS;
 
-/**
- * Calculates a continuous, non-linear depth-calibrated 3D score from
- * Correctness (1-5), Depth (1-5), and Communication (1-5).
- *
- * Formula:
- *   Composite score = 100 * (0.45 * (C / 5)^1.2 + 0.40 * (D / 5)^1.4 + 0.15 * (Comm / 5))
- *
- * When Depth < 3.0 (surface-level or textbook-only answers), applies a smooth
- * continuous anti-inflation dampener to keep scores calibrated against human
- * evaluation rubrics (< 60 for Junior shallow answers) without discrete snapping.
- *
- * @param {Object|number} arg1 - { correctness|c, depth|d, communication|comm } or correctness number
- * @param {number} [arg2] - Depth if passed positionally
- * @param {number} [arg3] - Communication if passed positionally
- * @param {Object} [arg4] - Evaluation options
- * @returns {number} Calibrated composite score (0-100)
- */
-export function calculateCalibrated3DScore(arg1, arg2, arg3, _arg4) {
-  let c, d, comm;
-  if (typeof arg1 === 'object' && arg1 !== null) {
-    c = arg1.correctness ?? arg1.c ?? 3;
-    d = arg1.depth ?? arg1.d ?? 3;
-    comm = arg1.communication ?? arg1.comm ?? 3;
-  } else {
-    c = arg1 !== undefined && arg1 !== null ? Number(arg1) : 3;
-    d = arg2 !== undefined && arg2 !== null ? Number(arg2) : 3;
-    comm = arg3 !== undefined && arg3 !== null ? Number(arg3) : 3;
-  }
-
-  let cVal = Number.isFinite(Number(c)) ? Number(c) : 3;
-  let dVal = Number.isFinite(Number(d)) ? Number(d) : 3;
-  let commVal = Number.isFinite(Number(comm)) ? Number(comm) : 3;
-
-  // Auto-detect 10-point scale (e.g. clarity/depth/correctness 1-10) and normalize to 1-5
-  if (cVal > 5 || dVal > 5 || commVal > 5) {
-    cVal = cVal / 2;
-    dVal = dVal / 2;
-    commVal = commVal / 2;
-  }
-
-  const cNorm = Math.max(0, Math.min(5, cVal));
-  const dNorm = Math.max(0, Math.min(5, dVal));
-  const commNorm = Math.max(0, Math.min(5, commVal));
-
-  if (cNorm === 0 && dNorm === 0 && commNorm === 0) {
-    return 0;
-  }
-
-  // 1. Non-linear depth-calibrated scoring formula:
-  // Composite score = 100 * (0.45 * (C / 5)^1.2 + 0.40 * (D / 5)^1.4 + 0.15 * (Comm / 5))
-  const baseScore = 100 * (
-    0.45 * Math.pow(cNorm / 5, 1.2) +
-    0.40 * Math.pow(dNorm / 5, 1.4) +
-    0.15 * (commNorm / 5)
-  );
-
-  // 2. Anti-inflation dampener when Depth is below 3.0 (surface-level or textbook-only answers)
-  // Continuous smooth power curve: at dNorm = 3.0, dampener = 1.0 (seamless transition, no discrete snapping)
-  let score = baseScore;
-  if (dNorm < 3.0) {
-    const depthRatio = Math.max(0, dNorm) / 3.0;
-    const dampener = Math.pow(depthRatio, 0.45);
-    score = baseScore * dampener;
-  }
-
-  // 3. Continuous smooth score, bounded [0, 100]
-  return Math.max(0, Math.min(100, Math.round(score)));
-}
-
-export const dimsToCalibratedScore = calculateCalibrated3DScore;
-export const dimsToScore = calculateCalibrated3DScore;
-export const calculate3DScore = calculateCalibrated3DScore;
-export const _calculateCalibrated3DScore = calculateCalibrated3DScore;
+// Single source of truth lives in interviewAnswerEvaluator.js
+export {
+  calculateCalibrated3DScore,
+  dimsToCalibratedScore,
+  dimsToScore,
+  calculate3DScore,
+  _calculateCalibrated3DScore,
+} from '../../services/interviewAnswerEvaluator.js';
 
 export { createOpenRouterChatCompletion, isOpenRouterAvailable, OPENROUTER_MODELS };

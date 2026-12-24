@@ -1,7 +1,7 @@
 import express from 'express';
 import _Groq from 'groq-sdk';
 import _multer from 'multer';
-import fs from 'fs';
+import _fs from 'fs';
 import path from 'path';
 import _os from 'os';
 import _crypto from 'crypto';
@@ -155,18 +155,18 @@ router.post('/stt', optionalAuth, upload.single('audio'), async (req, res) => {
       return res.status(400).json({ error: 'Audio file is required' });
     }
 
-    const transcription = await groq.audio.transcriptions.create({
-      model: 'whisper-large-v3-turbo',
-      file: fs.createReadStream(filePath),
-      response_format: 'json',
-    });
+    const result = await voiceService.speechToText(filePath);
 
     // Clean up temp file
     safeDeleteUploadFile(filePath);
 
+    if (result?.fallback) {
+      return res.status(503).json({ error: 'STT service unavailable' });
+    }
+
     res.json({
-      text: transcription.text || '',
-      language: transcription.language || 'en',
+      text: result.text || '',
+      language: result.language || 'en',
     });
   } catch (error) {
     console.error('STT error:', error.message);
