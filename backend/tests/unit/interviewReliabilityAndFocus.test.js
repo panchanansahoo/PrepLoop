@@ -1,4 +1,22 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+// Stub outbound LLM calls so unit tests exercise routing/fallback logic deterministically offline
+vi.mock('../../utils/aiClient.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    aiCallWithRetry: vi.fn(() => Promise.reject(new Error('offline unit test: LLM disabled'))),
+  };
+});
+
+vi.mock('../../services/llmRouter.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    callFastReply: vi.fn(() => Promise.reject(new Error('offline unit test: LLM disabled'))),
+  };
+});
+
 import {
   extractInterviewQaPairs,
   buildDeterministicInterviewReport,

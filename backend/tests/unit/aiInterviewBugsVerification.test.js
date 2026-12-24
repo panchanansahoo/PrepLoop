@@ -161,13 +161,13 @@ describe('AI Interview Bugs Verification (AI1 - AI7)', () => {
     });
   });
 
-  describe('AI6: useInterviewSession checkpoint conversation size cap & error handling', () => {
-    it('verifies useInterviewSession.js caps conversation turns and handles QuotaExceededError', () => {
-      const hookCode = readFrontend('src/hooks/useInterviewSession.js');
+  describe('AI6: useInterviewPersistence checkpoint conversation size cap & error handling', () => {
+    it('verifies useInterviewPersistence.js caps conversation turns and handles QuotaExceededError', () => {
+      const persistenceCode = readFrontend('src/hooks/useInterviewPersistence.js');
 
-      expect(hookCode).toMatch(/MAX_CHECKPOINT_TURNS\s*=\s*50/);
-      expect(hookCode).toMatch(/conversation\.slice\(-MAX_CHECKPOINT_TURNS\)/);
-      expect(hookCode).toMatch(/QuotaExceededError/);
+      expect(persistenceCode).toMatch(/MAX_CHECKPOINT_TURNS\s*=\s*50/);
+      expect(persistenceCode).toMatch(/conversation\.slice\(-maxTurns\)/);
+      expect(persistenceCode).toMatch(/QuotaExceededError/);
     });
 
     it('simulates conversation array capping for checkpoints', () => {
