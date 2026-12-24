@@ -15,7 +15,7 @@ jobs:
   smoke:
     name: Smoke Validation
     runs-on: ubuntu-latest
-    environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || github.event.workflow_run.head_branch == 'develop' && 'staging' || 'production' }}
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'Production' || github.event.workflow_run.head_branch == 'develop' && 'Preview' || 'Production' }}
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (
