@@ -225,19 +225,19 @@ check('V9 Comms', 'Permissions-Policy configured',
 // Code Execution Sandbox (V13 — API & Web Service)
 // ============================================================
 check('V13 Sandbox', 'Child processes use sanitized environment',
-  fileContains('backend/utils/executeCode.js', 'SANDBOX_ENV'),
+  fileContains('backend/utils/executeCode.ts', 'SANDBOX_ENV'),
   'Prevents secret leakage via process.env');
 
 check('V13 Sandbox', 'No eval() in server-side code execution',
   // eval() appears in the JS test template STRING that gets written to temp files
   // and executed in sandboxed child processes. It's NOT executed server-side.
   // Check that eval isn't used in the executeCode function itself (lines 1-280)
-  fileContains('backend/utils/executeCode.js', 'globalThis[targetName]') &&
-  fileContains('backend/utils/executeCode.js', "globalThis['Solution']"),
+  fileContains('backend/utils/executeCode.ts', 'globalThis[targetName]') &&
+  fileContains('backend/utils/executeCode.ts', "globalThis['Solution']"),
   'Replaced with globalThis lookups');
 
 check('V13 Sandbox', 'Max buffer limit on child processes',
-  fileContains('backend/utils/executeCode.js', 'SANDBOX_MAX_BUFFER'),
+  fileContains('backend/utils/executeCode.ts', 'SANDBOX_MAX_BUFFER'),
   'Prevents memory exhaustion attacks');
 
 check('V13 Sandbox', 'ReDoS protection with size limit',

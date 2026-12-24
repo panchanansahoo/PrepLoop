@@ -60,6 +60,10 @@ pip-delete-this-directory.txt
 # Supabase
 supabase/.temp/
 
+# Expo local cache
+.expo/
+backend/problems.db
+
 # Misc
 temp_drive.html
 coverage/

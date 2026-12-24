@@ -1,7 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import { authenticateToken } from '../middleware/auth.ts';
-import { getRedisClient } from '../config/redis.js';
+import { getRedisClient } from '../config/redis.ts';
 import { getUpstashRedisClient } from '../config/upstashRedis.js';
 import cacheManager from '../utils/cacheManager.js';
 import { createLogger } from '../utils/structuredLogger.js';
@@ -191,7 +191,7 @@ export async function persistSession(sessionId, sessionData) {
   const fullKey = `${FRESHER_CACHE_PREFIX}${sessionId}`;
   const serialized = JSON.stringify(sessionData);
 
-  // 2. Try Node-Redis client (backend/config/redis.js)
+  // 2. Try Node-Redis client (backend/config/redis.ts)
   try {
     const redis = getRedisClient();
     if (redis && (redis.isOpen || redis.isReady)) {
@@ -257,7 +257,7 @@ export async function loadSessionAsync(sessionId) {
 
   const fullKey = `${FRESHER_CACHE_PREFIX}${sessionId}`;
 
-  // 1. Try Node-Redis client (backend/config/redis.js)
+  // 1. Try Node-Redis client (backend/config/redis.ts)
   try {
     const redis = getRedisClient();
     if (redis && (redis.isOpen || redis.isReady)) {

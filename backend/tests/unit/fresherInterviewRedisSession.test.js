@@ -25,7 +25,7 @@ import fresherRouter, {
   FRESHER_COMPLETED_TTL_SEC,
   FRESHER_CACHE_PREFIX,
 } from '../../routes/fresher-interview.js';
-import * as redisConfig from '../../config/redis.js';
+import * as redisConfig from '../../config/redis.ts';
 import * as upstashConfig from '../../config/upstashRedis.js';
 
 describe('Distributed Redis Session Architecture for Fresher Interview', () => {
