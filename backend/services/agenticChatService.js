@@ -2,6 +2,8 @@ import { getGroqClient } from '../utils/groqClient.js';
 import { aiCallWithRetry } from '../utils/aiClient.js';
 import { createLogger } from '../utils/structuredLogger.js';
 import { AGENT_TOOLS_DEFINITIONS, executeAgentTool } from './agentTools.js';
+import { quotaGuard, DEGRADATION_MODES } from './quotaGuard.js';
+import { stripReasoningTokens } from './openRouterService.js';
 
 const logger = createLogger('AgenticChatService');
 
@@ -146,69 +148,73 @@ export async function runAgenticChat({ userId, message, history = [] }) {
     let iteration = 0;
     let finalContent = '';
 
+    const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    const deepModel = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+    const currentMode = quotaGuard.getCurrentMode({ isNewSession: false });
+
     while (iteration < MAX_ITERATIONS) {
       iteration++;
+      const useDeepModel = iteration > 1 && currentMode === DEGRADATION_MODES.NORMAL && quotaGuard.canUseModel(deepModel, 1000).allowed;
+      const model = useDeepModel ? deepModel : fastModel;
+
+      if (!quotaGuard.canUseModel(model, 800).allowed) {
+        logger.warn('Agentic chat model quota blocked, using fallback', { model });
+        return runHeuristicAgentFallback(userId, message);
+      }
 
       const completion = await aiCallWithRetry({
         operation: () =>
           groq.chat.completions.create({
-            model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-            ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+            model,
+            ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
             messages,
             tools: AGENT_TOOLS_DEFINITIONS,
             tool_choice: 'auto',
             temperature: 0.6,
-            max_tokens: 1200,
+            max_tokens: useDeepModel ? 1200 : 800,
           }),
-        timeoutMs: 14000,
+        timeoutMs: 12000,
         maxRetries: 1,
         baseDelayMs: 300,
       });
 
+      quotaGuard.recordUsage({
+        provider: 'groq',
+        model,
+        promptTokens: completion.usage?.prompt_tokens || 0,
+        completionTokens: completion.usage?.completion_tokens || 0,
+        totalTokens: completion.usage?.total_tokens || null,
+        userId,
+        countTurn: iteration === 1,
+      });
+
       const choice = completion.choices[0];
       const responseMessage = choice?.message;
+      if (!responseMessage) break;
 
-      if (!responseMessage) {
-        break;
-      }
-
-      // Check if tool calls were emitted
       const toolCalls = responseMessage.tool_calls;
-
       if (!toolCalls || toolCalls.length === 0) {
-        finalContent = responseMessage.content || '';
+        finalContent = stripReasoningTokens(responseMessage.content || '');
         break;
       }
 
-      // Append assistant's tool-call request to messages
       messages.push(responseMessage);
 
-      // Execute each tool call
-      for (const toolCall of toolCalls) {
-        const fnName = toolCall.function.name;
-        let fnArgs = {};
-        try {
-          fnArgs = JSON.parse(toolCall.function.arguments || '{}');
-        } catch {
-          fnArgs = {};
-        }
+      // Execute independent tool calls in parallel while preserving order
+      const executions = await Promise.all(
+        toolCalls.map(async (toolCall) => {
+          const fnName = toolCall.function.name;
+          let fnArgs = {};
+          try { fnArgs = JSON.parse(toolCall.function.arguments || '{}'); } catch { /* keep empty args */ }
+          const execution = await executeAgentTool(fnName, fnArgs, { userId });
+          return { toolCall, fnName, execution };
+        })
+      );
 
-        const execution = await executeAgentTool(fnName, fnArgs, { userId });
-
-        if (execution.thought) {
-          thoughtProcess.push(execution.thought);
-        }
-
-        if (execution.actionCards && Array.isArray(execution.actionCards)) {
-          collectedActions.push(...execution.actionCards);
-        }
-
-        messages.push({
-          role: 'tool',
-          tool_call_id: toolCall.id,
-          name: fnName,
-          content: JSON.stringify(execution.output ?? {}),
-        });
+      for (const { toolCall, fnName, execution } of executions) {
+        if (execution.thought) thoughtProcess.push(execution.thought);
+        if (execution.actionCards && Array.isArray(execution.actionCards)) collectedActions.push(...execution.actionCards);
+        messages.push({ role: 'tool', tool_call_id: toolCall.id, name: fnName, content: JSON.stringify(execution.output ?? {}) });
       }
     }
 

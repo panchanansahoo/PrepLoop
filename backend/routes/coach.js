@@ -1,10 +1,11 @@
 import express from 'express';
-import Groq from 'groq-sdk';
 import { authenticateToken } from '../middleware/auth.ts';
 import { aiCallWithRetry } from '../utils/aiClient.js';
+import { getGroqClient } from '../utils/groqClient.js';
+import { quotaGuard } from '../services/quotaGuard.js';
+import { stripReasoningTokens } from '../services/openRouterService.js';
 
 const router = express.Router();
-const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
 
 const getSystemPrompt = (mode) => {
   const basePrompt = "You are an expert AI Technical Coach on PrepLoop. Your goal is to help users master software engineering concepts through the Socratic method. Do not just give answers; ask guiding questions to help the user derive the solution. Be concise, encouraging, and technically precise.";
@@ -61,21 +62,31 @@ router.post('/chat', authenticateToken, async (req, res) => {
       { role: 'user', content: message }
     ];
 
-    if (groq) {
+    const groq = getGroqClient();
+    const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    if (groq && quotaGuard.canUseModel(fastModel, 800).allowed) {
       const completion = await aiCallWithRetry({
         operation: () => groq.chat.completions.create({
-          model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-          ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+          model: fastModel,
+          ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
           messages,
           temperature: 0.6,
           max_tokens: 1024
         }),
         timeoutMs: 12000,
-        maxRetries: 2,
+        maxRetries: 1,
         baseDelayMs: 250,
       });
-      
-      const responseContent = completion.choices[0].message.content;
+      quotaGuard.recordUsage({
+        provider: 'groq',
+        model: fastModel,
+        promptTokens: completion.usage?.prompt_tokens || 0,
+        completionTokens: completion.usage?.completion_tokens || 0,
+        totalTokens: completion.usage?.total_tokens || null,
+        userId: req.user?.id || null,
+        countTurn: false,
+      });
+      const responseContent = stripReasoningTokens(completion.choices[0]?.message?.content || '');
       
       // Simple heuristic for suggestions (in production, we'd ask the AI to generate these as structured JSON)
       res.json({
@@ -106,11 +117,13 @@ router.post('/socratic-challenge', authenticateToken, async (req, res) => {
   try {
     const { topic = 'dsa', concept = 'Hash Maps vs BST' } = req.body;
 
-    if (groq) {
+    const groq = getGroqClient();
+    const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    if (groq && quotaGuard.canUseModel(fastModel, 350).allowed) {
       const completion = await aiCallWithRetry({
         operation: () => groq.chat.completions.create({
-          model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-          ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+          model: fastModel,
+          ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
           messages: [
             {
               role: 'system',
@@ -125,14 +138,23 @@ router.post('/socratic-challenge', authenticateToken, async (req, res) => {
           max_tokens: 300,
         }),
         timeoutMs: 10000,
-        maxRetries: 2,
+        maxRetries: 1,
+      });
+      quotaGuard.recordUsage({
+        provider: 'groq',
+        model: fastModel,
+        promptTokens: completion.usage?.prompt_tokens || 0,
+        completionTokens: completion.usage?.completion_tokens || 0,
+        totalTokens: completion.usage?.total_tokens || null,
+        userId: req.user?.id || null,
+        countTurn: false,
       });
 
       return res.json({
         success: true,
         topic,
         concept,
-        challenge: completion.choices[0].message.content,
+        challenge: stripReasoningTokens(completion.choices[0]?.message?.content || ''),
       });
     }
 

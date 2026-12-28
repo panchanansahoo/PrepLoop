@@ -176,6 +176,29 @@ const buildFallbackQuestions = ({ company, stage, interviewType, missingAreas = 
   }));
 };
 
+const GROUNDING_CACHE_TTL_MS = 15 * 60 * 1000;
+const GROUNDING_CACHE_MAX_ENTRIES = 200;
+const groundingQueryCache = new Map();
+
+function getCachedGrounding(key) {
+  const entry = groundingQueryCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > GROUNDING_CACHE_TTL_MS) {
+    groundingQueryCache.delete(key);
+    return null;
+  }
+  return entry.results;
+}
+
+function setCachedGrounding(key, results) {
+  if (!Array.isArray(results) || results.length === 0) return;
+  if (groundingQueryCache.size >= GROUNDING_CACHE_MAX_ENTRIES) {
+    const oldestKey = groundingQueryCache.keys().next().value;
+    if (oldestKey !== undefined) groundingQueryCache.delete(oldestKey);
+  }
+  groundingQueryCache.set(key, { results, ts: Date.now() });
+}
+
 export class InterviewGroundingService {
   static async fetchGroundingContext({
     company,
@@ -200,37 +223,33 @@ export class InterviewGroundingService {
       interviewType === 'full_stack' ||
       interviewType === 'general';
 
-    let results;
-    if (isMultiCategory) {
-      const primaryLimit = Math.max(1, Math.ceil(safeLimit * 0.6));
-      const secondaryLimit = Math.max(1, safeLimit - primaryLimit);
-      const [techQuestions, behavioralQuestions] = await Promise.all([
-        getFilteredQuestions(company, role, 'Technical', normalizedDifficulty),
-        getFilteredQuestions(company, role, 'Behavioral', normalizedDifficulty),
-      ]);
-      const combined = [
-        ...techQuestions.slice(0, primaryLimit),
-        ...behavioralQuestions.slice(0, secondaryLimit),
-      ];
-      const seen = new Set();
-      results = combined.filter((q) => {
-        const key = q.id || q.question;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    } else {
-      results = await getFilteredQuestions(company, role, normalizedStage, normalizedDifficulty);
-    }
-
-    if (results.length === 0) {
-      // Relax stage and difficulty if the initial query is too strict.
-      results = await getFilteredQuestions(company, role, null, null);
-    }
-
-    if (results.length === 0) {
-      // Fallback to role-wide samples to guarantee non-empty retrieval for known roles.
-      results = await getFilteredQuestions(null, role, 'Technical', null);
+    const cacheKey = `${String(company || '*').toLowerCase()}|${String(role || '*').toLowerCase()}|${normalizedStage}|${normalizedDifficulty}|${String(interviewType || 'dsa').toLowerCase()}|${safeLimit}`;
+    let results = getCachedGrounding(cacheKey);
+    if (!results) {
+      if (isMultiCategory) {
+        const primaryLimit = Math.max(1, Math.ceil(safeLimit * 0.6));
+        const secondaryLimit = Math.max(1, safeLimit - primaryLimit);
+        const [techQuestions, behavioralQuestions] = await Promise.all([
+          getFilteredQuestions(company, role, 'Technical', normalizedDifficulty),
+          getFilteredQuestions(company, role, 'Behavioral', normalizedDifficulty),
+        ]);
+        const combined = [
+          ...techQuestions.slice(0, primaryLimit),
+          ...behavioralQuestions.slice(0, secondaryLimit),
+        ];
+        const seen = new Set();
+        results = combined.filter((q) => {
+          const key = q.id || q.question;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      } else {
+        results = await getFilteredQuestions(company, role, normalizedStage, normalizedDifficulty);
+      }
+      if (results.length === 0) results = await getFilteredQuestions(company, role, null, null);
+      if (results.length === 0) results = await getFilteredQuestions(null, role, 'Technical', null);
+      setCachedGrounding(cacheKey, results);
     }
 
     if (results.length === 0) {

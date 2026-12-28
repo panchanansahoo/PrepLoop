@@ -7,7 +7,7 @@
  *   STT: Deepgram Nova-2 → Groq Whisper → { fallback: true }
  */
 import 'dotenv/config';
-import Groq from 'groq-sdk';
+import { getGroqClient } from '../utils/groqClient.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -63,7 +63,7 @@ const providerStats = {
 const PROVIDER_COOLDOWN_MS = 60000; // 1 minute cooldown after failures
 const CIRCUIT_BREAKER_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes circuit breaker for hard errors (403, repeated failures)
 
-const groq = providers.groq ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
+const groq = providers.groq ? getGroqClient() : null;
 
 // ─── Kokoro TTS — lazy-loaded singleton (Promise-based, no polling race) ───
 let _kokoroInstance = null;
@@ -174,8 +174,9 @@ const KOKORO_VOICES = {
 
 
 
-// ── Pre-generated Static Reaction Audio Clips ──
+// ── Pre-generated Static Reaction Audio Clips (preloaded into RAM to eliminate sync disk I/O) ──
 const staticReactionsMap = new Map();
+const staticReactionBuffers = new Map();
 try {
     const staticReactionsPath = path.resolve(__dirname, '../data/pregeneratedReactionLines.json');
     if (fs.existsSync(staticReactionsPath)) {
@@ -183,6 +184,10 @@ try {
         for (const item of lines) {
             const key = item.text.toLowerCase().replace(/[^a-z0-9]/g, '');
             staticReactionsMap.set(key, item.id);
+            const clipPath = path.resolve(__dirname, `../data/static-reactions/${item.id}.mp3`);
+            if (fs.existsSync(clipPath)) {
+                staticReactionBuffers.set(item.id, fs.readFileSync(clipPath));
+            }
         }
     }
 } catch (e) {
@@ -359,17 +364,12 @@ export async function textToSpeech(text, persona = 'friendly', preferredProvider
     const canUseStaticClips = g === 'female' && preferredProvider !== 'browser' && !options?.skipStaticClips;
     if (canUseStaticClips && staticReactionsMap.has(normTextKey)) {
         const clipId = staticReactionsMap.get(normTextKey);
-        const clipPath = path.resolve(__dirname, `../data/static-reactions/${clipId}.mp3`);
-        if (fs.existsSync(clipPath)) {
-            try {
-                const clipBuffer = fs.readFileSync(clipPath);
-                logger.debug('TTS static reaction clip hit', { preview: cleanText.substring(0, 35), clipId });
-                const entry = { audio: clipBuffer, contentType: 'audio/mpeg', provider: 'static-reaction-clip', voice: 'pinned-neural' };
-                setTtsCacheEntry(cacheKey, entry);
-                return entry;
-            } catch {
-                /* fall through to live synthesis */
-            }
+        const clipBuffer = staticReactionBuffers.get(clipId);
+        if (clipBuffer) {
+            logger.debug('TTS static reaction clip hit', { preview: cleanText.substring(0, 35), clipId });
+            const entry = { audio: clipBuffer, contentType: 'audio/mpeg', provider: 'static-reaction-clip', voice: 'pinned-neural' };
+            setTtsCacheEntry(cacheKey, entry);
+            return entry;
         }
     }
 
@@ -870,6 +870,20 @@ async function edgeNeuralTTS(text, persona, gender = 'female') {
         if (isExclamation) pitchHz += 2;
         pitchHz = Math.max(-10, Math.min(10, pitchHz));
         
+        const normSentence = sentence.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (gender === 'female' && staticReactionsMap.has(normSentence)) {
+            const clipBuf = staticReactionBuffers.get(staticReactionsMap.get(normSentence));
+            if (clipBuf && clipBuf.length > 100) return clipBuf;
+        }
+        const sentenceHash = crypto.createHash('sha256').update(sentence).digest('hex');
+        const sentenceCacheKey = `edge_sent:${voice}:${ratePercent}:${pitchHz}:${sentenceHash}`;
+        const cachedSent = ttsAudioCache.get(sentenceCacheKey);
+        if (cachedSent?.audio && cachedSent.audio.length > 100) {
+            ttsAudioCache.delete(sentenceCacheKey);
+            ttsAudioCache.set(sentenceCacheKey, cachedSent);
+            return cachedSent.audio;
+        }
+
         const tts = new EdgeTTS({
             voice,
             lang: 'en-US',
@@ -879,7 +893,11 @@ async function edgeNeuralTTS(text, persona, gender = 'female') {
         });
         
         const buf = await synthesizeEdgeToBuffer(tts, sentence);
-        return buf && buf.length > 100 ? buf : null;
+        if (buf && buf.length > 100) {
+            setTtsCacheEntry(sentenceCacheKey, { audio: buf, contentType: 'audio/mpeg', provider: 'edge', voice });
+            return buf;
+        }
+        return null;
     });
 
     const results = await Promise.all(synthesisPromises);

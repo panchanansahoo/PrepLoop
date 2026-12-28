@@ -250,9 +250,12 @@ describe('Real Failover, One-Scorer-Per-Session & PII Sanitization Verification'
       await deferredJobQueue._processNext();
 
       const scoringRequest = fetchMock.mock.calls.find(([url]) => String(url).startsWith('https://api.groq.com/'));
-      const prompt = JSON.parse(String(scoringRequest?.[1]?.body)).messages[0].content;
-      expect(prompt).toContain('Submitted Code (javascript)');
-      expect(prompt).toContain(code);
+      const messages = JSON.parse(String(scoringRequest?.[1]?.body)).messages;
+      const systemPrompt = messages[0].content;
+      const userPrompt = messages.find((m: { role: string }) => m.role === 'user')?.content ?? '';
+      expect(systemPrompt).not.toContain(code);
+      expect(userPrompt).toContain('Submitted Code (javascript)');
+      expect(userPrompt).toContain(code);
       expect(deferredJobQueue.getJob(turn.jobId!)?.result).toMatchObject({ evalProvider: 'groq', isEstimated: false });
 
       const legacyJob = deferredJobQueue.enqueueScoreTurn({

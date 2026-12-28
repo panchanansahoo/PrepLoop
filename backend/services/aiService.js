@@ -15,6 +15,7 @@ import { InterviewPromptService } from './interviewPromptService.js';
 import { InterviewFollowUpRulesService } from './interviewFollowUpRulesService.js';
 import interviewGroundingService from './interviewGroundingService.js';
 import { canMakeRequest, recordRequest } from '../utils/rateLimitBudget.js';
+import { quotaGuard } from './quotaGuard.js';
 import {
   DEDUP_WINDOW,
   recordUsedProblem,
@@ -145,7 +146,8 @@ export async function analyzeAnswerQuality(answer = '', question = '', interview
 
   // Check Gemini budget before making the call
   const geminiBudget = canMakeRequest('gemini');
-  if (!geminiAi || !geminiBudget.allowed) {
+  const qgCheck = quotaGuard.canUseModel(MODEL_CONFIG.model, 300);
+  if (!geminiAi || !geminiBudget.allowed || !qgCheck.allowed) {
     if (!geminiBudget.allowed) {
       logger.info('analyzeAnswerQuality: Gemini budget exhausted, using heuristic', {
         reason: geminiBudget.reason,
@@ -167,6 +169,8 @@ export async function analyzeAnswerQuality(answer = '', question = '', interview
       }
     });
 
+    const usageMeta = response?.usageMetadata || {};
+    quotaGuard.recordUsage({ provider: 'gemini', model: MODEL_CONFIG.model, promptTokens: Number(usageMeta.promptTokenCount) || 0, completionTokens: Number(usageMeta.candidatesTokenCount) || 0, totalTokens: Number(usageMeta.totalTokenCount) || 300, countTurn: false });
     const raw = response.text || '{}';
     const parsed = JSON.parse(raw);
 
@@ -1612,14 +1616,29 @@ CRITICAL: "input" MUST be a list of arguments. If the function takes exactly ONE
 Ensure the input arguments exactly match the function signature in the starter code.
 Return ONLY the JSON array.`;
 
+  const tcBudget = canMakeRequest('gemini');
+  const tcQgCheck = quotaGuard.canUseModel(MODEL_CONFIG.model, 800);
+  if (!tcBudget.allowed || !tcQgCheck.allowed) return null;
+
   try {
+    recordRequest('gemini');
     const response = await geminiAi.models.generateContent({
-      model: 'gemini-2.5-pro',
+      model: MODEL_CONFIG.model,
       contents: prompt,
       config: {
         temperature: 0.2,
-        responseMimeType: "application/json"
+        responseMimeType: "application/json",
+        abortSignal: AbortSignal.timeout(15000),
       }
+    });
+    const usageMeta = response?.usageMetadata || {};
+    quotaGuard.recordUsage({
+      provider: 'gemini',
+      model: MODEL_CONFIG.model,
+      promptTokens: Number(usageMeta.promptTokenCount) || 0,
+      completionTokens: Number(usageMeta.candidatesTokenCount) || 0,
+      totalTokens: Number(usageMeta.totalTokenCount) || 800,
+      countTurn: false,
     });
 
     const parsed = JSON.parse(response.text || '[]');

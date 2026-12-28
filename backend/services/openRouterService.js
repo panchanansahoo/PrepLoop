@@ -14,15 +14,16 @@ const logger = createLogger('openrouter');
 export const OPENROUTER_API_URL = process.env.OPENROUTER_API_URL || 'https://openrouter.ai/api/v1/chat/completions';
 
 export const OPENROUTER_MODELS = {
-  // Free tier models (dynamically active on OpenRouter gateway)
-  LLAMA_70B_FREE: process.env.OPENROUTER_EVAL_MODEL || 'nvidia/nemotron-3.5-lightning:free',
-  LLAMA_8B_FREE: process.env.OPENROUTER_FAST_MODEL || 'nvidia/nemotron-3.5-lightning:free',
+  // Verified live free tier models (distinct models for diversity & independent rate limits)
+  LLAMA_70B_FREE: process.env.OPENROUTER_EVAL_MODEL || 'google/gemma-4-26b-a4b-it:free',
+  LLAMA_8B_FREE: process.env.OPENROUTER_FAST_MODEL || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
   QWEN_CODER_FREE: process.env.OPENROUTER_CODING_MODEL || 'nvidia/nemotron-3.5-lightning:free',
-  GEMINI_FLASH_FREE: 'google/gemini-2.0-flash-exp:free',
+  NEMOTRON_FREE: 'nvidia/nemotron-3.5-lightning:free',
+  GEMINI_FLASH_FREE: 'google/gemma-4-26b-a4b-it:free',
 
   // Configured defaults
-  DEFAULT_EVAL: process.env.OPENROUTER_EVAL_MODEL || 'nvidia/nemotron-3.5-lightning:free',
-  DEFAULT_FAST: process.env.OPENROUTER_FAST_MODEL || 'nvidia/nemotron-3.5-lightning:free',
+  DEFAULT_EVAL: process.env.OPENROUTER_EVAL_MODEL || 'google/gemma-4-26b-a4b-it:free',
+  DEFAULT_FAST: process.env.OPENROUTER_FAST_MODEL || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
   DEFAULT_CODING: process.env.OPENROUTER_CODING_MODEL || 'nvidia/nemotron-3.5-lightning:free',
 };
 
@@ -59,8 +60,11 @@ export async function createOpenRouterChatCompletion(options = {}, requestOption
     throw new Error('OPENROUTER_API_KEY is not configured or contains placeholder value');
   }
 
-  const { signal: optionsSignal, timeoutMs, ...bodyOptions } = options;
+  const { signal: optionsSignal, timeoutMs, maxRetries, ...bodyOptions } = options;
   const signal = optionsSignal || requestOptions.signal;
+  const resolvedMaxRetries = maxRetries !== undefined
+    ? Math.max(0, Number(maxRetries) || 0)
+    : (requestOptions.maxRetries !== undefined ? Math.max(0, Number(requestOptions.maxRetries) || 0) : 1);
 
   const model = bodyOptions.model || OPENROUTER_MODELS.DEFAULT_EVAL;
   const payload = {
@@ -127,8 +131,8 @@ export async function createOpenRouterChatCompletion(options = {}, requestOption
   const result = await aiCallWithRetry({
     operation,
     serviceName: 'openrouter',
-    timeoutMs: timeoutMs || Number.parseInt(process.env.OPENROUTER_TIMEOUT_MS || '14000', 10),
-    maxRetries: 2,
+    timeoutMs: timeoutMs || requestOptions.timeoutMs || Number.parseInt(process.env.OPENROUTER_TIMEOUT_MS || '10000', 10),
+    maxRetries: resolvedMaxRetries,
   });
   return result;
 }

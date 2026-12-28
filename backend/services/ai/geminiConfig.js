@@ -5,14 +5,16 @@ const logger = createLogger('AIService-Gemini');
 // AI Model Configuration
 // NOTE: gemini-1.5-flash is deprecated (retiring June 2026).
 // Using gemini-2.5-flash — free tier: ~10 RPM, ~250 RPD.
+const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+
 export const MODEL_CONFIG = {
-  model: 'gemini-2.5-flash',
+  model: DEFAULT_GEMINI_MODEL,
   temperature: 0.7, // Balanced creativity vs consistency
   max_tokens: 2048,
 };
 
 export const INTERVIEW_MODEL_CONFIG = {
-  model: 'gemini-2.5-flash',
+  model: DEFAULT_GEMINI_MODEL,
   temperature: 0.8, // Slightly more natural for interviews
   max_tokens: 1500,
 };

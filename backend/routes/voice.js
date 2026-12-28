@@ -19,6 +19,8 @@ import { voiceTtsLimiter, voiceSttLimiter } from '../middleware/apiRateLimiter.j
 import { usageQuota } from '../middleware/usageQuota.ts';
 import { requireValidFileSignature } from '../middleware/uploadProtection.js';
 import nvidiaVoiceService from '../services/nvidiaVoiceService.js';
+import { quotaGuard } from '../services/quotaGuard.js';
+import { stripReasoningTokens } from '../services/openRouterService.js';
 import { getRedisClient } from '../config/redis.ts';
 // SECURITY: isDeepgramAvailable replaces getDeepgramToken — raw keys never leave the server
 
@@ -373,21 +375,36 @@ Rules:
 
         const ANALYZE_TIMEOUT_MS = 8_000; // 8s max for LLM analysis
 
+        const analyzeModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+        if (!quotaGuard.canUseModel(analyzeModel, 350).allowed) {
+            return res.json({ needsFollowUp: false, followUpQuestion: null, clarityScore: 6, specificityScore: 6, starUsed: false });
+        }
         let completion;
         try {
             completion = await groqClient.chat.completions.create({
-                model:       process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b',
-                ...(String(process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
-                messages:    [{ role: 'user', content: analysisPrompt }],
-                temperature: 0.3,
-                max_tokens:  300,
+                model:           analyzeModel,
+                ...(analyzeModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+                messages:        [{ role: 'user', content: analysisPrompt }],
+                response_format: { type: 'json_object' },
+                temperature:     0.3,
+                max_tokens:      350,
             }, { timeout: ANALYZE_TIMEOUT_MS });
         } catch (error) {
             console.error('[voice/analyze-answer] Completion failed:', error.message);
             throw error;
         }
+        quotaGuard.recordUsage({
+            provider: 'groq',
+            model: analyzeModel,
+            promptTokens: completion.usage?.prompt_tokens || 0,
+            completionTokens: completion.usage?.completion_tokens || 0,
+            totalTokens: completion.usage?.total_tokens || null,
+            userId: req.user?.id || null,
+            ip: req.ip || null,
+            countTurn: false,
+        });
 
-        const raw = completion.choices?.[0]?.message?.content?.trim() || '';
+        const raw = stripReasoningTokens(completion.choices?.[0]?.message?.content?.trim() || '');
 
         // Parse JSON from response (handle markdown code blocks)
         const jsonMatch = raw.match(/\{[\s\S]+\}/);

@@ -1,15 +1,13 @@
 import express from 'express';
-import Groq from 'groq-sdk';
 import { authenticateToken } from '../middleware/auth.ts';
 import { aiEndpointsLimiter } from '../middleware/apiRateLimiter.js';
 import { usageQuota } from '../middleware/usageQuota.ts';
 import { aiCallWithRetry } from '../utils/aiClient.js';
+import { getGroqClient } from '../utils/groqClient.js';
+import { quotaGuard, DEGRADATION_MODES } from '../services/quotaGuard.js';
+import { stripReasoningTokens } from '../services/openRouterService.js';
 
 const router = express.Router();
-
-const groq = process.env.GROQ_API_KEY ? new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-}) : null;
 
 const COPILOT_SYSTEM_PROMPT = `You are an expert career coach and interview strategist specializing in tech industry job searches. Your role is to provide actionable, specific advice for:
 
@@ -53,23 +51,25 @@ router.post('/ask', authenticateToken, aiEndpointsLimiter, usageQuota('ai'), asy
       }
     }
 
-    if (!groq) {
-      return res.status(503).json({ 
+    const groq = getGroqClient();
+    const askModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    if (!groq || !quotaGuard.canUseModel(askModel, 900).allowed) {
+      return res.status(503).json({
         error: 'AI service is currently unavailable. Please try again later.',
-        fallback: 'The AI Job Copilot requires the Groq API to be configured.'
+        fallback: 'The AI Job Copilot requires available Groq quota.'
       });
     }
 
     const sanitizedQuery = query.trim().slice(0, 2000);
     const sanitizedContext = typeof context === 'string' ? context.trim().slice(0, 4000) : '';
-    const userMessage = sanitizedContext 
+    const userMessage = sanitizedContext
       ? `Context: ${sanitizedContext}\n\nQuestion: ${sanitizedQuery}`
       : sanitizedQuery;
 
     const completion = await aiCallWithRetry({
       operation: () => groq.chat.completions.create({
-        model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-        ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+        model: askModel,
+        ...(askModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
         messages: [
           { role: 'system', content: COPILOT_SYSTEM_PROMPT },
           { role: 'user', content: userMessage }
@@ -78,11 +78,20 @@ router.post('/ask', authenticateToken, aiEndpointsLimiter, usageQuota('ai'), asy
         max_tokens: 1024,
       }),
       timeoutMs: 15000,
-      maxRetries: 2,
+      maxRetries: 1,
       baseDelayMs: 500
     });
+    quotaGuard.recordUsage({
+      provider: 'groq',
+      model: askModel,
+      promptTokens: completion.usage?.prompt_tokens || 0,
+      completionTokens: completion.usage?.completion_tokens || 0,
+      totalTokens: completion.usage?.total_tokens || null,
+      userId: req.user?.id || null,
+      countTurn: false,
+    });
 
-    const response = completion.choices?.[0]?.message?.content || 'I apologize, but I couldn\'t generate a response. Please try rephrasing your question.';
+    const response = stripReasoningTokens(completion.choices?.[0]?.message?.content || '') || 'I apologize, but I couldn\'t generate a response. Please try rephrasing your question.';
 
     res.json({
       response,
@@ -118,7 +127,11 @@ router.post('/job-fit', authenticateToken, aiEndpointsLimiter, usageQuota('ai'),
       }
     }
 
-    if (!groq) {
+    const groq = getGroqClient();
+    const deepModel = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+    const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    const fitModel = quotaGuard.getCurrentMode({ isNewSession: false }) === DEGRADATION_MODES.NORMAL && quotaGuard.canUseModel(deepModel, 1200).allowed ? deepModel : fastModel;
+    if (!groq || !quotaGuard.canUseModel(fitModel, 1000).allowed) {
       return res.status(503).json({ error: 'AI service is currently unavailable.' });
     }
 
@@ -145,8 +158,8 @@ Keep it concise and actionable.`;
 
     const completion = await aiCallWithRetry({
       operation: () => groq.chat.completions.create({
-        model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-        ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+        model: fitModel,
+        ...(fitModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
         messages: [
           { role: 'system', content: COPILOT_SYSTEM_PROMPT },
           { role: 'user', content: prompt }
@@ -155,8 +168,17 @@ Keep it concise and actionable.`;
         max_tokens: 1024,
       }),
       timeoutMs: 15000,
-      maxRetries: 2,
+      maxRetries: 1,
       baseDelayMs: 500
+    });
+    quotaGuard.recordUsage({
+      provider: 'groq',
+      model: fitModel,
+      promptTokens: completion.usage?.prompt_tokens || 0,
+      completionTokens: completion.usage?.completion_tokens || 0,
+      totalTokens: completion.usage?.total_tokens || null,
+      userId: req.user?.id || null,
+      countTurn: false,
     });
 
     const analysis = completion.choices?.[0]?.message?.content || 'Unable to analyze job fit.';

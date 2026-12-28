@@ -831,7 +831,7 @@ export function normalizeInterviewReport(rawReport, { company, role, stage, qaPa
   };
 }
 
-async function maybeRescoreEarlierTurnsWithFinalScorer({ qaPairs, sessionId }) {
+async function maybeRescoreEarlierTurnsWithFinalScorer({ qaPairs, sessionId, company = 'Tech Company', role = 'Software Engineer', stage = 'Technical', userId = null, ip = null }) {
   if (!Array.isArray(qaPairs) || qaPairs.length < 2) return { hasMixedScorers: false };
 
   const scoredTurns = qaPairs.filter(qa => !qa.isEstimated && !qa.isUnscored && qa.inlineScore !== null && qa.inlineScore !== undefined && qa.evalProvider);
@@ -854,24 +854,36 @@ async function maybeRescoreEarlierTurnsWithFinalScorer({ qaPairs, sessionId }) {
 
   if (budgetCheck.allowed) {
     logger.info(`[Evaluation] Budget allows re-scoring ${discordantTurns.length} earlier turns with final scorer ${finalModel || finalProvider}...`);
-    for (const qa of discordantTurns) {
-      try {
-        const rescored = await callTurnScoring({
-          previousQuestion: qa.question,
-          userAnswer: qa.answer,
-          stage: qa.stage || 'Technical',
-          sessionId,
-        });
-        if (rescored && rescored.score !== null && rescored.score !== undefined && !rescored.isEstimated) {
-          qa.inlineScore = rescored.score;
-          qa.evalProvider = rescored.evalProvider;
-          qa.evalModelUsed = rescored.evalModelUsed;
-          qa.isRescoredWithFinalModel = true;
-          qa.feedback = rescored.feedback;
-        }
-      } catch (err) {
-        logger.warn(`[Evaluation] Re-scoring turn Q${qa.questionNumber} skipped:`, err.message);
-      }
+    const CONCURRENCY = 3;
+    for (let i = 0; i < discordantTurns.length; i += CONCURRENCY) {
+      await Promise.allSettled(
+        discordantTurns.slice(i, i + CONCURRENCY).map(async (qa) => {
+          try {
+            const rescored = await callTurnScoring({
+              previousQuestion: qa.question,
+              userAnswer: qa.answer,
+              code: qa.code || '',
+              codeLanguage: qa.codeLanguage || '',
+              company,
+              role,
+              stage: qa.stage || stage || 'Technical',
+              difficultyTag: qa.difficultyTag || qa.difficulty || 'medium',
+              sessionId,
+              userId,
+              ip,
+            });
+            if (rescored && rescored.score !== null && rescored.score !== undefined && !rescored.isEstimated) {
+              qa.inlineScore = rescored.score;
+              qa.evalProvider = rescored.evalProvider;
+              qa.evalModelUsed = rescored.evalModelUsed;
+              qa.isRescoredWithFinalModel = true;
+              qa.feedback = rescored.feedback;
+            }
+          } catch (err) {
+            logger.warn(`[Evaluation] Re-scoring turn Q${qa.questionNumber} skipped:`, err.message);
+          }
+        })
+      );
     }
   } else {
     logger.info(`[Evaluation] Budget tight; enqueuing deferred re-scoring for discordant turns.`);
@@ -940,7 +952,7 @@ function computeReportCacheKey({ sessionId, conversation, focusArea = '', userId
   return null;
 }
 
-async function generateInterviewReport({ company, role, stage, conversation, sessionScores = [], speechHistory = [], sessionId = null, focusArea = '', userId = null }) {
+async function generateInterviewReport({ company, role, stage, conversation, sessionScores = [], speechHistory = [], sessionId = null, focusArea = '', userId = null, ip = null }) {
   const cacheKey = computeReportCacheKey({ sessionId, conversation, focusArea, userId });
   const cachedReport = getCachedReport(cacheKey);
   if (cachedReport) {
@@ -948,7 +960,7 @@ async function generateInterviewReport({ company, role, stage, conversation, ses
   }
 
   const qaPairs = extractInterviewQaPairs(conversation);
-  const cascadeInfo = await maybeRescoreEarlierTurnsWithFinalScorer({ qaPairs, sessionId });
+  const cascadeInfo = await maybeRescoreEarlierTurnsWithFinalScorer({ qaPairs, sessionId, company, role, stage, userId, ip });
   const fallbackReport = buildDeterministicInterviewReport({ company, role, stage, qaPairs, sessionScores, speechHistory, focusArea });
   fallbackReport.hasMixedScorers = cascadeInfo.hasMixedScorers;
   fallbackReport.scorerTransitionTurn = cascadeInfo.transitionTurn || null;
@@ -972,6 +984,8 @@ async function generateInterviewReport({ company, role, stage, conversation, ses
       speechHistory,
       sessionId,
       focusArea,
+      userId,
+      ip,
     });
 
     if (reportData?.isDeferred) {
@@ -1013,7 +1027,7 @@ router.post('/evaluate', optionalAuth, async (req, res) => {
   const { company, role, stage, conversation, sessionScores, speechHistory, sessionId, focusArea = '' } = req.body || {};
 
   try {
-    const report = await generateInterviewReport({ company, role, stage, conversation, sessionScores, speechHistory, sessionId, focusArea, userId: req.user?.id || null });
+    const report = await generateInterviewReport({ company, role, stage, conversation, sessionScores, speechHistory, sessionId, focusArea, userId: req.user?.id || null, ip: req.ip || null });
     res.json(report);
   } catch (error) {
     console.error('Evaluation error:', error.message);
@@ -1027,7 +1041,7 @@ router.post('/detailed-report', optionalAuth, async (req, res) => {
   const { company, role, stage, conversation, sessionScores, speechHistory, sessionId, focusArea = '' } = req.body || {};
 
   try {
-    const report = await generateInterviewReport({ company, role, stage, conversation, sessionScores, speechHistory, sessionId, focusArea, userId: req.user?.id || null });
+    const report = await generateInterviewReport({ company, role, stage, conversation, sessionScores, speechHistory, sessionId, focusArea, userId: req.user?.id || null, ip: req.ip || null });
     res.json(report);
   } catch (error) {
     console.error('Detailed report error:', error.message);

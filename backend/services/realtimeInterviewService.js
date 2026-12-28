@@ -12,7 +12,8 @@ import InterviewFollowUpRulesService from './interviewFollowUpRulesService.js';
 import { InterviewPromptService } from './interviewPromptService.js';
 import ProactiveSuggestionService from './interviewSuggestionService.js';
 import { evaluateFresherAnswer } from './interviewAnswerEvaluator.js';
-import { callTurnScoring } from './llmRouter.js';
+import { callTurnScoring, callFastTextCompletion } from './llmRouter.js';
+import { stripReasoningTokens } from './openRouterService.js';
 import quotaGuard, { DEGRADATION_MODES } from './quotaGuard.js';
 import { interviewTelemetryService } from './interviewTelemetryService.js';
 import { createLogger } from '../utils/structuredLogger.js';
@@ -36,22 +37,6 @@ export function safeSend(ws, payload) {
     console.warn('[RealtimeInterview] safeSend failed:', err?.message);
     return false;
   }
-}
-
-// Lazy-initialize Groq to avoid duplicate SDK instances across the process.
-// Uses a promise-based singleton so the first call initializes, subsequent calls reuse.
-let _groqPromise = null;
-function getGroqClient() {
-  if (_groqPromise) return _groqPromise;
-  _groqPromise = (async () => {
-    try {
-      const { default: Groq } = await import('groq-sdk');
-      return process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
-    } catch {
-      return null;
-    }
-  })();
-  return _groqPromise;
 }
 
 export const DEFAULT_RECONNECT_TTL_MS = 60_000;
@@ -959,11 +944,6 @@ class RealtimeInterviewService {
       return this.getFallbackQuestion(context);
     }
 
-    const groq = await getGroqClient();
-    if (!groq) {
-      return this.getFallbackQuestion(context);
-    }
-
     try {
       const difficulty = context.currentDifficulty || context.difficulty || 'medium';
       const prompt = `You are a ${context.company} interviewer conducting a ${context.stage} interview for a ${context.role} position at difficulty level ${difficulty}.
@@ -977,26 +957,17 @@ Rules:
 
 Question:`;
 
-      const completion = await groq.chat.completions.create({
-        model: fastModel,
-        ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+      const completion = await callFastTextCompletion({
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.7,
-        max_tokens: 300,
-      }, { signal: AbortSignal.timeout(6000) });
-
-      quotaGuard.recordUsage({
-        provider: 'groq',
-        model: fastModel,
-        promptTokens: completion.usage?.prompt_tokens || 0,
-        completionTokens: completion.usage?.completion_tokens || 0,
-        totalTokens: completion.usage?.total_tokens || null,
+        maxTokens: 300,
+        timeoutMs: 5000,
         userId: context?.userId || null,
+        countTurn: false,
       });
 
-      return completion.choices[0]?.message?.content?.trim() || this.getFallbackQuestion(context);
+      return stripReasoningTokens(completion?.content || '').trim() || this.getFallbackQuestion(context);
     } catch (err) {
-      quotaGuard.markProviderFailing(fastModel, 60_000);
       if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
         interviewTelemetryService.logEvent('interview.turn.llm_timeout', {
           model: fastModel,
@@ -1011,11 +982,7 @@ Question:`;
   async generateNextQuestion(context, followUpDecision = null) {
     const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
     const mode = quotaGuard.getCurrentMode({ isNewSession: false });
-    const modelCheck = quotaGuard.canUseModel(fastModel, 450);
-    const groq = (mode === DEGRADATION_MODES.WAITLIST || mode === DEGRADATION_MODES.MINIMAL || !modelCheck.allowed)
-      ? null
-      : await getGroqClient();
-    if (!groq) {
+    if (mode === DEGRADATION_MODES.WAITLIST || mode === DEGRADATION_MODES.MINIMAL) {
       const fallback = this.getFallbackQuestion(context);
       if (followUpDecision?.recoveryPhrase && !fallback.includes(followUpDecision.recoveryPhrase)) {
         return `${followUpDecision.recoveryPhrase} ${fallback}`;
@@ -1085,27 +1052,19 @@ Next question:`;
         content: m.content,
       }));
 
-      const completion = await groq.chat.completions.create({
-        model: fastModel,
-        ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+      const completion = await callFastTextCompletion({
         messages: [
           ...recentConversation,
           { role: 'user', content: prompt },
         ],
         temperature: 0.7,
-        max_tokens: 300,
-      }, { signal: AbortSignal.timeout(6000) });
-
-      quotaGuard.recordUsage({
-        provider: 'groq',
-        model: fastModel,
-        promptTokens: completion.usage?.prompt_tokens || 0,
-        completionTokens: completion.usage?.completion_tokens || 0,
-        totalTokens: completion.usage?.total_tokens || null,
+        maxTokens: 300,
+        timeoutMs: 5000,
         userId: context?.userId || null,
+        countTurn: false,
       });
 
-      const rawContent = completion.choices[0]?.message?.content?.trim();
+      const rawContent = stripReasoningTokens(completion?.content || '').trim();
       let generated = '';
       if (rawContent && (rawContent.startsWith('{') || rawContent.includes('"message"'))) {
         try {
@@ -1123,7 +1082,6 @@ Next question:`;
       }
       return generated;
     } catch (err) {
-      quotaGuard.markProviderFailing(fastModel, 60_000);
       if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
         interviewTelemetryService.logEvent('interview.turn.llm_timeout', {
           model: fastModel,

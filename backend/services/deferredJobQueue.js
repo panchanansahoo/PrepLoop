@@ -216,6 +216,10 @@ class DeferredJobQueue {
       });
     }
 
+    setImmediate(() => {
+      this._processNext().catch(() => {});
+    });
+
     return {
       jobId,
       status: JOB_STATUS.PENDING,

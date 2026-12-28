@@ -1,4 +1,6 @@
 import { aiCallWithRetry } from '../utils/aiClient.js';
+import { quotaGuard, DEGRADATION_MODES } from './quotaGuard.js';
+import { stripReasoningTokens } from './openRouterService.js';
 import { safeJsonParse } from './interviewPersonaService.js';
 
 function clampScore(value, fallback = 0) {
@@ -383,11 +385,17 @@ async function generateInterviewReport({ company, role, stage, conversation, ses
   }).join('\n\n');
 
   try {
+    const deepModel = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+    const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    const reportModel = quotaGuard.getCurrentMode({ isNewSession: false }) === DEGRADATION_MODES.NORMAL && quotaGuard.canUseModel(deepModel, 1500).allowed ? deepModel : fastModel;
+    if (!quotaGuard.canUseModel(reportModel, 1200).allowed) {
+      throw new Error('Report quota exhausted');
+    }
     const completion = await aiCallWithRetry({
       operation: () =>
         groq.chat.completions.create({
-          model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-          ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+          model: reportModel,
+          ...(reportModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
           messages: [
             {
               role: 'system',
@@ -443,14 +451,23 @@ Return valid JSON with this shape:
             }
           ],
           response_format: { type: 'json_object' },
-          temperature: 0.3
+          temperature: 0.3,
+          max_tokens: 1800,
         }),
       timeoutMs: 12000,
-      maxRetries: 2,
+      maxRetries: 1,
       baseDelayMs: 250,
     });
 
-    const parsed = safeJsonParse(completion.choices?.[0]?.message?.content || '');
+    quotaGuard.recordUsage({
+      provider: 'groq',
+      model: reportModel,
+      promptTokens: completion.usage?.prompt_tokens || 0,
+      completionTokens: completion.usage?.completion_tokens || 0,
+      totalTokens: completion.usage?.total_tokens || null,
+      countTurn: false,
+    });
+    const parsed = safeJsonParse(stripReasoningTokens(completion.choices?.[0]?.message?.content || ''));
     if (!parsed) throw new Error('Failed to parse interview report');
     return normalizeInterviewReport(
       {

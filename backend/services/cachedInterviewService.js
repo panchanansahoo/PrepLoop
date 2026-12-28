@@ -54,28 +54,18 @@ export class CachedInterviewService {
       totalQuestions
     );
 
-    // Cache the full session when available, with unified user_id
     const cacheKey = `interview_session_${result.sessionId}`;
-    try {
-      const fullSession = await InterviewSimulatorService.getInterviewSession(result.sessionId, userId);
-      interviewCache.set(cacheKey, {
-        ...fullSession,
-        user_id: fullSession?.user_id ?? userId,
-        userId,
-      });
-    } catch {
-      interviewCache.set(cacheKey, {
-        id: result.sessionId,
-        sessionId: result.sessionId,
-        user_id: userId,
-        userId,
-        interview_type: interviewType,
-        difficulty_level: difficulty,
-        company_focus: companyFocus,
-        stage: result.stage,
-        stageLabel: result.stageLabel,
-      });
-    }
+    interviewCache.set(cacheKey, {
+      id: result.sessionId,
+      sessionId: result.sessionId,
+      user_id: userId,
+      userId,
+      interview_type: interviewType,
+      difficulty_level: difficulty,
+      company_focus: companyFocus,
+      stage: result.stage,
+      stageLabel: result.stageLabel,
+    });
 
     return result;
   }
@@ -93,33 +83,19 @@ export class CachedInterviewService {
         interviewMode
       );
 
-      // Update cache with latest full session state
       const cacheKey = `interview_session_${sessionId}`;
-      try {
-        const updatedSession = await InterviewSimulatorService.getInterviewSession(sessionId, userId);
-        interviewCache.set(cacheKey, {
-          ...updatedSession,
-          user_id: updatedSession?.user_id ?? userId,
-          userId,
-          stage: result.stage,
-          stageLabel: result.stageLabel,
-          current_scores: result.current_scores,
-          continueInterview: result.continueInterview,
-        });
-      } catch {
-        const existing = interviewCache.get(cacheKey) || {};
-        interviewCache.set(cacheKey, {
-          ...existing,
-          id: sessionId,
-          sessionId,
-          user_id: userId,
-          userId,
-          stage: result.stage,
-          stageLabel: result.stageLabel,
-          current_scores: result.current_scores,
-          continueInterview: result.continueInterview,
-        });
-      }
+      const existing = interviewCache.get(cacheKey) || {};
+      interviewCache.set(cacheKey, {
+        ...existing,
+        id: sessionId,
+        sessionId,
+        user_id: userId,
+        userId,
+        stage: result.stage,
+        stageLabel: result.stageLabel,
+        current_scores: result.current_scores,
+        continueInterview: result.continueInterview,
+      });
 
       return result;
     } catch (_error) {

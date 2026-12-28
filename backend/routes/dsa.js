@@ -7,10 +7,11 @@ import { all425Problems } from '../data/allProblems.js';
 import { aiCallWithRetry } from '../utils/aiClient.js';
 import { sanitizeDocumentForPrompt, fenceUntrustedContent } from '../utils/promptInjectionGuard.js';
 import cacheManager from '../utils/cacheManager.js';
-import Groq from 'groq-sdk';
+import { getGroqClient } from '../utils/groqClient.js';
+import { quotaGuard } from '../services/quotaGuard.js';
+import { stripReasoningTokens } from '../services/openRouterService.js';
 
 const router = express.Router();
-const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
 
 const slugifyProblemTitle = (value = '') =>
   value
@@ -82,7 +83,9 @@ const buildFallbackSolution = async (problem) => {
   const fallback = FALLBACK_SOLUTIONS[String(problem?.title || '').toLowerCase()];
   if (fallback) return fallback;
 
-  if (!groq) return null;
+  const groq = getGroqClient();
+  const solModel = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+  if (!groq || !quotaGuard.canUseModel(solModel, 1500).allowed) return null;
 
   const safeTitle = sanitizeDocumentForPrompt(String(problem?.title || ''), 200);
   const safeDescription = sanitizeDocumentForPrompt(String(problem?.description || ''), 1500);
@@ -113,9 +116,17 @@ ${safeDescription}
     baseDelayMs: 250,
   });
 
+  quotaGuard.recordUsage({
+    provider: 'groq',
+    model: solModel,
+    promptTokens: completion.usage?.prompt_tokens || 0,
+    completionTokens: completion.usage?.completion_tokens || 0,
+    totalTokens: completion.usage?.total_tokens || null,
+    countTurn: false,
+  });
   let parsed;
   try {
-    const raw = completion.choices?.[0]?.message?.content || '';
+    const raw = stripReasoningTokens(completion.choices?.[0]?.message?.content || '');
     parsed = JSON.parse(raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, ''));
   } catch {
     return null;
@@ -514,10 +525,15 @@ Guidelines:
 
     const userMessageContent = contextParts.join('\n\n');
 
+    const groq = getGroqClient();
+    const chatModel = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+    if (!groq || !quotaGuard.canUseModel(chatModel, 1500).allowed) {
+      return res.json({ response: 'AI assistance is temporarily unavailable due to rate limits. Please try again shortly.', degraded: true });
+    }
     const completion = await aiCallWithRetry({
       operation: () => groq.chat.completions.create({
-        model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-    ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+        model: chatModel,
+        ...(chatModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userMessageContent },
@@ -526,11 +542,20 @@ Guidelines:
         max_tokens: 2048,
       }),
       timeoutMs: 15000,
-      maxRetries: 2,
+      maxRetries: 1,
       baseDelayMs: 250,
     });
+    quotaGuard.recordUsage({
+      provider: 'groq',
+      model: chatModel,
+      promptTokens: completion.usage?.prompt_tokens || 0,
+      completionTokens: completion.usage?.completion_tokens || 0,
+      totalTokens: completion.usage?.total_tokens || null,
+      userId: req.user?.id || null,
+      countTurn: false,
+    });
 
-    const responseContent = completion.choices?.[0]?.message?.content || '';
+    const responseContent = stripReasoningTokens(completion.choices?.[0]?.message?.content || '');
 
     res.json({ response: responseContent });
   } catch (error) {

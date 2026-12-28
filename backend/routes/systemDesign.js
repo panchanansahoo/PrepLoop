@@ -1,14 +1,12 @@
 import express from 'express';
-import Groq from 'groq-sdk';
 import { authenticateToken } from '../middleware/auth.ts';
 import { aiCallWithRetry } from '../utils/aiClient.js';
 import { sanitizeDocumentForPrompt, fenceUntrustedContent } from '../utils/promptInjectionGuard.js';
+import { getGroqClient } from '../utils/groqClient.js';
+import { quotaGuard, DEGRADATION_MODES } from '../services/quotaGuard.js';
+import { stripReasoningTokens } from '../services/openRouterService.js';
 
 const router = express.Router();
-
-const groq = process.env.GROQ_API_KEY ? new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-}) : null;
 
 function formatComponents(components) {
   if (Array.isArray(components)) {
@@ -126,10 +124,17 @@ router.post('/feedback', authenticateToken, async (req, res) => {
       });
     }
 
+    const groq = getGroqClient();
+    const deepModel = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+    const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    const model = quotaGuard.getCurrentMode({ isNewSession: false }) === DEGRADATION_MODES.NORMAL && quotaGuard.canUseModel(deepModel, 1200).allowed ? deepModel : fastModel;
+    if (!groq || !quotaGuard.canUseModel(model, 1000).allowed) {
+      return res.json({ feedback: { strengths: ['Design submitted'], improvements: ['Consider adding caching and replication'], score: 75, detailedFeedback: 'AI analysis temporarily unavailable.' } });
+    }
     const completion = await aiCallWithRetry({
       operation: () => groq.chat.completions.create({
-        model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-        ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+        model,
+        ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
         messages: [
           {
             role: 'system',
@@ -142,16 +147,26 @@ router.post('/feedback', authenticateToken, async (req, res) => {
             content: `Topic: ${title}\nDescription: ${description}${requirementsText ? `\nRequirements:\n${sanitizeDocumentForPrompt(requirementsText, 2000)}` : ''}\n\nUser's Design:\n${fenceUntrustedContent(design || 'Not specified', 'candidate_design', 6000)}\n\nComponents used: ${sanitizeDocumentForPrompt(componentsText, 1000)}\n\nProvide feedback.`
           }
         ],
-        response_format: { type: 'json_object' }
+        response_format: { type: 'json_object' },
+        max_tokens: 1200,
       }),
       timeoutMs: 12000,
-      maxRetries: 2,
+      maxRetries: 1,
       baseDelayMs: 250
+    });
+    quotaGuard.recordUsage({
+      provider: 'groq',
+      model,
+      promptTokens: completion.usage?.prompt_tokens || 0,
+      completionTokens: completion.usage?.completion_tokens || 0,
+      totalTokens: completion.usage?.total_tokens || null,
+      userId: req.user?.id || null,
+      countTurn: false,
     });
 
     let feedback;
     try {
-      const raw = completion.choices?.[0]?.message?.content || '';
+      const raw = stripReasoningTokens(completion.choices?.[0]?.message?.content || '');
       feedback = JSON.parse(raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, ''));
     } catch {
       feedback = { strengths: ['Design submitted'], improvements: ['Try again for detailed analysis'], score: 70, detailedFeedback: 'AI analysis temporarily unavailable.' };
@@ -172,7 +187,9 @@ router.post('/diagram-explain', authenticateToken, async (req, res) => {
   }
 
   try {
-    if (!groq) {
+    const groq = getGroqClient();
+    const fastModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    if (!groq || !quotaGuard.canUseModel(fastModel, 800).allowed) {
       return res.json({
         explanation: 'Your system design includes key components for scalability and reliability. Consider adding monitoring and logging systems.'
       });
@@ -180,8 +197,8 @@ router.post('/diagram-explain', authenticateToken, async (req, res) => {
 
     const completion = await aiCallWithRetry({
       operation: () => groq.chat.completions.create({
-        model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-        ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+        model: fastModel,
+        ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
         messages: [
           {
             role: 'system',
@@ -191,15 +208,25 @@ router.post('/diagram-explain', authenticateToken, async (req, res) => {
             role: 'user',
             content: `Explain this system design:\nComponents: ${sanitizeDocumentForPrompt(componentsText, 1000)}\nDiagram description:\n${fenceUntrustedContent(diagram || '', 'candidate_diagram', 6000)}`
           }
-        ]
+        ],
+        max_tokens: 800,
       }),
       timeoutMs: 12000,
-      maxRetries: 2,
+      maxRetries: 1,
       baseDelayMs: 250
+    });
+    quotaGuard.recordUsage({
+      provider: 'groq',
+      model: fastModel,
+      promptTokens: completion.usage?.prompt_tokens || 0,
+      completionTokens: completion.usage?.completion_tokens || 0,
+      totalTokens: completion.usage?.total_tokens || null,
+      userId: req.user?.id || null,
+      countTurn: false,
     });
 
     res.json({
-      explanation: completion.choices?.[0]?.message?.content || 'Unable to generate diagram explanation.'
+      explanation: stripReasoningTokens(completion.choices?.[0]?.message?.content || '') || 'Unable to generate diagram explanation.'
     });
   } catch (error) {
     console.error('Diagram explanation error:', error);

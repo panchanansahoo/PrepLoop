@@ -20,6 +20,7 @@
  */
 import { createLogger } from '../utils/structuredLogger.js';
 import { supabaseAdmin } from '../db/supabaseClient.js';
+import { getUpstashRedisClient } from '../config/upstashRedis.js';
 
 const logger = createLogger('quota-guard');
 
@@ -101,6 +102,18 @@ export const MODEL_BUDGETS = {
     maxTokensPerDay: Number(process.env.GROQ_120B_DAILY_TOKEN_LIMIT) || 50_000,
     maxRequestsPerMinute: 15,
   },
+  'gemini-2.5-flash': {
+    provider: 'gemini',
+    label: 'Google AI Studio (Gemini 2.5 Flash)',
+    maxTokensPerDay: Number(process.env.GEMINI_DAILY_TOKEN_LIMIT) || 50_000,
+    maxRequestsPerMinute: 10,
+  },
+  'gemini-2.5-flash-lite': {
+    provider: 'gemini',
+    label: 'Google AI Studio (Gemini 2.5 Flash Lite)',
+    maxTokensPerDay: Number(process.env.GEMINI_DAILY_TOKEN_LIMIT) || 50_000,
+    maxRequestsPerMinute: 15,
+  },
   'gemini-3.5-flash-lite': {
     provider: 'gemini',
     label: 'Google AI Studio (Gemini 3.5 Flash Lite)',
@@ -124,6 +137,18 @@ export const MODEL_BUDGETS = {
     label: 'OpenRouter Nemotron:free',
     maxTokensPerDay: Number(process.env.OPENROUTER_NEMOTRON_DAILY_LIMIT) || 40_000,
     maxRequestsPerMinute: 20, // Real OpenRouter free limit is 20 RPM
+  },
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free': {
+    provider: 'openrouter',
+    label: 'OpenRouter Nemotron Nano Reasoning:free',
+    maxTokensPerDay: Number(process.env.OPENROUTER_8B_DAILY_LIMIT) || 30_000,
+    maxRequestsPerMinute: 20,
+  },
+  'google/gemma-4-26b-a4b-it:free': {
+    provider: 'openrouter',
+    label: 'OpenRouter Gemma 4 26B:free',
+    maxTokensPerDay: Number(process.env.OPENROUTER_70B_DAILY_LIMIT) || 30_000,
+    maxRequestsPerMinute: 20,
   },
 };
 
@@ -175,6 +200,7 @@ class QuotaGuard {
     // Debounced Supabase sync timer (15s batching window prevents Supabase write exhaustion)
     this._syncTimer = null;
     this.isSyncing = false;
+    this._dirty = false;
 
     // Manual test override
     this.modeOverride = null;
@@ -225,7 +251,9 @@ class QuotaGuard {
    * Persists current daily quota state to Supabase Postgres.
    */
   async syncToSupabase() {
-    if (!supabaseAdmin) return;
+    if (!supabaseAdmin || this.isSyncing || !this._dirty) return;
+    this.isSyncing = true;
+    this._dirty = false;
     try {
       const today = this.currentDateKey;
       const userUsageObj = {};
@@ -269,11 +297,15 @@ class QuotaGuard {
         logger.debug(`[QuotaGuard] Synced state to Supabase for ${today} (${this.totalTokensToday} tokens)`);
       }
     } catch (err) {
+      this._dirty = true;
       logger.warn('[QuotaGuard] Failed to sync state to Supabase:', err.message);
+    } finally {
+      this.isSyncing = false;
     }
   }
 
   _queueSync() {
+    this._dirty = true;
     if (this._syncTimer) return;
     this._syncTimer = setTimeout(async () => {
       this._syncTimer = null;
@@ -370,6 +402,65 @@ class QuotaGuard {
       logger.info(`[QuotaGuard] Successfully restored state from Supabase for ${today}: ${this.totalTokensToday} tokens loaded.`);
     } catch (err) {
       logger.warn('[QuotaGuard] Boot state restore skipped:', err.message);
+    }
+
+    await this.loadFromRedis();
+  }
+
+  _redisKey(suffix) {
+    return `preploop:quota:${this.currentDateKey}:${suffix}`;
+  }
+
+  _mirrorRedisIncr(increments = []) {
+    const redis = getUpstashRedisClient();
+    if (!redis || increments.length === 0) return;
+    try {
+      const pipe = redis.pipeline();
+      const ttlSeconds = 48 * 3600;
+      for (const [suffix, delta] of increments) {
+        if (!delta) continue;
+        const key = this._redisKey(suffix);
+        pipe.incrby(key, Math.round(delta));
+        pipe.expire(key, ttlSeconds);
+      }
+      pipe.exec().catch((err) => {
+        logger.debug('[QuotaGuard] Redis atomic incr skipped:', err?.message);
+      });
+    } catch (err) {
+      logger.debug('[QuotaGuard] Redis pipeline skipped:', err?.message);
+    }
+  }
+
+  async loadFromRedis() {
+    const redis = getUpstashRedisClient();
+    if (!redis) return;
+    try {
+      const total = Number(await redis.get(this._redisKey('total_tokens'))) || 0;
+      if (total > this.totalTokensToday) {
+        this.totalTokensToday = total;
+      }
+      const modelKeys = Object.keys(MODEL_BUDGETS);
+      const providerKeys = Object.keys(PROVIDER_BUDGETS);
+      const keys = [
+        ...modelKeys.map((m) => this._redisKey(`model:${m}`)),
+        ...providerKeys.map((p) => this._redisKey(`provider:${p}`)),
+      ];
+      if (keys.length > 0) {
+        const vals = await redis.mget(...keys);
+        modelKeys.forEach((m, i) => {
+          const v = Number(vals?.[i]) || 0;
+          if (!this.modelCounters[m]) this.modelCounters[m] = { dailyTokens: 0, minuteWindow: [] };
+          this.modelCounters[m].dailyTokens = Math.max(this.modelCounters[m].dailyTokens, v);
+        });
+        providerKeys.forEach((p, i) => {
+          const v = Number(vals?.[modelKeys.length + i]) || 0;
+          if (!this.providerCounters[p]) this.providerCounters[p] = { dailyTokens: 0, minuteWindow: [] };
+          this.providerCounters[p].dailyTokens = Math.max(this.providerCounters[p].dailyTokens, v);
+        });
+      }
+      logger.debug(`[QuotaGuard] Hydrated counters from Upstash Redis for ${this.currentDateKey} (total: ${this.totalTokensToday})`);
+    } catch (err) {
+      logger.debug('[QuotaGuard] Redis boot hydrate skipped:', err?.message);
     }
   }
 
@@ -471,6 +562,50 @@ class QuotaGuard {
   }
 
   /**
+   * Pulls per-user/IP counters from Upstash Redis and merges via Math.max so caps stay consistent across instances.
+   */
+  async hydrateUserCapFromRedis({ userId = null, ip = null } = {}) {
+    const redis = getUpstashRedisClient();
+    if (!redis || (!userId && !ip)) return;
+    try {
+      const today = this.currentDateKey;
+      const keys = [];
+      if (userId) keys.push(this._redisKey(`user:${userId}:interviews`), this._redisKey(`user:${userId}:turns`));
+      const ipScope = userId ? 'ip' : 'guest';
+      if (ip) keys.push(this._redisKey(`${ipScope}:${ip}:interviews`), this._redisKey(`${ipScope}:${ip}:turns`));
+      const vals = await redis.mget(...keys);
+      let idx = 0;
+      if (userId) {
+        const ri = Number(vals?.[idx++]) || 0;
+        const rt = Number(vals?.[idx++]) || 0;
+        const cur = this.userCounters.get(userId);
+        const bi = cur?.dateKey === today ? cur.interviews : 0;
+        const bt = cur?.dateKey === today ? cur.turns : 0;
+        if (ri > bi || rt > bt) this.userCounters.set(userId, { interviews: Math.max(bi, ri), turns: Math.max(bt, rt), dateKey: today });
+      }
+      if (ip) {
+        const targetMap = userId ? this.ipCounters : this.guestIpCounters;
+        const ri = Number(vals?.[idx++]) || 0;
+        const rt = Number(vals?.[idx++]) || 0;
+        const cur = targetMap.get(ip);
+        const bi = cur?.dateKey === today ? cur.interviews : 0;
+        const bt = cur?.dateKey === today ? cur.turns : 0;
+        if (ri > bi || rt > bt) targetMap.set(ip, { interviews: Math.max(bi, ri), turns: Math.max(bt, rt), dateKey: today });
+      }
+    } catch (err) {
+      logger.debug('[QuotaGuard] Redis user cap hydrate skipped:', err?.message);
+    }
+  }
+
+  /**
+   * Async distributed cap check for routes requiring strict cross-instance enforcement.
+   */
+  async checkUserCapDistributed(userOrOptions = {}) {
+    await this.hydrateUserCapFromRedis(this._normalizeUserArg(userOrOptions));
+    return this.checkUserCap(userOrOptions);
+  }
+
+  /**
    * Checks user cap with IP abuse ceiling protection.
    * Campus / office NAT networks are protected via high ceiling IP limits.
    */
@@ -566,6 +701,10 @@ class QuotaGuard {
       targetIpMap.set(ip, ipEntry);
     }
 
+    const redisIncrements = [['total_interviews', 1]];
+    if (userId) redisIncrements.push([`user:${userId}:interviews`, 1]);
+    if (ip) redisIncrements.push([`${userId ? 'ip' : 'guest' }:${ip}:interviews`, 1]);
+    this._mirrorRedisIncr(redisIncrements);
     this._queueSync();
   }
 
@@ -590,6 +729,10 @@ class QuotaGuard {
       targetIpMap.set(ip, ipEntry);
     }
 
+    const redisIncrements = [['total_turns', 1]];
+    if (userId) redisIncrements.push([`user:${userId}:turns`, 1]);
+    if (ip) redisIncrements.push([`${userId ? 'ip' : 'guest'}:${ip}:turns`, 1]);
+    this._mirrorRedisIncr(redisIncrements);
     this._queueSync();
   }
 
@@ -660,7 +803,7 @@ class QuotaGuard {
     return { allowed: true };
   }
 
-  recordUsage({ provider, model, promptTokens = 0, completionTokens = 0, totalTokens = null, userId = null, ip = null }) {
+  recordUsage({ provider, model, promptTokens = 0, completionTokens = 0, totalTokens = null, userId = null, ip = null, countTurn = true }) {
     this._checkRollover();
     const sumTokens = promptTokens + completionTokens;
     const consumed = totalTokens ?? (sumTokens > 0 ? sumTokens : 350);
@@ -681,9 +824,14 @@ class QuotaGuard {
       this.clearProviderFailure(provider);
     }
 
-    if (userId || ip) {
+    if (countTurn && (userId || ip)) {
       this.recordUserTurn({ userId, ip });
     }
+
+    const redisIncrements = [['total_tokens', consumed]];
+    if (model) redisIncrements.push([`model:${model}`, consumed]);
+    if (provider) redisIncrements.push([`provider:${provider}`, consumed]);
+    this._mirrorRedisIncr(redisIncrements);
 
     this._queueSync();
 

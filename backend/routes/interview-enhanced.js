@@ -1,16 +1,18 @@
 import express from 'express';
 import crypto from 'crypto';
-import Groq from 'groq-sdk';
 import { supabaseAdmin } from '../db/supabaseClient.js';
 import { authenticateToken } from '../middleware/auth.ts';
 import { aiCallWithRetry } from '../utils/aiClient.js';
+import { getGroqClient } from '../utils/groqClient.js';
+import { quotaGuard } from '../services/quotaGuard.js';
+import { stripReasoningTokens } from '../services/openRouterService.js';
 import _dsaLearningPath from '../data/dsaLearningPath.js';
 import { aptitudeLearningPath as _aptitudeLearningPath } from '../data/aptitudeLearningPath.js';
 import _lldLearningPath from '../data/lldLearningPath.js';
 import { InterviewAnalyticsService } from '../services/interviewAnalyticsService.js'; // New analytics service
 
 const router = express.Router();
-const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
+const FAST_MODEL = () => process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
 
 // ==================== ENHANCED ANALYTICS ====================
 /**
@@ -72,34 +74,42 @@ router.post('/next-question', authenticateToken, async (req, res) => {
       else if (normalizedDiff === 'medium') nextDifficulty = 'easy';
     }
 
-    if (groq) {
+    const groq = getGroqClient();
+    const fastModel = FAST_MODEL();
+    if (groq && quotaGuard.canUseModel(fastModel, 450).allowed) {
       try {
         const completion = await aiCallWithRetry({
           operation: () => groq.chat.completions.create({
-            model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-            ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+            model: fastModel,
+            ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
             messages: [
               {
                 role: 'system',
-                content: `You are an expert interviewer creating adaptive questions based on user's performance. 
-User's recent performance: ${JSON.stringify(performanceAnalysis)}.
-Generate a ${nextDifficulty} ${normalizedType} interview question appropriate for their skill level.
-Also provide a brief "context" or hint for the interviewer.
-Respond ONLY with valid JSON with "question" and "context" fields.`
+                content: 'You are an expert interviewer creating adaptive questions based on user performance. Respond ONLY with valid JSON containing "question" and "context" fields.'
               },
               {
                 role: 'user',
-                content: `Generate an adaptive ${normalizedType} question for difficulty: ${nextDifficulty}`
+                content: `Type: ${normalizedType} | Difficulty: ${nextDifficulty}\nRecent performance: ${JSON.stringify(performanceAnalysis)}\nGenerate an adaptive interview question and brief interviewer hint.`
               }
             ],
-            response_format: { type: 'json_object' }
+            response_format: { type: 'json_object' },
+            max_tokens: 400,
           }),
           timeoutMs: 12000,
           maxRetries: 1,
           baseDelayMs: 250
         });
+        quotaGuard.recordUsage({
+          provider: 'groq',
+          model: fastModel,
+          promptTokens: completion.usage?.prompt_tokens || 0,
+          completionTokens: completion.usage?.completion_tokens || 0,
+          totalTokens: completion.usage?.total_tokens || null,
+          userId: req.user?.id || null,
+          countTurn: false,
+        });
 
-        const raw = (completion.choices?.[0]?.message?.content || '').trim();
+        const raw = stripReasoningTokens(completion.choices?.[0]?.message?.content || '').trim();
         const clean = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '');
         const parsed = JSON.parse(clean.trim());
         if (parsed?.question) {
@@ -123,7 +133,9 @@ router.post('/feedback/realtime', authenticateToken, async (req, res) => {
   try {
     const { question, answer, type, difficulty } = req.body;
 
-    if (!groq) {
+    const groq = getGroqClient();
+    const fastModel = FAST_MODEL();
+    if (!groq || !quotaGuard.canUseModel(fastModel, 550).allowed) {
       return res.json({
         feedback: {
           strengths: ['Good effort', 'Clear communication'],
@@ -136,39 +148,38 @@ router.post('/feedback/realtime', authenticateToken, async (req, res) => {
 
     const completion = await aiCallWithRetry({
       operation: () => groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
+        model: fastModel,
+        ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
         messages: [
           {
             role: 'system',
-            content: `You are an expert interview coach providing real-time feedback.
-            Analyze the candidate's answer and provide constructive, encouraging feedback.
-            Interview Type: ${type}, Difficulty: ${difficulty}.
-            
-            Return JSON with:
-            - strengths: array of 2-3 specific strengths observed
-            - improvements: array of 2-3 specific areas to improve
-            - score: 0-100 score for this answer
-            - suggestion: one actionable tip to improve the next answer
-            - confidence: your confidence in the score (0-100)
-            - category: the skill category this feedback applies to (e.g. "communication", "technical", "problem-solving")
-            
-            Be encouraging but honest. Respond ONLY with valid JSON.`
+            content: 'You are an expert interview coach providing real-time feedback. Be encouraging but honest. Respond ONLY with valid JSON containing keys: strengths (2-3 items), improvements (2-3 items), score (0-100), suggestion (string), confidence (0-100), category (string).'
           },
           {
             role: 'user',
-            content: `Question: ${question}\n\nCandidate's Answer: ${answer}`
+            content: `Interview Type: ${type} | Difficulty: ${difficulty}\nQuestion: ${question}\n\nCandidate's Answer: ${answer}`
           }
         ],
-        response_format: { type: 'json_object' }
+        response_format: { type: 'json_object' },
+        max_tokens: 500,
       }),
       timeoutMs: 12000,
-      maxRetries: 2,
+      maxRetries: 1,
       baseDelayMs: 250
+    });
+    quotaGuard.recordUsage({
+      provider: 'groq',
+      model: fastModel,
+      promptTokens: completion.usage?.prompt_tokens || 0,
+      completionTokens: completion.usage?.completion_tokens || 0,
+      totalTokens: completion.usage?.total_tokens || null,
+      userId: req.user?.id || null,
+      countTurn: false,
     });
 
     let feedback;
     try {
-      const raw = completion.choices?.[0]?.message?.content || '';
+      const raw = stripReasoningTokens(completion.choices?.[0]?.message?.content || '');
       feedback = JSON.parse(raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, ''));
     } catch {
       feedback = { strengths: ['Good effort'], improvements: ['Add more detail'], score: 70, suggestion: 'Try elaborating on your answer', category: 'general' };
@@ -209,43 +220,45 @@ router.post('/analysis/detailed', authenticateToken, async (req, res) => {
       `Q${i+1}: ${r.question || 'Question'}\nA: ${r.answer || r.response || 'No response'}`
     ).join('\n\n');
 
+    const groq = getGroqClient();
+    const fastModel = FAST_MODEL();
+    if (!groq || !quotaGuard.canUseModel(fastModel, 1000).allowed) {
+      return res.json({ overall_score: 70, scores: { communication: 72, technical_knowledge: 68, problem_solving: 70, clarity: 71, confidence: 69 }, strengths: ['Clear communication'], weaknesses: ['Add more specific examples'], recommendations: ['Practice targeted follow-ups'] });
+    }
     const completion = await aiCallWithRetry({
       operation: () => groq.chat.completions.create({
-        model: process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b',
-        ...(String(process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+        model: fastModel,
+        ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
         messages: [
           {
             role: 'system',
-            content: `You are an expert interview evaluator. Analyze the candidate's responses across multiple dimensions.
-            Interview Type: ${type}, Difficulty: ${difficulty}, Duration: ${duration || 'N/A'} minutes.
-            
-            Provide detailed analysis in JSON format with these fields:
-            - overall_score: 0-100 aggregate score
-            - scores: object with communication, technical_knowledge, problem_solving, clarity, confidence (0-100 each)
-            - strengths: array of 3-5 specific positive observations
-            - weaknesses: array of 3-5 specific areas for improvement
-            - recommendations: array of 3-5 actionable improvement suggestions
-            - time_management: rating of how well candidate used the time
-            - technical_depth: assessment of technical understanding depth
-            - improvement_priority: array of improvement areas ranked by importance
-            
-            Be thorough but constructive. Respond ONLY with valid JSON.`
+            content: 'You are an expert interview evaluator. Be thorough but constructive. Respond ONLY with valid JSON containing: overall_score (0-100), scores ({communication, technical_knowledge, problem_solving, clarity, confidence}), strengths (3-5), weaknesses (3-5), recommendations (3-5), time_management, technical_depth, improvement_priority.'
           },
           {
             role: 'user',
-            content: `Analyze these interview responses:\n\n${responseText}`
+            content: `Interview Type: ${type} | Difficulty: ${difficulty} | Duration: ${duration || 'N/A'} min\n\nAnalyze these interview responses:\n\n${responseText}`
           }
         ],
-        response_format: { type: 'json_object' }
+        response_format: { type: 'json_object' },
+        max_tokens: 900,
       }),
       timeoutMs: 15000,
-      maxRetries: 2,
+      maxRetries: 1,
       baseDelayMs: 250
+    });
+    quotaGuard.recordUsage({
+      provider: 'groq',
+      model: fastModel,
+      promptTokens: completion.usage?.prompt_tokens || 0,
+      completionTokens: completion.usage?.completion_tokens || 0,
+      totalTokens: completion.usage?.total_tokens || null,
+      userId: req.user?.id || null,
+      countTurn: false,
     });
 
     let analysis;
     try {
-      const raw = completion.choices?.[0]?.message?.content || '';
+      const raw = stripReasoningTokens(completion.choices?.[0]?.message?.content || '');
       analysis = JSON.parse(raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, ''));
     } catch (parseError) {
       console.error('Failed to parse AI analysis:', parseError);
@@ -294,36 +307,44 @@ router.post('/questions/adaptive', authenticateToken, async (req, res) => {
     }
 
     // Try to generate AI question based on performance analysis
-    if (groq) {
+    const groq = getGroqClient();
+    const fastModel = FAST_MODEL();
+    if (groq && quotaGuard.canUseModel(fastModel, 450).allowed) {
       try {
         const completion = await aiCallWithRetry({
           operation: () => groq.chat.completions.create({
-            model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-            ...(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+            model: fastModel,
+            ...(fastModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
             messages: [
               {
                 role: 'system',
-                content: `You are an expert interviewer creating adaptive questions based on user's performance. 
-                User's recent performance: ${JSON.stringify(performanceAnalysis)}.
-                Generate a ${nextDifficulty} ${type} interview question appropriate for their skill level. 
-                Also provide a brief "context" or hint for the interviewer to understand what to focus on.
-                Respond ONLY with valid JSON with "question" and "context" fields.`
+                content: 'You are an expert interviewer creating adaptive questions based on user performance. Respond ONLY with valid JSON containing "question" and "context" fields.'
               },
               {
                 role: 'user',
-                content: `Generate an adaptive ${type} question for difficulty: ${nextDifficulty}`
+                content: `Type: ${type} | Difficulty: ${nextDifficulty}\nRecent performance: ${JSON.stringify(performanceAnalysis)}\nGenerate an adaptive interview question and brief interviewer hint.`
               }
             ],
-            response_format: { type: 'json_object' }
+            response_format: { type: 'json_object' },
+            max_tokens: 400,
           }),
           timeoutMs: 12000,
-          maxRetries: 2,
+          maxRetries: 1,
           baseDelayMs: 250
+        });
+        quotaGuard.recordUsage({
+          provider: 'groq',
+          model: fastModel,
+          promptTokens: completion.usage?.prompt_tokens || 0,
+          completionTokens: completion.usage?.completion_tokens || 0,
+          totalTokens: completion.usage?.total_tokens || null,
+          userId: req.user?.id || null,
+          countTurn: false,
         });
 
         let aiQuestion;
         try {
-          const raw = completion.choices?.[0]?.message?.content || '';
+          const raw = stripReasoningTokens(completion.choices?.[0]?.message?.content || '');
           aiQuestion = JSON.parse(raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, ''));
         } catch {
           aiQuestion = null;

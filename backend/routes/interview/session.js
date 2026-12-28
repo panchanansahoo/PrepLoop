@@ -7,6 +7,8 @@ import { aiCallWithRetry } from '../../utils/aiClient.js';
 import { InterviewScoringService } from '../../services/interviewScoringService.ts';
 import { interviewTelemetryService } from '../../services/interviewTelemetryService.js';
 import ProactiveSuggestionService from '../../services/interviewSuggestionService.js';
+import { quotaGuard } from '../../services/quotaGuard.js';
+import { stripReasoningTokens } from '../../services/openRouterService.js';
 import {
   groq,
   INTERVIEW_START_COIN_COST,
@@ -444,34 +446,44 @@ router.post('/complete', authenticateToken, async (req, res) => {
           return `Q${i + 1}: ${q}\nA: ${a}`;
         }).join('\n\n');
 
+        const evalModel = process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+        if (!quotaGuard.canUseModel(evalModel, 500).allowed) {
+          throw new Error('Scoring quota exhausted');
+        }
         const completion = await aiCallWithRetry({
           operation: () => groq.chat.completions.create({
-            model: process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b',
-            ...(String(process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b').includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+            model: evalModel,
+            ...(evalModel.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
             messages: [
               {
                 role: 'system',
-                content: `You are an expert interview evaluator. Score the candidate's interview responses on a scale of 0-100.
-              Interview type: ${type}, Difficulty: ${difficulty}.
-              Provide scores as JSON with fields: overall, communication, technical, problemSolving.
-              Be fair but rigorous. Consider: depth of answer, clarity, technical accuracy, structure (STAR method for behavioral).
-              Short or empty answers should get lower scores. Respond ONLY with valid JSON.`
+                content: 'You are an expert interview evaluator. Score candidate interview responses on a 0-100 scale. Be fair but rigorous (depth, clarity, technical accuracy, STAR structure for behavioral; short/empty answers score lower). Respond ONLY with valid JSON containing: overall, communication, technical, problemSolving.'
               },
               {
                 role: 'user',
-                content: `Evaluate these interview responses:\n\n${responseSummary}`
+                content: `Interview type: ${type} | Difficulty: ${difficulty}\n\nEvaluate these interview responses:\n\n${responseSummary}`
               }
             ],
-            response_format: { type: 'json_object' }
+            response_format: { type: 'json_object' },
+            max_tokens: 400,
           }),
           timeoutMs: 12000,
-          maxRetries: 2,
+          maxRetries: 1,
           baseDelayMs: 250,
+        });
+        quotaGuard.recordUsage({
+          provider: 'groq',
+          model: evalModel,
+          promptTokens: completion.usage?.prompt_tokens || 0,
+          completionTokens: completion.usage?.completion_tokens || 0,
+          totalTokens: completion.usage?.total_tokens || null,
+          userId: req.user?.id || null,
+          countTurn: false,
         });
 
         let aiScores;
         try {
-          const raw = completion.choices?.[0]?.message?.content || '';
+          const raw = stripReasoningTokens(completion.choices?.[0]?.message?.content || '');
           aiScores = JSON.parse(raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, ''));
         } catch {
           aiScores = null;

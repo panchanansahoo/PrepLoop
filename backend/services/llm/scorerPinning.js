@@ -69,12 +69,20 @@ export async function loadSessionScorer(sessionId) {
   if (!supabaseAdmin) return null;
 
   try {
-    const { data: standalone } = await supabaseAdmin
-      .from('session_pinned_scorers')
-      .select('provider, model, pinned_at')
-      .eq('session_id', sessionId)
-      .maybeSingle();
+    const [standaloneRes, sessRes] = await Promise.allSettled([
+      supabaseAdmin
+        .from('session_pinned_scorers')
+        .select('provider, model, pinned_at')
+        .eq('session_id', sessionId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('interview_sessions')
+        .select('pinned_scorer, ai_model_version')
+        .eq('session_id', sessionId)
+        .maybeSingle(),
+    ]);
 
+    const standalone = standaloneRes.status === 'fulfilled' ? standaloneRes.value?.data : null;
     if (standalone?.provider && standalone?.model) {
       const entry = {
         provider: standalone.provider,
@@ -85,11 +93,7 @@ export async function loadSessionScorer(sessionId) {
       return entry;
     }
 
-    const { data: sessRow } = await supabaseAdmin
-      .from('interview_sessions')
-      .select('pinned_scorer, ai_model_version')
-      .eq('session_id', sessionId)
-      .maybeSingle();
+    const sessRow = sessRes.status === 'fulfilled' ? sessRes.value?.data : null;
 
     if (sessRow?.pinned_scorer?.provider && sessRow?.pinned_scorer?.model) {
       const entry = {

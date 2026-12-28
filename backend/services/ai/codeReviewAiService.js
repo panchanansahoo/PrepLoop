@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { createLogger } from '../../utils/structuredLogger.js';
 import { supabaseAdmin } from '../../db/supabaseClient.js';
 import { canMakeRequest, recordRequest } from '../../utils/rateLimitBudget.js';
+import { quotaGuard } from '../quotaGuard.js';
 import { geminiAi, MODEL_CONFIG } from './geminiConfig.js';
 
 const logger = createLogger('AIService-CodeReview');
@@ -29,7 +30,8 @@ export class CodeReviewService {
       let reviewContent = '';
 
       const codeBudget = canMakeRequest('gemini');
-      if (!geminiAi || !codeBudget.allowed) {
+      const qgCheck = quotaGuard.canUseModel(MODEL_CONFIG.model, 1000);
+      if (!geminiAi || !codeBudget.allowed || !qgCheck.allowed) {
         logger.info('Code review: Gemini unavailable or budget exhausted, using fallback', {
           reason: codeBudget.reason || 'No Gemini API key',
         });
@@ -45,6 +47,8 @@ export class CodeReviewService {
               responseMimeType: 'application/json',
             },
           });
+          const usageMeta = response?.usageMetadata || {};
+          quotaGuard.recordUsage({ provider: 'gemini', model: MODEL_CONFIG.model, promptTokens: Number(usageMeta.promptTokenCount) || 0, completionTokens: Number(usageMeta.candidatesTokenCount) || 0, totalTokens: Number(usageMeta.totalTokenCount) || 1000, userId, countTurn: false });
           reviewContent = response.text || '';
         } catch (error) {
           logger.warn('Gemini unavailable for code review; using fallback analysis', {
