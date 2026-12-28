@@ -67,6 +67,16 @@ export function buildVoiceApiUrl(path, rawBaseUrl = RAW_API_BASE_URL) {
 }
 
 const TTS_ENDPOINT = buildVoiceApiUrl("/voice/tts-stream");
+
+function buildTtsCacheKey(gender, persona, text) {
+  const normalized = String(text || "").trim();
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${gender}:${persona}:${normalized.length}:${(hash >>> 0).toString(36)}`;
+}
 const BACKCHANNEL_ENDPOINT = buildVoiceApiUrl("/voice/backchannel-clips");
 
 function isVoiceDebugEnabled() {
@@ -1721,7 +1731,7 @@ export function useVoiceAI({
       try {
         // Concurrently fetch audio blobs with 1-shot retry for transient 429/network errors
         const blobPromises = cleanSegments.map(async (text) => {
-          const cacheKey = `${personaGender}:${voicePersona}:${text.trim().slice(0, 200)}`;
+          const cacheKey = buildTtsCacheKey(personaGender, voicePersona, text);
           if (ttsCacheRef.current.has(cacheKey)) {
             const cached = await ttsCacheRef.current.get(cacheKey);
             ttsCacheRef.current.delete(cacheKey);
@@ -1971,7 +1981,7 @@ export function useVoiceAI({
         let blob;
         let cachedContentType = "";
         let isFallback = false;
-        const cacheKey = `${personaGender}:${voicePersona}:${text.trim().slice(0, 200)}`;
+        const cacheKey = buildTtsCacheKey(personaGender, voicePersona, text);
 
         if (ttsCacheRef.current.has(cacheKey)) {
           console.log("[useVoiceAI] ✓ Using prefetched TTS audio");
@@ -2266,7 +2276,7 @@ export function useVoiceAI({
   const prefetch = useCallback(
     (text) => {
       if (!text || !text.trim()) return null;
-      const cacheKey = `${personaGender}:${voicePersona}:${text.trim().slice(0, 200)}`;
+      const cacheKey = buildTtsCacheKey(personaGender, voicePersona, text);
       if (ttsCacheRef.current.has(cacheKey)) return ttsCacheRef.current.get(cacheKey);
 
       const prefetchRequest = withVoiceRequestId(
@@ -2321,7 +2331,11 @@ export function useVoiceAI({
         ttsCacheRef.current.delete(firstKey);
       }
       ttsCacheRef.current.set(cacheKey, promise);
-      setTimeout(() => ttsCacheRef.current.delete(cacheKey), 60_000);
+      setTimeout(() => {
+        if (ttsCacheRef.current.get(cacheKey) === promise) {
+          ttsCacheRef.current.delete(cacheKey);
+        }
+      }, 60_000);
       return promise;
     },
     [personaGender, resolveAuthHeaders, voicePersona],

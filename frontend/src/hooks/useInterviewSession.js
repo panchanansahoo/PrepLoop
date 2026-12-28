@@ -2900,81 +2900,7 @@ export function useInterviewSession(options = {}) {
         followUpPayload.cumulativeScores = completedScoresRef.current;
         followUpPayload.previousScores = rollingScoresRef.current;
 
-        const dataInitial = await consumeSpeculativeFastReply(fullAnswer);
-        let data = dataInitial;
-
-        let deadAirTimer = null;
-        if (!data) {
-          deadAirTimer = setTimeout(() => {
-            if (isSendingRef.current && !speakSequenceCancelledRef.current) {
-              if (turnsSinceLastBackchannelRef.current >= 3) {
-                console.log("[Interview] Reply taking >1s, firing immediate backchannel clip (capped 1 per 3 turns)");
-                recordTurnEvent(questionIndexRef.current, "backchannel_started");
-                voiceAI.playImmediateBackchannel?.('mmhmm');
-                turnsSinceLastBackchannelRef.current = 0;
-              }
-            }
-          }, 1000);
-        }
-
-        if (!data) {
-          const controller = new AbortController();
-          followUpAbortControllerRef.current = controller;
-          let res = await authFetch("/api/company-interview/fast-reply", {
-            method: "POST",
-            body: JSON.stringify(followUpPayload),
-            signal: controller.signal,
-          }).catch(() => null);
-
-          if (controller.signal.aborted || speakSequenceCancelledRef.current) return;
-          if (!res || !res.ok) {
-            res = await authFetch("/api/company-interview/follow-up", {
-              method: "POST",
-              body: JSON.stringify(followUpPayload),
-              signal: controller.signal,
-            });
-          }
-
-          if (speakSequenceCancelledRef.current) {
-            isSendingRef.current = false;
-            return;
-          }
-
-          if (deadAirTimer) clearTimeout(deadAirTimer);
-          recordTurnEvent(questionIndexRef.current, "reply_llm_ready");
-          if (!res.ok) {
-            logAPIError(
-              "/api/company-interview/follow-up",
-              "follow-up-http",
-              res,
-              { stage: resolvedStage, questionIndex, experienceLevel },
-            );
-            throw createHttpError(res.status, res.statusText);
-          }
-
-          data = await res.json();
-        }
-        if (speakSequenceCancelledRef.current) return;
-
-        if (data?.interviewerNotice) {
-          setConversation((prev) => [
-            ...prev,
-            {
-              role: "system",
-              content: data.interviewerNotice,
-              timestamp: Date.now(),
-            },
-          ]);
-        }
-
-        if (speakSequenceCancelledRef.current) {
-          isSendingRef.current = false;
-          return;
-        }
-
-        // Follow-up & turn evaluation can now run without duplicate candidate messages.
-        pendingFollowUpRef.current = null;
-
+        // Launch decoupled turn evaluation in parallel with fast-reply (it doesn't depend on fast-reply output)
         if (isSkippedQuestion) {
           upsertTurnFeedback({
             role: "feedback",
@@ -2988,7 +2914,6 @@ export function useInterviewSession(options = {}) {
             timestamp: Date.now(),
           });
         } else {
-          // Launch decoupled turn evaluation asynchronously in the background
           const evalCtrl = new AbortController();
           currentTurnEvalAbortControllerRef.current = evalCtrl;
           const turnEvalPromise = authFetch("/api/company-interview/evaluate-turn", {
@@ -3075,10 +3000,86 @@ export function useInterviewSession(options = {}) {
                 pendingEvalPromiseRef.current = null;
               }
             });
-
           pendingEvalPromiseRef.current = turnEvalPromise;
           pendingEvalsRef.current.push({ id: turnId, promise: turnEvalPromise, controller: evalCtrl });
         }
+
+        const dataInitial = await consumeSpeculativeFastReply(fullAnswer);
+        let data = dataInitial;
+
+        let deadAirTimer = null;
+        if (!data) {
+          deadAirTimer = setTimeout(() => {
+            if (isSendingRef.current && !speakSequenceCancelledRef.current) {
+              if (turnsSinceLastBackchannelRef.current >= 3) {
+                console.log("[Interview] Reply taking >1s, firing immediate backchannel clip (capped 1 per 3 turns)");
+                recordTurnEvent(questionIndexRef.current, "backchannel_started");
+                voiceAI.playImmediateBackchannel?.('mmhmm');
+                turnsSinceLastBackchannelRef.current = 0;
+              }
+            }
+          }, 1000);
+        }
+
+        if (!data) {
+          const controller = new AbortController();
+          followUpAbortControllerRef.current = controller;
+          let res = await authFetch("/api/company-interview/fast-reply", {
+            method: "POST",
+            body: JSON.stringify(followUpPayload),
+            signal: controller.signal,
+          }).catch(() => null);
+
+          if (controller.signal.aborted || speakSequenceCancelledRef.current) return;
+          if (!res || !res.ok) {
+            res = await authFetch("/api/company-interview/follow-up", {
+              method: "POST",
+              body: JSON.stringify(followUpPayload),
+              signal: controller.signal,
+            });
+          }
+
+          if (speakSequenceCancelledRef.current) {
+            isSendingRef.current = false;
+            return;
+          }
+
+          if (deadAirTimer) clearTimeout(deadAirTimer);
+          recordTurnEvent(questionIndexRef.current, "reply_llm_ready");
+          if (!res.ok) {
+            logAPIError(
+              "/api/company-interview/follow-up",
+              "follow-up-http",
+              res,
+              { stage: resolvedStage, questionIndex, experienceLevel },
+            );
+            throw createHttpError(res.status, res.statusText);
+          }
+
+          data = await res.json();
+        }
+        if (speakSequenceCancelledRef.current) return;
+
+        if (data?.interviewerNotice) {
+          setConversation((prev) => [
+            ...prev,
+            {
+              role: "system",
+              content: data.interviewerNotice,
+              timestamp: Date.now(),
+            },
+          ]);
+        }
+
+        if (speakSequenceCancelledRef.current) {
+          isSendingRef.current = false;
+          return;
+        }
+
+        // Follow-up & turn evaluation can now run without duplicate candidate messages.
+        pendingFollowUpRef.current = null;
+
+        // Turn evaluation already launched in parallel before fast-reply wait
 
         if (data.interviewerMood) setInterviewerMood(data.interviewerMood);
         const rawFeedbackScore = data.feedback?.score ?? data.score;
@@ -3270,7 +3271,7 @@ export function useInterviewSession(options = {}) {
             ? data.closingSequence
             : [data.closingRemark || closingRemark || "Great job today! Thank you for your time. We'll be in touch soon."];
           const fullClosingText = closingSeq.join(" ");
-          await voiceAI.prefetch(closingSeq[0]);
+          await Promise.allSettled(closingSeq.map((line) => voiceAI.prefetch(line)));
           if (speakSequenceCancelledRef.current) return;
           setConversation((prev) => [
             ...prev,
@@ -3319,6 +3320,26 @@ export function useInterviewSession(options = {}) {
           }
           setLoading(false);
 
+          // Run opener variation guard before prefetch so the exact final spoken micro-reaction is cached
+          if (!isNeutralTurn) {
+            const CANDIDATE_OPENERS = ['Okay,', 'Right,', 'Interesting,', 'Fair enough,', 'Got it,', 'Understood,'];
+            const currentOpener = CANDIDATE_OPENERS.find((op) => finalMicroToSpeak.toLowerCase().startsWith(op.slice(0, -1).toLowerCase()));
+            if (currentOpener && recentOpenersRef.current.includes(currentOpener.toLowerCase())) {
+              const available = CANDIDATE_OPENERS.filter((op) => !recentOpenersRef.current.includes(op.toLowerCase()));
+              const replacement = available[Math.floor(Math.random() * available.length)] || CANDIDATE_OPENERS[0];
+              finalMicroToSpeak = finalMicroToSpeak.replace(new RegExp(`^${currentOpener.slice(0, -1)}[,\\s]*`, 'i'), replacement + ' ');
+              recentOpenersRef.current.push(replacement.toLowerCase());
+            } else if (currentOpener) {
+              recentOpenersRef.current.push(currentOpener.toLowerCase());
+            }
+            if (recentOpenersRef.current.length > 3) recentOpenersRef.current.shift();
+          }
+
+          // Prefetch micro-reaction TTS during remaining thinking delay instead of cold-fetching at playback
+          if (turnsSinceLastBackchannelRef.current !== 0 && finalMicroToSpeak) {
+            voiceAI.prefetch(finalMicroToSpeak)?.catch?.(() => {});
+          }
+
           // Pacing & Latency Budget (Item 1):
           // Measure elapsed time since speech pause was confirmed (sttEndedAtRef).
           // If the reply is ready in 500ms and target gap is 700ms, wait ONLY remaining 200ms.
@@ -3333,21 +3354,6 @@ export function useInterviewSession(options = {}) {
           const speechAnchor = lastSpeechDetectedAtRef.current || pauseConfirmedTime;
           let actualReplyGapMs = null;
           let lastSpeechToFirstAudioLatencyMs = null;
-
-          // Opener variation guard (Part B Section 2: Vary openers, don't repeat within 3 turns)
-          if (!isNeutralTurn) {
-            const CANDIDATE_OPENERS = ['Okay,', 'Right,', 'Interesting,', 'Fair enough,', 'Got it,', 'Understood,'];
-            const currentOpener = CANDIDATE_OPENERS.find((op) => finalMicroToSpeak.toLowerCase().startsWith(op.slice(0, -1).toLowerCase()));
-            if (currentOpener && recentOpenersRef.current.includes(currentOpener.toLowerCase())) {
-              const available = CANDIDATE_OPENERS.filter((op) => !recentOpenersRef.current.includes(op.toLowerCase()));
-              const replacement = available[Math.floor(Math.random() * available.length)] || CANDIDATE_OPENERS[0];
-              finalMicroToSpeak = finalMicroToSpeak.replace(new RegExp(`^${currentOpener.slice(0, -1)}[,\\s]*`, 'i'), replacement + ' ');
-              recentOpenersRef.current.push(replacement.toLowerCase());
-            } else if (currentOpener) {
-              recentOpenersRef.current.push(currentOpener.toLowerCase());
-            }
-            if (recentOpenersRef.current.length > 3) recentOpenersRef.current.shift();
-          }
 
           // Soften delivery for hard moments (Part B Section 4)
           const isHardMoment = effectiveAnswerType === 'wrong' || effectiveAnswerType === 'dont_know' || effectiveAnswerType === 'stuck_silence' || feedbackScore < 55;

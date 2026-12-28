@@ -209,7 +209,7 @@ export function useSpeculativeFastReply({
   );
 
   const consumeSpeculativeFastReply = useCallback(
-    async (fullAnswer, { timeoutMs = 1500, ttlMs = 12000 } = {}) => {
+    async (fullAnswer, { timeoutMs = 2500, ttlMs = 12000 } = {}) => {
       let data = null;
 
       // 1. Await matching in-flight prefetch briefly instead of aborting and duplicating the request.

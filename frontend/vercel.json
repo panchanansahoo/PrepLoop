@@ -9,6 +9,9 @@
       "destination": "/index.html"
     }
   ],
+  "regions": [
+    "sin1"
+  ],
   "headers": [
     {
       "source": "/(.*)",
