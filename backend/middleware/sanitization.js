@@ -26,8 +26,13 @@ const XSS_PATTERNS = [
 /**
  * Sanitize string input to prevent XSS attacks
  */
+// Every regex in XSS_PATTERNS, HTML_DANGEROUS_PATTERNS, and tagRegex requires at least
+// one of these characters. Fast-pathing skips 15-21 regex passes for normal API strings.
+const FAST_XSS_CHAR_CHECK = /[<>:=(]/;
+
 function sanitizeString(input) {
   if (typeof input !== 'string') return input;
+  if (!FAST_XSS_CHAR_CHECK.test(input)) return input;
   
   let sanitized = input;
   
@@ -86,6 +91,7 @@ const HTML_DANGEROUS_PATTERNS = [
  */
 function sanitizeHTML(input) {
   if (typeof input !== 'string') return input;
+  if (!FAST_XSS_CHAR_CHECK.test(input)) return input;
 
   let sanitized = input;
 

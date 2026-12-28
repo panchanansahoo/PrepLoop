@@ -5,10 +5,80 @@ const logger = createLogger('security-enhanced');
 
 const MAX_TRACKED_IPS = 10000;
 const IP_BLOCK_TTL_SEC = 3600;
+const IP_NEGATIVE_CACHE_TTL_MS = 15000; // 15s L1 negative cache avoids an Upstash HTTPS round-trip on every unblocked request
 
 // Track suspicious activity (L1 bounded map + L2 distributed Redis blocklist)
 const suspiciousIPs = new Map();
 const requestPatterns = new Map();
+const cleanIPNegativeCache = new Map();
+
+function stringifyWithLimit(value, maxLength) {
+  let out = '';
+  let truncated = false;
+  const seen = new WeakSet();
+
+  const append = (chunk) => {
+    if (truncated) return;
+    const remaining = maxLength - out.length;
+    if (remaining <= 0) {
+      truncated = true;
+      return;
+    }
+    if (chunk.length >= remaining) {
+      out += chunk.slice(0, remaining);
+      truncated = true;
+    } else {
+      out += chunk;
+    }
+  };
+
+  const walk = (v) => {
+    if (truncated) return;
+    if (v === null || v === undefined) {
+      append(String(v));
+      return;
+    }
+    const t = typeof v;
+    if (t === 'string') {
+      append(JSON.stringify(v));
+      return;
+    }
+    if (t === 'number' || t === 'boolean') {
+      append(String(v));
+      return;
+    }
+    if (t === 'object') {
+      if (seen.has(v)) return;
+      seen.add(v);
+      if (Array.isArray(v)) {
+        append('[');
+        for (let i = 0; i < v.length && !truncated; i++) {
+          if (i > 0) append(',');
+          walk(v[i]);
+        }
+        append(']');
+        return;
+      }
+      if (Buffer.isBuffer(v)) {
+        append('"buffer"');
+        return;
+      }
+      append('{');
+      const keys = Object.keys(v);
+      for (let i = 0; i < keys.length && !truncated; i++) {
+        if (i > 0) append(',');
+        const k = keys[i];
+        append(JSON.stringify(k));
+        append(':');
+        walk(v[k]);
+      }
+      append('}');
+    }
+  };
+
+  walk(value);
+  return out;
+}
 
 function enforceMapCapacity(map, maxEntries = MAX_TRACKED_IPS) {
   while (map.size >= maxEntries) {
@@ -59,6 +129,7 @@ const trackIPActivity = (ip, action, _severity = 'low') => {
     record.blocked = true;
     logger.warn('IP auto-blocked', { ip, record });
     if (ip) {
+      cleanIPNegativeCache.delete(ip);
       cacheManager.set(`security:blocked:${ip}`, { blocked: true, at: record.lastSeen }, IP_BLOCK_TTL_SEC).catch(() => {});
     }
   }
@@ -115,10 +186,7 @@ export const detectSuspiciousPatterns = (req, customSkipRoutes = []) => {
         body: req.body,
       };
 
-  const rawCheckString = JSON.stringify(payloadToInspect);
-  const checkString = rawCheckString.length > MAX_CHECK_LENGTH 
-    ? rawCheckString.slice(0, MAX_CHECK_LENGTH) 
-    : rawCheckString;
+  const checkString = stringifyWithLimit(payloadToInspect, MAX_CHECK_LENGTH);
 
   for (const pattern of THRESHOLDS.SUSPICIOUS_PATTERNS) {
     if (pattern.test(checkString)) {
@@ -236,9 +304,14 @@ export const enhancedSecurity = (options = {}) => {
     };
 
     if (ip && cacheManager.isConnected) {
+      const negativeCachedUntil = cleanIPNegativeCache.get(ip);
+      if (negativeCachedUntil && negativeCachedUntil > Date.now()) {
+        return continueSecurityChecks();
+      }
       return cacheManager.get(`security:blocked:${ip}`)
         .then((remoteBlocked) => {
           if (remoteBlocked?.blocked) {
+            cleanIPNegativeCache.delete(ip);
             enforceMapCapacity(suspiciousIPs);
             suspiciousIPs.set(ip, {
               requests: 1,
@@ -254,6 +327,8 @@ export const enhancedSecurity = (options = {}) => {
               message: 'Your IP has been temporarily blocked due to suspicious activity'
             });
           }
+          enforceMapCapacity(cleanIPNegativeCache);
+          cleanIPNegativeCache.set(ip, Date.now() + IP_NEGATIVE_CACHE_TTL_MS);
           return continueSecurityChecks();
         })
         .catch(() => continueSecurityChecks());
@@ -282,6 +357,12 @@ const securityCleanupInterval = setInterval(() => {
     }
   }
 
+  for (const [ip, expiresAt] of cleanIPNegativeCache.entries()) {
+    if (expiresAt <= now) {
+      cleanIPNegativeCache.delete(ip);
+    }
+  }
+
   if (cleaned > 0) {
     logger.info('Security records cleaned', { cleaned, remaining: suspiciousIPs.size });
   }
@@ -304,6 +385,7 @@ export const getSecurityStats = () => {
 export const unblockIP = (ip) => {
   const record = suspiciousIPs.get(ip);
   if (ip) {
+    cleanIPNegativeCache.delete(ip);
     cacheManager.delete(`security:blocked:${ip}`).catch(() => {});
   }
   if (record) {
@@ -319,6 +401,7 @@ export const unblockIP = (ip) => {
 export const resetSecurityState = () => {
   suspiciousIPs.clear();
   requestPatterns.clear();
+  cleanIPNegativeCache.clear();
 };
 
 export { suspiciousIPs, requestPatterns, THRESHOLDS, trackIPActivity };

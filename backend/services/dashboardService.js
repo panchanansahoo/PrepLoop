@@ -19,11 +19,16 @@ export const LEVELS = [
 ];
 
 const DASHBOARD_PATTERN_CACHE_TTL_MS = 10 * 60 * 1000;
+const SQL_RECOMMENDATIONS_CACHE_TTL_MS = 10 * 60 * 1000;
+const SQL_RECOMMENDATIONS_EMPTY_TTL_MS = 60 * 1000;
 let dashboardPatternCatalogCache = {
   fetchedAt: 0,
   patternMap: new Map(),
   problemCountByPatternId: new Map(),
 };
+let dashboardPatternCatalogInFlight = null;
+const sqlRecommendationsCache = new Map();
+const sqlRecommendationsInFlight = new Map();
 
 export const getDashboardPatternCatalog = async () => {
   const now = Date.now();
@@ -34,36 +39,46 @@ export const getDashboardPatternCatalog = async () => {
     return dashboardPatternCatalogCache;
   }
 
-  const [patternsResult, problemsResult] = await Promise.all([
-    supabaseAdmin.from('patterns').select('id, name'),
-    supabaseAdmin.from('problems').select('pattern_id'),
-  ]);
+  if (dashboardPatternCatalogInFlight) {
+    return dashboardPatternCatalogInFlight;
+  }
 
-  if (patternsResult.error) throw patternsResult.error;
-  if (problemsResult.error) throw problemsResult.error;
+  dashboardPatternCatalogInFlight = (async () => {
+    const [patternsResult, problemsResult] = await Promise.all([
+      supabaseAdmin.from('patterns').select('id, name'),
+      supabaseAdmin.from('problems').select('pattern_id'),
+    ]);
 
-  const patternMap = new Map();
-  (patternsResult.data || []).forEach((pattern) => {
-    patternMap.set(pattern.id, pattern);
+    if (patternsResult.error) throw patternsResult.error;
+    if (problemsResult.error) throw problemsResult.error;
+
+    const patternMap = new Map();
+    (patternsResult.data || []).forEach((pattern) => {
+      patternMap.set(pattern.id, pattern);
+    });
+
+    const problemCountByPatternId = new Map();
+    (problemsResult.data || []).forEach((problem) => {
+      const patternId = problem.pattern_id;
+      if (!patternId) return;
+      problemCountByPatternId.set(
+        patternId,
+        (problemCountByPatternId.get(patternId) || 0) + 1
+      );
+    });
+
+    dashboardPatternCatalogCache = {
+      fetchedAt: Date.now(),
+      patternMap,
+      problemCountByPatternId,
+    };
+
+    return dashboardPatternCatalogCache;
+  })().finally(() => {
+    dashboardPatternCatalogInFlight = null;
   });
 
-  const problemCountByPatternId = new Map();
-  (problemsResult.data || []).forEach((problem) => {
-    const patternId = problem.pattern_id;
-    if (!patternId) return;
-    problemCountByPatternId.set(
-      patternId,
-      (problemCountByPatternId.get(patternId) || 0) + 1
-    );
-  });
-
-  dashboardPatternCatalogCache = {
-    fetchedAt: now,
-    patternMap,
-    problemCountByPatternId,
-  };
-
-  return dashboardPatternCatalogCache;
+  return dashboardPatternCatalogInFlight;
 };
 
 export const getLevelInfo = (xp) => {
@@ -215,37 +230,62 @@ export const buildUpcomingItemsFromCalendar = (events = []) => {
 };
 
 export const fetchSqlProblemRecommendations = async (limit = 250) => {
-  const candidates = [
-    { table: 'sql_problems', select: 'id, title, difficulty' },
-    { table: 'sql_challenges', select: 'id, title, difficulty' },
-    { table: 'sql_questions', select: 'id, title, difficulty' },
-    { table: 'problems_sql', select: 'id, title, difficulty' },
-  ];
-
-  for (const candidate of candidates) {
-    const { data, error } = await supabaseAdmin
-      .from(candidate.table)
-      .select(candidate.select)
-      .limit(limit);
-
-    if (error || !Array.isArray(data) || data.length === 0) {
-      continue;
-    }
-
-    const normalized = data
-      .map((row, index) => ({
-        id: row.id ?? index + 1,
-        title: String(row.title || '').trim(),
-        difficulty: row.difficulty || 'Medium',
-      }))
-      .filter((row) => row.title.length > 0);
-
-    if (normalized.length > 0) {
-      return normalized;
-    }
+  const now = Date.now();
+  const cached = sqlRecommendationsCache.get(limit);
+  if (cached && cached.expiresAt > now) {
+    return cached.items;
   }
 
-  return [];
+  if (sqlRecommendationsInFlight.has(limit)) {
+    return sqlRecommendationsInFlight.get(limit);
+  }
+
+  const fetchPromise = (async () => {
+    const candidates = [
+      { table: 'sql_problems', select: 'id, title, difficulty' },
+      { table: 'sql_challenges', select: 'id, title, difficulty' },
+      { table: 'sql_questions', select: 'id, title, difficulty' },
+      { table: 'problems_sql', select: 'id, title, difficulty' },
+    ];
+
+    for (const candidate of candidates) {
+      const { data, error } = await supabaseAdmin
+        .from(candidate.table)
+        .select(candidate.select)
+        .limit(limit);
+
+      if (error || !Array.isArray(data) || data.length === 0) {
+        continue;
+      }
+
+      const normalized = data
+        .map((row, index) => ({
+          id: row.id ?? index + 1,
+          title: String(row.title || '').trim(),
+          difficulty: row.difficulty || 'Medium',
+        }))
+        .filter((row) => row.title.length > 0);
+
+      if (normalized.length > 0) {
+        sqlRecommendationsCache.set(limit, {
+          items: normalized,
+          expiresAt: Date.now() + SQL_RECOMMENDATIONS_CACHE_TTL_MS,
+        });
+        return normalized;
+      }
+    }
+
+    sqlRecommendationsCache.set(limit, {
+      items: [],
+      expiresAt: Date.now() + SQL_RECOMMENDATIONS_EMPTY_TTL_MS,
+    });
+    return [];
+  })().finally(() => {
+    sqlRecommendationsInFlight.delete(limit);
+  });
+
+  sqlRecommendationsInFlight.set(limit, fetchPromise);
+  return fetchPromise;
 };
 
 /**

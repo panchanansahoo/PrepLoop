@@ -1,6 +1,7 @@
 import express from 'express';
 import { supabaseAdmin } from '../../db/supabaseClient.js';
 import { setSessionCookies, clearSessionCookies } from './helpers.js';
+import { invalidateAccessToken } from '../../middleware/auth.ts';
 
 const router = express.Router();
 
@@ -52,6 +53,7 @@ router.post('/logout', async (req, res) => {
   const tokensToRevoke = Array.from(new Set([bearerToken, cookieAccessToken, req.body?.token].filter(Boolean)));
 
   for (const token of tokensToRevoke) {
+    invalidateAccessToken(token);
     try {
       await supabaseAdmin.auth.admin.signOut(token);
     } catch {

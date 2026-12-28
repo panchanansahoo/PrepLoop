@@ -69,6 +69,11 @@ export function apiCacheMiddleware(options = {}) {
         const timestamp = cacheTimestamps.get(key) || 0;
         if (!isStale(timestamp, ttl)) {
           const entry = cache.get(key);
+          // Promote key to most-recently-used position in Map
+          cache.delete(key);
+          cache.set(key, entry);
+          cacheTimestamps.delete(key);
+          cacheTimestamps.set(key, timestamp);
           logger.debug('API cache hit (memory)', { key });
           try { performanceMonitor.recordCacheEvent('hit', key); } catch (_e) { /* noop */ }
           res.setHeader('X-Cache', 'HIT');
@@ -79,14 +84,13 @@ export function apiCacheMiddleware(options = {}) {
         cacheTimestamps.delete(key);
       }
 
-      // Wrap res.json to capture successful responses
-      const start = Date.now();
+      // Wrap res.json to capture successful responses in L1 memory cache
       const originalJson = res.json.bind(res);
       res.json = (body) => {
         try {
           const cacheControl = String(res.getHeader?.('Cache-Control') || '');
           if (res.statusCode >= 200 && res.statusCode < 300 && !/\b(?:private|no-store|no-cache)\b/i.test(cacheControl)) {
-            // Enforce bounded L1 cache size
+            // Enforce bounded L1 cache size (LRU eviction via Map insertion order)
             if (!cache.has(key) && cache.size >= MAX_CACHE_ENTRIES) {
               const oldestKey = cache.keys().next().value;
               if (oldestKey !== undefined) {
@@ -94,27 +98,15 @@ export function apiCacheMiddleware(options = {}) {
                 cacheTimestamps.delete(oldestKey);
               }
             }
-            // Store in L1 memory cache
+            cache.delete(key);
+            cacheTimestamps.delete(key);
             cache.set(key, { body, status: res.statusCode });
             cacheTimestamps.set(key, Date.now());
-
-            // Also attempt to store in shared cache manager (best effort)
-            try {
-              void cacheManager.set(key, body, Math.floor((ttl || DEFAULT_TTL) / 1000));
-              try { performanceMonitor.recordCacheEvent('set', key); } catch (_e) { /* noop */ }
-            } catch (e) {
-              logger.debug('Failed to set shared cache (non-fatal)', { key, err: e.message });
-            }
+            try { performanceMonitor.recordCacheEvent('set', key); } catch (_e) { /* noop */ }
           }
         } catch (e) {
           logger.error('Failed to cache response', { key, err: e.message });
         }
-
-        // Lightweight request timing
-        try {
-          const duration = Date.now() - start;
-          performanceMonitor.recordRequest({ path: req.path || req.url, method: req.method, duration, status: res.statusCode });
-        } catch (_e) { /* noop */ }
 
         res.setHeader('X-Cache', 'MISS');
         return originalJson(body);
@@ -151,12 +143,7 @@ export function invalidateCache(pattern) {
     }
   }
 
-  // Invalidate shared cache (best-effort)
-  try {
-    void cacheManager.deletePattern(`*${cleanPattern}*`);
-  } catch (e) {
-    logger.debug('Shared cache invalidation failed (non-fatal)', { pattern, err: e.message });
-  }
+  // L1-only middleware avoids write-only Redis SET/SCAN overhead on anonymous GETs.
 }
 
 export function getCacheStats() {

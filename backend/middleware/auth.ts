@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { supabaseAdmin } from '../db/supabaseClient.js';
 import type { AuthUser, UserRole } from '../types/auth.js';
@@ -5,12 +6,75 @@ import type { AuthUser, UserRole } from '../types/auth.js';
 interface RoleCacheEntry {
   role: UserRole;
   expiresAt: number;
-  lastAccessed: number;
+}
+
+interface TokenCacheEntry {
+  user: AuthUser;
+  expiresAt: number;
 }
 
 const ROLE_CACHE_TTL_MS = Number.parseInt(process.env.AUTH_ROLE_CACHE_TTL_MS || '300000', 10);
 const ROLE_CACHE_MAX_ENTRIES = Number.parseInt(process.env.AUTH_ROLE_CACHE_MAX_ENTRIES || '10000', 10);
+const DEFAULT_TOKEN_CACHE_TTL_MS = process.env.NODE_ENV === 'test' ? '0' : '30000';
+const TOKEN_CACHE_TTL_MS = Number.parseInt(
+  process.env.AUTH_TOKEN_CACHE_TTL_MS || DEFAULT_TOKEN_CACHE_TTL_MS,
+  10
+);
+const TOKEN_CACHE_MAX_ENTRIES = Number.parseInt(process.env.AUTH_TOKEN_CACHE_MAX_ENTRIES || '5000', 10);
 const roleCache = new Map<string, RoleCacheEntry>();
+const tokenAuthCache = new Map<string, TokenCacheEntry>();
+
+const hashToken = (token: string): string =>
+  crypto.createHash('sha256').update(token).digest('hex');
+
+const readJwtExpMs = (token: string): number | null => {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return typeof payload?.exp === 'number' && Number.isFinite(payload.exp)
+      ? payload.exp * 1000
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+const getTokenFromCache = (token: string): AuthUser | null => {
+  if (!(TOKEN_CACHE_TTL_MS > 0)) return null;
+  const key = hashToken(token);
+  const cached = tokenAuthCache.get(key);
+  if (!cached) return null;
+  if (cached.expiresAt <= Date.now()) {
+    tokenAuthCache.delete(key);
+    return null;
+  }
+  // O(1) LRU promotion via Map insertion order
+  tokenAuthCache.delete(key);
+  tokenAuthCache.set(key, cached);
+  return cached.user;
+};
+
+const setTokenCache = (token: string, user: AuthUser): void => {
+  if (!(TOKEN_CACHE_TTL_MS > 0)) return;
+  const now = Date.now();
+  const jwtExpMs = readJwtExpMs(token);
+  const maxExpiry = now + TOKEN_CACHE_TTL_MS;
+  const expiresAt = jwtExpMs ? Math.min(maxExpiry, jwtExpMs) : maxExpiry;
+  if (expiresAt <= now) return;
+  const key = hashToken(token);
+  if (!tokenAuthCache.has(key) && tokenAuthCache.size >= TOKEN_CACHE_MAX_ENTRIES) {
+    const oldestKey = tokenAuthCache.keys().next().value;
+    if (oldestKey !== undefined) tokenAuthCache.delete(oldestKey);
+  }
+  tokenAuthCache.delete(key);
+  tokenAuthCache.set(key, { user, expiresAt });
+};
+
+export const invalidateAccessToken = (token?: string | null): void => {
+  if (!token || typeof token !== 'string') return;
+  tokenAuthCache.delete(hashToken(token));
+};
 
 const parseCookies = (header = ''): Record<string, string> => {
   const cookies: Record<string, string> = {};
@@ -49,28 +113,22 @@ const getRoleFromCache = (userId: string): UserRole | null => {
     return null;
   }
 
-  // LRU eviction update
-  cached.lastAccessed = Date.now();
+  // O(1) LRU promotion via Map insertion order
+  roleCache.delete(userId);
+  roleCache.set(userId, cached);
   return cached.role;
 };
 
 const setRoleCache = (userId: string, role: UserRole): void => {
-  if (roleCache.size >= ROLE_CACHE_MAX_ENTRIES) {
-    let lruKey: string | null = null;
-    let lruTime = Infinity;
-    for (const [key, entry] of roleCache) {
-      if (entry.lastAccessed < lruTime) {
-        lruTime = entry.lastAccessed;
-        lruKey = key;
-      }
-    }
-    if (lruKey) roleCache.delete(lruKey);
+  if (!roleCache.has(userId) && roleCache.size >= ROLE_CACHE_MAX_ENTRIES) {
+    const oldestKey = roleCache.keys().next().value;
+    if (oldestKey !== undefined) roleCache.delete(oldestKey);
   }
 
+  roleCache.delete(userId);
   roleCache.set(userId, {
     role,
     expiresAt: Date.now() + ROLE_CACHE_TTL_MS,
-    lastAccessed: Date.now(),
   });
 };
 
@@ -142,6 +200,10 @@ const isTokenExpired = (errorMessage?: string): boolean => {
 };
 
 export const verifySupabaseToken = async (token: string): Promise<AuthUser> => {
+  const cachedUser = getTokenFromCache(token);
+  if (cachedUser) {
+    return cachedUser;
+  }
   const { data: { user }, error } = await (supabaseAdmin as any).auth.getUser(token);
   if (error || !user) {
     const errorMsg = error?.message || '';
@@ -158,12 +220,14 @@ export const verifySupabaseToken = async (token: string): Promise<AuthUser> => {
   }
   const isEmailConfirmed = Boolean(user.email_confirmed_at || (user as any).confirmed_at);
   const role = await resolveUserRole(user.id, user.email, isEmailConfirmed);
-  return {
+  const authUser: AuthUser = {
     id: user.id,
     email: user.email,
     role,
     user_metadata: user.user_metadata || {},
   };
+  setTokenCache(token, authUser);
+  return authUser;
 };
 
 export const authenticateToken = async (
@@ -234,17 +298,7 @@ export const optionalAuth = async (
 
   if (token) {
     try {
-      const { data: { user }, error } = await (supabaseAdmin as any).auth.getUser(token);
-      if (!error && user) {
-        const isEmailConfirmed = Boolean(user.email_confirmed_at || (user as any).confirmed_at);
-        const role = await resolveUserRole(user.id, user.email, isEmailConfirmed);
-        req.user = {
-          id: user.id,
-          email: user.email,
-          role,
-          user_metadata: user.user_metadata || {},
-        };
-      }
+      req.user = await verifySupabaseToken(token);
     } catch (error: any) {
       console.warn(`[auth] Optional auth JWT validation failed, continuing anonymously:`, error?.message);
     }
