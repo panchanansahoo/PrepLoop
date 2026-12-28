@@ -136,7 +136,7 @@ export function useSpeculativeFastReply({
               m.role === "candidate" ||
               m.role === "clarification-question",
           )
-          .slice(-12)
+          .slice(-20)
           .map((m) => ({
             role: m.role === "interviewer" ? "interviewer" : "candidate",
             content: m.cleanContent || m.content,

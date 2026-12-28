@@ -665,17 +665,17 @@ export function useVoiceAI({
       clearAfterSpeechSilence();
       const startedAt = Date.now();
       let speculativeTriggered = false;
+      let hangingGraceGranted = false;
       const tick = () => {
         let remainingMs = Math.max(0, delayMs - (Date.now() - startedAt));
 
         // VAD-assisted semantic turn-taking:
         // Web Speech API rarely outputs punctuation (.!?).
-        // If candidate has spoken a substantive response (>= 6 words),
-        // does not end on a hanging conjunction/preposition,
-        // and microphone acoustic energy is quiet (< 0.02) for >= 1600ms, trigger snappy submission!
+        // Hold off on mid-thought/filler endings so candidates aren't cut off while thinking.
         const currentText = (finalTextRef.current + " " + (interimRef.current || "")).trim();
         const wordCount = currentText ? currentText.split(/\s+/).filter(Boolean).length : 0;
-        const endsWithHangingWord = /\b(?:and|so|because|like|which|but|or|then|also|specifically|for example|for instance|if|when|where|while|since|with|to|from|about)\s*$/i.test(currentText);
+        const endsWithHangingWord = /\b(?:and|so|because|like|which|but|or|then|also|specifically|for example|for instance|such as|in terms of|would be|could be|is that|let me think|kind of|sort of|maybe|actually|basically|well|uh|um|umm|er|hmm|first|second|if|when|where|while|since|with|to|from|about|the|a|an|that)\s*$/i.test(currentText);
+        const isQuickClarificationOrPass = /^(?:could you repeat|can you repeat|repeat that|can you clarify|what do you mean|i don'?t know|not sure|pass|next question|skip(?: this)?)[.?!]?$/i.test(currentText);
         const silenceElapsedMs = Date.now() - startedAt;
 
         // Speculative Fast-Reply: Trigger prefetch after 800-1000ms of quiet silence
@@ -698,8 +698,15 @@ export function useVoiceAI({
           confidence: lastConfidenceRef.current,
         });
 
-        if (!endsWithHangingWord && silenceElapsedMs >= requiredSilenceMs && (inputLevelRef.current || 0) < 0.02) {
+        // Fast-snap on short explicit clarifications/passes; hold once on hanging mid-thought phrases
+        if (isQuickClarificationOrPass && silenceElapsedMs >= 1000 && (inputLevelRef.current || 0) < 0.02) {
           remainingMs = 0;
+        } else if (!endsWithHangingWord && silenceElapsedMs >= requiredSilenceMs && (inputLevelRef.current || 0) < 0.02) {
+          remainingMs = 0;
+        } else if (remainingMs <= 0 && endsWithHangingWord && !hangingGraceGranted && wordCount >= 3) {
+          hangingGraceGranted = true;
+          afterSpeechSilenceRef.current = setTimeout(tick, 1200);
+          return;
         }
 
         setSilenceCountdown(Math.ceil(remainingMs / 1000));

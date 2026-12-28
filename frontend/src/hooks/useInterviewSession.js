@@ -2846,7 +2846,7 @@ export function useInterviewSession(options = {}) {
           experienceLevel,
           conversationHistory: (conversationRef.current || conversation)
             .filter((m) => m.role === "interviewer" || m.role === "candidate" || m.role === "clarification-question")
-            .slice(-12)
+            .slice(-20)
             .map((m) => ({
               role: m.role === "interviewer" ? "interviewer" : "candidate",
               content: m.cleanContent || m.content,
