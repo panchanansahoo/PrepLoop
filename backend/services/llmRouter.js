@@ -30,6 +30,7 @@ import {
 } from './openRouterService.js';
 import { clampToTwoSentences, safeJsonParse, verifyGroqModelsOnStartup } from '../routes/company-interview/helpers.js';
 import { calculateCalibrated3DScore } from './interviewAnswerEvaluator.js';
+import { resolveInterviewerVoice } from './interviewPromptService.js';
 import { verifyEvidenceQuote, stripAttributionPhrase } from '../utils/technicalPronunciation.js';
 import {
   VALID_ANSWER_TYPES,
@@ -40,6 +41,7 @@ import {
   normalizeAnswerType,
   decideNextTurnAction,
   buildDecisionAlignedFollowUp,
+  isQuestionTooSimilar,
 } from './llm/turnDecision.js';
 
 import { ROUTER_MODELS, bindGroqModels } from './llm/models.js';
@@ -77,6 +79,7 @@ export {
   normalizeAnswerType,
   decideNextTurnAction,
   buildDecisionAlignedFollowUp,
+  isQuestionTooSimilar,
 };
 import { sanitizeDocumentForPrompt, fenceUntrustedContent } from '../utils/promptInjectionGuard.js';
 
@@ -113,6 +116,23 @@ function recordProviderMetric(provider, { latencyMs = 0, promptTokens = 0, compl
   m.promptTokens += Math.max(0, Number(promptTokens) || 0);
   m.completionTokens += Math.max(0, Number(completionTokens) || 0);
   m.cachedTokens += Math.max(0, Number(cachedTokens) || 0);
+}
+
+function getStageProbeGuidance(stage = 'Technical') {
+  const s = String(stage || '').toLowerCase();
+  if (s.includes('behavioral')) return 'Stage Probe Style (Behavioral): Use STAR probing — if Situation/Task was given without personal Action or quantified Result/impact, probe specifically for the outcome and metrics.';
+  if (s.includes('hr')) return 'Stage Probe Style (HR): Keep tone warm and conversational. Explore motivation, learning mindset, and team/culture fit without grilling.';
+  if (s.includes('system')) return 'Stage Probe Style (System Design): Probe scalability bottlenecks, failure modes, CAP/consistency trade-offs, and concrete technology rationale.';
+  if (s.includes('dsa') || s.includes('coding')) return 'Stage Probe Style (DSA/Coding): Probe time/space complexity, edge cases, worst-case inputs, and reference specific lines if code is provided.';
+  return 'Stage Probe Style (Technical): Probe concrete mechanisms, edge cases, failure modes, and engineering trade-offs.';
+}
+
+function getStageScoringRubricHint(stage = 'Technical') {
+  const s = String(stage || '').toLowerCase();
+  if (s.includes('behavioral')) return 'Stage Rubric: correctness = STAR completeness & clear personal ownership; depth = quantified outcomes & reflection; communication = concise storytelling.';
+  if (s.includes('hr')) return 'Stage Rubric: correctness = authenticity & relevance to role; depth = self-awareness & concrete examples; communication = clarity & structure.';
+  if (s.includes('system')) return 'Stage Rubric: correctness = sound architecture & data flow; depth = scaling, bottlenecks, failure modes & trade-offs; communication = structured breakdown.';
+  return 'Stage Rubric: correctness = technical accuracy & complexity; depth = mechanics, edge cases & trade-offs; communication = structure & conciseness.';
 }
 
 function createDeadlineSignal(parentSignal, timeoutMs) {
@@ -357,8 +377,10 @@ function processFastReplyParsed(parsed, rawUserAnswer, startTime, completion, cu
     tradeOffsCovered,
     focusArea: options?.focusArea || '',
     nextRealQuestion: options?.nextRealQuestion || null,
+    askedQuestions: options?.askedQuestions || [],
   });
 
+  const askedList = Array.isArray(options?.askedQuestions) ? options.askedQuestions : [];
   let followUp = clampToTwoSentences(String(parsed?.followUpQuestion || '').trim());
   if (!verification.verified && followUp) {
     // Drop unverified attribution (e.g. "As you said, X...", "You mentioned [something], ...")
@@ -368,7 +390,9 @@ function processFastReplyParsed(parsed, rawUserAnswer, startTime, completion, cu
     followUp = '';
   } else if (decision.action === 'next_question' && (decision.needsRedirect || !followUp)) {
     followUp = alignedFallback.followUpQuestion;
-  } else if (!followUp) {
+  } else if (!followUp || (decision.action === 'next_question' && isQuestionTooSimilar(followUp, askedList))) {
+    followUp = alignedFallback.followUpQuestion;
+  } else if (decision.action === 'follow_up' && isQuestionTooSimilar(followUp, askedList, 0.8)) {
     followUp = alignedFallback.followUpQuestion;
   }
 
@@ -418,6 +442,8 @@ export async function callFastReply({
   isLastQuestion: explicitIsLastQuestion = null,
   focusArea = '',
   code = '',
+  interviewerMood = '',
+  personaPreset = '',
   adaptivePrompt = '',
   history = [],
   runningSummary = '',
@@ -455,6 +481,7 @@ export async function callFastReply({
       topicFollowUpCount: safeTopicFollowUpCount,
       tradeOffsCovered,
       focusArea,
+      askedQuestions,
     });
     const latencyMs = Date.now() - startTime;
     recordFastReplyLatency(latencyMs);
@@ -490,6 +517,7 @@ export async function callFastReply({
       topicFollowUpCount: safeTopicFollowUpCount,
       tradeOffsCovered,
       focusArea,
+      askedQuestions,
     });
     const latencyMs = Date.now() - startTime;
     recordFastReplyLatency(latencyMs);
@@ -502,6 +530,11 @@ export async function callFastReply({
       mode: currentMode,
     };
   }
+
+  const askedQuestions = [
+    ...(Array.isArray(history) ? history.filter((m) => m && m.role === 'interviewer').map((m) => m.content) : []),
+    previousQuestion,
+  ].filter(Boolean);
 
   // Token-saving context: only last 2 turns + summary
   const historySnippet = buildTokenSavingHistory(history, runningSummary);
@@ -544,10 +577,17 @@ JSON schema:
         : `Steer follow-ups and next questions to specifically assess "${String(focusArea).trim()}".`}`
     : '';
 
+  const voiceStyle = resolveInterviewerVoice({ companyFocus: company, personaPreset, mood: interviewerMood });
+  const stageProbe = getStageProbeGuidance(stage);
+  const safeFastCode = code ? sanitizeDocumentForPrompt(String(code).substring(0, 600), 600) : '';
+  const fencedFastCode = safeFastCode ? fenceUntrustedContent(safeFastCode, 'candidate_code', 600) : '';
+
   const fastReplyUserPrompt = `Context: ${company} | ${stage} | ${role} | Question ${safeQuestionNumber}/${safeTotalQuestions} | Topic follow-ups so far: ${safeTopicFollowUpCount}/2
+Interviewer Style: ${voiceStyle}
+${stageProbe}
 Previous Question: "${previousQuestion}"
 Candidate Answer:
-${fencedUserAnswer}${historySnippet ? `\n${historySnippet}` : ''}${adaptivePrompt ? `\n${adaptivePrompt}` : ''}${focusInstruction}`;
+${fencedUserAnswer}${fencedFastCode ? `\nCandidate Code:\n${fencedFastCode}` : ''}${historySnippet ? `\n${historySnippet}` : ''}${adaptivePrompt ? `\n${adaptivePrompt}` : ''}${focusInstruction}`;
 
   const parseOpts = {
     clientAnswerType,
@@ -557,6 +597,10 @@ ${fencedUserAnswer}${historySnippet ? `\n${historySnippet}` : ''}${adaptivePromp
     company,
     totalQuestions: safeTotalQuestions,
     code,
+    askedQuestions: [
+      ...(Array.isArray(history) ? history.filter((m) => m && m.role === 'interviewer').map((m) => m.content) : []),
+      previousQuestion,
+    ].filter(Boolean),
   };
 
   const { signal: turnSignal, cleanup: cleanupDeadline } = createDeadlineSignal(signal, Number(process.env.FAST_REPLY_DEADLINE_MS) || 7500);
@@ -625,6 +669,7 @@ ${fencedUserAnswer}${historySnippet ? `\n${historySnippet}` : ''}${adaptivePromp
     topicFollowUpCount: safeTopicFollowUpCount,
     tradeOffsCovered,
     focusArea,
+    askedQuestions,
   });
   const latencyMs = Date.now() - startTime;
   recordFastReplyLatency(latencyMs);
@@ -728,14 +773,17 @@ Rate across 3 dimensions on a 1.0 - 5.0 scale (0.5 increments):
 Respond strictly as compact JSON:
 {
   "dimensions": { "correctness": 1.0-5.0, "depth": 1.0-5.0, "communication": 1.0-5.0 },
-  "evidenceQuote": "Short candidate quote justifying this rating",
+  "evidenceQuote": "Short verbatim candidate quote justifying this rating",
   "feedback": "Crisp 1-2 sentence evaluation",
   "strengths": ["Specific strength"],
   "improvements": ["Specific improvement"],
+  "misconceptions": ["Specific factual error if any, else empty"],
   "reaction": "encouraging|probing|neutral"
 }`;
 
+  const stageRubricHint = getStageScoringRubricHint(stage);
   const scoringUserPrompt = `Context: ${company} | ${role} (${stage}) | Difficulty: ${difficultyTag}
+${stageRubricHint}
 Question: "${previousQuestion}"
 Candidate Spoken Answer:
 ${fencedUserAnswer}
@@ -912,7 +960,17 @@ ${fencedCode ? `Submitted Code (${codeLanguage}):\n${fencedCode}\n` : ''}${focus
     isFallbackModel: isFallback,
     isCascadeMidSession: isCascade,
     originalScorer: pinnedScorer?.provider || providerUsed,
-    evidenceQuote: parsed?.evidenceQuote ? String(parsed.evidenceQuote).trim() : null,
+    ...(() => {
+      const rawEvalQuote = parsed?.evidenceQuote ? String(parsed.evidenceQuote).trim() : '';
+      const qv = verifyEvidenceQuote(rawEvalQuote, userAnswer);
+      return {
+        evidenceQuote: qv.verified ? qv.quote : null,
+        quoteVerified: qv.verified,
+      };
+    })(),
+    misconceptionsDetected: Array.isArray(parsed?.misconceptions)
+      ? parsed.misconceptions.map((m) => String(m || '').trim()).filter(Boolean).slice(0, 3)
+      : [],
     feedback: parsed?.feedback || 'Answer recorded.',
     strengths: Array.isArray(parsed?.strengths) ? parsed.strengths : ['Structured response'],
     improvements: Array.isArray(parsed?.improvements) ? parsed.improvements : [],

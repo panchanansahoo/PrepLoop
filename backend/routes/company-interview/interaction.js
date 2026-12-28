@@ -749,6 +749,8 @@ router.post('/fast-reply', customInterviewLimiter, optionalAuth, async (req, res
     isLastQuestion: explicitIsLastQuestion = null,
     focusArea = '',
     code = '',
+    interviewerMood = '',
+    personaPreset = '',
   } = req.body || {};
 
   const stage = resolveInterviewStage(rawStage, interviewMode, interviewType);
@@ -765,7 +767,7 @@ router.post('/fast-reply', customInterviewLimiter, optionalAuth, async (req, res
   const isLastQuestion = explicitIsLastQuestion === true || ((explicitIsLastQuestion === null || explicitIsLastQuestion === undefined) && safeQuestionNumber > safeTotalQuestions);
   const topicFollowUpCount = Number(rawTopicFollowUpCount) || 0;
   const detAnswerType = detectDeterministicAnswerType(userAnswer, previousQuestion, {
-    explicitAnswerType,
+    answerType: explicitAnswerType,
     code,
     conversationHistory,
   });
@@ -818,6 +820,8 @@ router.post('/fast-reply', customInterviewLimiter, optionalAuth, async (req, res
       isLastQuestion,
       focusArea,
       code,
+      interviewerMood,
+      personaPreset,
       adaptivePrompt,
       history: conversationHistory,
       runningSummary,

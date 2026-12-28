@@ -49,8 +49,9 @@ export function isTradeOffFocusArea(focusArea = '') {
 }
 
 export function detectDeterministicAnswerType(userAnswer = '', _previousQuestion = '', options = {}) {
-  if (options?.answerType && [...VALID_ANSWER_TYPES, 'skipped', 'timed_out', 'code_only', 'repeated', 'verbose_shallow', 'needs_translation'].includes(String(options.answerType))) {
-    return String(options.answerType);
+  const explicitType = options?.answerType || options?.explicitAnswerType;
+  if (explicitType && [...VALID_ANSWER_TYPES, 'skipped', 'timed_out', 'code_only', 'repeated', 'verbose_shallow', 'needs_translation'].includes(String(explicitType))) {
+    return String(explicitType);
   }
   if (options?.meta?.submissionType === 'voluntary_skip' || options?.isSkipped) {
     return 'skipped';
@@ -95,9 +96,14 @@ export function detectDeterministicAnswerType(userAnswer = '', _previousQuestion
   ) {
     return 'wrong';
   }
+  // Require actual explanation substance (>=18 words or >=90 chars) so bare buzzword drops stay 'partial' and trigger probing
+  const wordCount = text.split(/\s+/).filter(Boolean).length;
+  const hasSubstance = wordCount >= 18 || text.length >= 90;
   if (
-    /\b(?:base62|singleflight|xfetch|confluent schema registry|avro|protobuf|eviction|ttl|circuit breaker|two-phase commit|saga pattern|compensating|token bucket|lua scripts|median-of-three|partitioned.*customer id)\b/i.test(lower) ||
-    (text.length > 100 && /\b(?:trade-?offs?|mitigate|consistency|latency|worst case|partitioned|pros\s+and\s+cons|time\s+complexity|space\s+complexity)\b/i.test(lower))
+    hasSubstance && (
+      /\b(?:base62|singleflight|xfetch|confluent schema registry|avro|protobuf|eviction|ttl|circuit breaker|two-phase commit|saga pattern|compensating|token bucket|lua scripts|median-of-three|partitioned.*customer id)\b/i.test(lower) ||
+      (text.length > 100 && /\b(?:trade-?offs?|mitigate|consistency|latency|worst case|partitioned|pros\s+and\s+cons|time\s+complexity|space\s+complexity)\b/i.test(lower))
+    )
   ) {
     return 'strong_complete';
   }
@@ -364,6 +370,47 @@ const TRADE_OFF_STAGE_QUESTIONS = [
   'Tell me about a time you had to trade off engineering speed against long-term maintainability—how did you decide?',
 ];
 
+const Q_STOPWORDS = new Set(['the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'how', 'would', 'you', 'what', 'when', 'why', 'is', 'are', 'do', 'does', 'can', 'could', 'your', 'that', 'this', 'it', 'if', 'about', 'me', 'tell', 'explain', 'compare', 'versus', 'vs']);
+
+function questionContentTokens(text = '') {
+  return new Set(
+    String(text || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 2 && !Q_STOPWORDS.has(w))
+  );
+}
+
+export function isQuestionTooSimilar(candidate = '', previousQuestions = [], threshold = 0.72) {
+  const candTokens = questionContentTokens(candidate);
+  if (candTokens.size < 2) return false;
+  for (const prev of previousQuestions) {
+    if (!prev) continue;
+    const prevTokens = questionContentTokens(prev);
+    if (prevTokens.size < 2) continue;
+    let inter = 0;
+    for (const t of candTokens) {
+      if (prevTokens.has(t)) inter++;
+    }
+    const union = candTokens.size + prevTokens.size - inter;
+    if (union > 0 && (inter / union) >= threshold) return true;
+  }
+  return false;
+}
+
+function pickUnaskedQuestion(pool = [], askedQuestions = [], seed = 0) {
+  if (!Array.isArray(pool) || pool.length === 0) return '';
+  if (!Array.isArray(askedQuestions) || askedQuestions.length === 0) {
+    return pool[Math.abs(seed) % pool.length];
+  }
+  for (let offset = 0; offset < pool.length; offset++) {
+    const candidate = pool[(Math.abs(seed) + offset) % pool.length];
+    if (!isQuestionTooSimilar(candidate, askedQuestions)) return candidate;
+  }
+  return pool[Math.abs(seed) % pool.length];
+}
+
 export function buildDecisionAlignedFollowUp({
   answerType = 'partial',
   decision,
@@ -377,6 +424,7 @@ export function buildDecisionAlignedFollowUp({
   tradeOffsCovered = false,
   focusArea = '',
   nextRealQuestion = null,
+  askedQuestions = [],
 } = {}) {
   const safeQuestionNumber = Math.max(1, Number(questionNumber) || 2);
   const safeTotalQuestions = Math.max(1, Number(totalQuestions) || 8);
@@ -487,7 +535,9 @@ export function buildDecisionAlignedFollowUp({
 
   const stagePool = NEXT_STAGE_QUESTIONS[stage] || NEXT_STAGE_QUESTIONS.Technical;
   const pool = isTradeOffFocusArea(focusArea) ? TRADE_OFF_STAGE_QUESTIONS : stagePool;
-  const nextQ = nextRealQuestion?.question || pool[(safeQuestionNumber - 1) % pool.length];
+  const nextQ = (nextRealQuestion?.question && !isQuestionTooSimilar(nextRealQuestion.question, askedQuestions))
+    ? nextRealQuestion.question
+    : pickUnaskedQuestion(pool, askedQuestions, safeQuestionNumber - 1);
 
   let microReaction;
   if (answerType === 'off_topic') {

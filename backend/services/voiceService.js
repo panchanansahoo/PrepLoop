@@ -293,8 +293,8 @@ export function cleanTextForSpeech(text, options = {}) {
     // Bold / italic markdown: **text** or *text* -> text
     clean = clean.replace(/\*\*([^*]+)\*\*/g, '$1');
     clean = clean.replace(/\*([^*]+)\*/g, '$1');
-    clean = clean.replace(/__([^_]+)__/g, '$1');
-    clean = clean.replace(/_([^_]+)_/g, '$1');
+    clean = clean.replace(/(^|[\s(])__([^_\n]+)__(?=$|[\s.,!?;:)])/g, '$1$2');
+    clean = clean.replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s.,!?;:)])/g, '$1$2');
 
     // Markdown links: [text](url) -> text
     clean = clean.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');

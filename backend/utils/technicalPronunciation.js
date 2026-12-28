@@ -226,8 +226,13 @@ const COMMON_TTS_SYMBOL_RESPELLINGS = [
   { pattern: /&&/g, replacement: ' and ' },
   { pattern: /\|\|/g, replacement: ' or ' },
   { pattern: /=>/g, replacement: ' yields ' },
+  { pattern: /->/g, replacement: ' to ' },
   { pattern: /<=/g, replacement: ' is less than or equal to ' },
   { pattern: />=/g, replacement: ' is greater than or equal to ' },
+  { pattern: /\bN\+1\b/gi, replacement: 'N plus 1' },
+  { pattern: /\bC\+\+/gi, replacement: 'C plus plus' },
+  { pattern: /\bC#/gi, replacement: 'C sharp' },
+  { pattern: /\bO\(2\^n\)/gi, replacement: 'O of 2 to the N' },
 ];
 
 const EDGE_NEURAL_RESPELLINGS = [
@@ -258,6 +263,11 @@ const EDGE_NEURAL_RESPELLINGS = [
   { pattern: /\bLIFO\b/gi, replacement: 'lye-fo' },
   { pattern: /\bPyTorch\b/gi, replacement: 'pie-torch' },
   { pattern: /\bPySpark\b/gi, replacement: 'pie-spark' },
+  { pattern: /\bp99\b/gi, replacement: 'P ninety-nine' },
+  { pattern: /\bp95\b/gi, replacement: 'P ninety-five' },
+  { pattern: /\bQPS\b/g, replacement: 'Q-P-S' },
+  { pattern: /\bTTL\b/g, replacement: 'T-T-L' },
+  { pattern: /\bLRU\b/g, replacement: 'L-R-U' },
 ];
 
 export function respellForTts(text, options = {}) {
