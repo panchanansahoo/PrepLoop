@@ -67,11 +67,16 @@ export default defineConfig({
             return 'data-system-design';
           }
 
+          // Keep Vite's preload helper in its own tiny chunk so Rollup never hoists it
+          // into a heavy feature chunk (e.g. vendor-editor), which would force every route
+          // to eagerly load editor JS/CSS.
+          if (id.includes('vite/preload-helper')) return 'vite-preload';
+
           if (!id.includes('node_modules')) return;
 
           // Core React & Router - keep isolated to prevent hoisting into heavy feature chunks
           if (
-            /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)
+            /[\\/]node_modules[\\/](react|react-dom|scheduler|use-sync-external-store)[\\/]/.test(id)
           ) {
             return 'vendor-react-core';
           }
@@ -85,6 +90,13 @@ export default defineConfig({
           // Group tightly coupled editor packages to avoid circular chunk warnings.
           if (id.includes('@supabase')) return 'vendor-supabase';
           if (id.includes('@monaco-editor') || id.includes('monaco-editor')) return 'vendor-monaco';
+          // Isolate markdown libraries shared between react-markdown and @blocknote so pages
+          // like AIJobCopilot and CodingPlayground never pull the 1.3MB BlockNote editor bundle.
+          if (
+            /[\\/]node_modules[\\/](react-markdown|remark-|rehype-|micromark|mdast-|hast-|unist-|vfile|unified|trough|bail|is-plain-obj|property-information|space-separated-tokens|comma-separated-tokens|html-url-attributes|estree-util-|decode-named-character-reference|character-entities|devlop|ccount|escape-string-regexp|longest-streak|markdown-table|zwitch)/.test(id)
+          ) {
+            return 'vendor-markdown';
+          }
           if (id.includes('@blocknote') || id.includes('@tiptap') || id.includes('prosemirror')) return 'vendor-editor';
           if (id.includes('prettier')) return 'vendor-prettier';
           if (id.includes('@react-three') || id.includes('/@react-three/')) return 'vendor-react-three';

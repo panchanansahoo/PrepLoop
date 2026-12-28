@@ -54,10 +54,15 @@ export function CoinProvider({ children }) {
     };
   }, []);
 
-  // Memoize getHeaders with user so callback references remain stable and up-to-date
-  const getHeaders = useCallback(() => {
-    return buildAuthHeaders(user);
+  // Keep latest user in a ref so getHeaders stays referentially stable across metadata updates
+  const userRef = useRef(user);
+  useEffect(() => {
+    userRef.current = user;
   }, [user]);
+
+  const getHeaders = useCallback(() => {
+    return buildAuthHeaders(userRef.current);
+  }, []);
 
   const refreshBalance = useCallback(async (signal) => {
     if (!userId) return;
@@ -264,14 +269,13 @@ export function CoinProvider({ children }) {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       refreshBalance(controller.signal);
-      fetchRedeemOptions(controller.signal);
     }, 50);
 
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [userId, refreshBalance, fetchRedeemOptions]);
+  }, [userId, refreshBalance]);
 
   const value = useMemo(() => ({
     coins,

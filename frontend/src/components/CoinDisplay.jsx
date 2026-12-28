@@ -10,6 +10,7 @@ export default function CoinDisplay() {
     history,
     historyLoading,
     fetchCoinHistory,
+    fetchRedeemOptions,
     redeemCoins,
   } = useCoins();
   const [animate, setAnimate] = useState(false);
@@ -17,6 +18,8 @@ export default function CoinDisplay() {
   const [open, setOpen] = useState(false);
   const [redeemState, setRedeemState] = useState({ loadingId: '', message: '', error: '' });
   const rootRef = useRef(null);
+  const redeemOptionsLengthRef = useRef(redeemOptions.length);
+  useEffect(() => { redeemOptionsLengthRef.current = redeemOptions.length; }, [redeemOptions.length]);
   const animTimerRef = useRef(null);
 
   const recentHistory = useMemo(() => history.slice(0, 6), [history]);
@@ -36,6 +39,9 @@ export default function CoinDisplay() {
     if (!open) return undefined;
 
     fetchCoinHistory({ page: 1, limit: 12 });
+    if (redeemOptionsLengthRef.current === 0) {
+      fetchRedeemOptions();
+    }
 
     const handleOutsideClick = (event) => {
       if (!rootRef.current?.contains(event.target)) {
@@ -45,7 +51,7 @@ export default function CoinDisplay() {
 
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [open, fetchCoinHistory]);
+  }, [open, fetchCoinHistory, fetchRedeemOptions]);
 
   const handleRedeem = async (option) => {
     setRedeemState({ loadingId: option.id, message: '', error: '' });

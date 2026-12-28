@@ -6,7 +6,6 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { CoinProvider } from './context/CoinContext';
 import { lazyWithRecovery } from './utils/lazyWithRecovery';
-import LoadingScreen from './components/LoadingScreen';
 import RouteLoadingSkeleton from './components/RouteLoadingSkeleton';
 import AppFooter from './components/AppFooter';
 
@@ -443,27 +442,11 @@ function AppContent() {
 
 
 function App() {
-  const [appReady, setAppReady] = useState(() => {
-    try {
-      return Boolean(sessionStorage.getItem('preploop_app_ready'));
-    } catch {
-      return false;
-    }
-  });
-
-  const handleAppReady = () => {
-    try {
-      sessionStorage.setItem('preploop_app_ready', 'true');
-    } catch {}
-    setAppReady(true);
-  };
-
   return (
     <GlobalErrorBoundary>
       <ThemeProvider>
         <AuthProvider>
           <CoinProvider>
-            {!appReady && <LoadingScreen onFinished={handleAppReady} />}
             <Router
               future={{
                 v7_startTransition: true,

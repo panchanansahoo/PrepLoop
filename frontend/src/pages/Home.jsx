@@ -335,6 +335,7 @@ function ActivityTicker() {
 
   useEffect(() => {
     const interval = setInterval(() => {
+      if (document.hidden) return;
       setCurrentIndex(i => (i + 1) % liveActivities.length);
     }, 3000);
     return () => clearInterval(interval);
@@ -556,7 +557,7 @@ function JobUpdatesPreview() {
                   {/* Header: Company + Title */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '16px' }}>
                     {job.logo_url ? (
-                      <img src={job.logo_url} alt={job.company} style={{
+                      <img src={job.logo_url} alt={job.company} width="48" height="48" loading="lazy" decoding="async" style={{
                         width: '48px', height: '48px', borderRadius: '14px', objectFit: 'cover',
                         border: '1px solid var(--border)', flexShrink: 0
                       }} />
@@ -712,6 +713,7 @@ export default function Home() {
   // Optional: Auto-rotate
   useEffect(() => {
     const interval = setInterval(() => {
+      if (document.hidden) return;
       setActiveTestimonial(i => (i + 1) % testimonials.length);
     }, 5000);
     return () => clearInterval(interval);
@@ -730,18 +732,18 @@ export default function Home() {
       {/* Ambient gradient orbs - Enhanced for a premium feel */}
       <div style={{
         position: 'fixed', top: '10%', left: '-10%', width: '600px', height: '600px',
-        borderRadius: '50%', background: 'radial-gradient(circle, rgba(139, 92, 246, 0.15) 0%, transparent 70%)',
-        pointerEvents: 'none', zIndex: 0, animation: 'orbFloat 15s ease-in-out infinite alternate', filter: 'blur(60px)'
+        borderRadius: '50%', background: 'radial-gradient(circle, rgba(139, 92, 246, 0.14) 0%, rgba(139, 92, 246, 0.05) 35%, transparent 70%)',
+        pointerEvents: 'none', zIndex: 0, animation: 'orbFloat 15s ease-in-out infinite alternate', willChange: 'transform'
       }} />
       <div style={{
         position: 'fixed', bottom: '5%', right: '-10%', width: '500px', height: '500px',
-        borderRadius: '50%', background: 'radial-gradient(circle, rgba(59, 130, 246, 0.12) 0%, transparent 70%)',
-        pointerEvents: 'none', zIndex: 0, animation: 'orbFloat 18s ease-in-out infinite alternate-reverse', filter: 'blur(50px)'
+        borderRadius: '50%', background: 'radial-gradient(circle, rgba(59, 130, 246, 0.11) 0%, rgba(59, 130, 246, 0.04) 35%, transparent 70%)',
+        pointerEvents: 'none', zIndex: 0, animation: 'orbFloat 18s ease-in-out infinite alternate-reverse', willChange: 'transform'
       }} />
       <div style={{
         position: 'fixed', top: '40%', left: '40%', width: '400px', height: '400px',
-        borderRadius: '50%', background: 'radial-gradient(circle, rgba(236, 72, 153, 0.08) 0%, transparent 70%)',
-        pointerEvents: 'none', zIndex: 0, animation: 'orbFloat 22s linear infinite', filter: 'blur(80px)'
+        borderRadius: '50%', background: 'radial-gradient(circle, rgba(236, 72, 153, 0.08) 0%, rgba(236, 72, 153, 0.03) 35%, transparent 70%)',
+        pointerEvents: 'none', zIndex: 0, animation: 'orbFloat 22s linear infinite', willChange: 'transform'
       }} />
 
 
@@ -782,7 +784,7 @@ export default function Home() {
                       onMouseEnter={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
                       onMouseLeave={(e) => e.currentTarget.style.transform = 'translateY(0)'}
                     >
-                      <img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light" width="120" alt="Fazier badge" />
+                      <img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light" width="120" height="32" alt="Fazier badge" />
                     </a>
 
                     {/* Product Hunt Badge */}
@@ -1070,7 +1072,7 @@ export default function Home() {
                     <img
                       src={`https://cdn.simpleicons.org/${brand.slug}/${brand.color}`}
                       alt={brand.name}
-                      loading="lazy"
+                      width="28" height="28" loading="lazy" decoding="async"
                       style={{ height: '28px', width: 'auto', display: 'block' }}
                     />
                   </div>
@@ -1190,7 +1192,7 @@ export default function Home() {
                     "{testm.text}"
                   </p>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                    <img src={testm.avatar} alt={testm.name} loading="lazy" style={{
+                    <img src={testm.avatar} alt={testm.name} width={isCenter ? 48 : 40} height={isCenter ? 48 : 40} loading="lazy" decoding="async" style={{
                       width: isCenter ? '48px' : '40px',
                       height: isCenter ? '48px' : '40px',
                       borderRadius: '50%',
