@@ -1129,6 +1129,10 @@ async function _groqWhisperSTT(_filePath, options = {}) {
  * Safe to call multiple times — subsequent calls are no-ops.
  */
 async function preloadKokoroTTS() {
+    if (process.env.ENABLE_KOKORO_PRELOAD === 'false' || !getTtsProviderOrder().includes('kokoro')) {
+        logger.info('Kokoro preload skipped (disabled for low-RAM host)');
+        return;
+    }
     try {
         const instance = await getKokoroTTS();
         if (instance) {

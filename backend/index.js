@@ -571,11 +571,21 @@ async function startApp() {
 
     console.log('✅ Graceful shutdown handlers registered with resource cleanup');
 
-    import('./services/voiceService.js')
-      .then((mod) => mod.default.preloadKokoroTTS())
-      .catch((err) =>
-        console.warn('[startup] Kokoro preload import failed (non-fatal):', err.message)
-      );
+    // Skip local Kokoro-82M ONNX preload on low-RAM hosts (e.g. Render Free 512MB) to avoid OOM crashes.
+    // Enable explicitly via ENABLE_KOKORO_PRELOAD=true or TTS_PROVIDER_ORDER=kokoro,...
+    const ttsOrder = String(process.env.TTS_PROVIDER_ORDER || '').toLowerCase();
+    const shouldPreloadKokoro =
+      process.env.ENABLE_KOKORO_PRELOAD === 'true' ||
+      (process.env.ENABLE_KOKORO_PRELOAD !== 'false' && ttsOrder.startsWith('kokoro'));
+    if (shouldPreloadKokoro) {
+      import('./services/voiceService.js')
+        .then((mod) => mod.default.preloadKokoroTTS())
+        .catch((err) =>
+          console.warn('[startup] Kokoro preload import failed (non-fatal):', err.message)
+        );
+    } else {
+      console.log('ℹ️ Kokoro preload skipped (set ENABLE_KOKORO_PRELOAD=true on high-RAM hosts)');
+    }
 
     return server;
   } catch (error) {
