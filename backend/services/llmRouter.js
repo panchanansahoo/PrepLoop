@@ -29,7 +29,7 @@ import {
   stripReasoningTokens,
 } from './openRouterService.js';
 import { clampToTwoSentences, safeJsonParse, verifyGroqModelsOnStartup } from '../routes/company-interview/helpers.js';
-import { calculateCalibrated3DScore } from './interviewAnswerEvaluator.js';
+import { calculateCalibrated3DScore, SPOKEN_BARS_RUBRIC } from './interviewAnswerEvaluator.js';
 import { resolveInterviewerVoice } from './interviewPromptService.js';
 import { verifyEvidenceQuote, stripAttributionPhrase } from '../utils/technicalPronunciation.js';
 import {
@@ -760,10 +760,7 @@ EVALUATION PRINCIPLES:
    - hard / staff_architectural: architectural trade-offs, concurrency, scaling, and fault tolerance
 4. Include a short direct evidence quote from candidate's answer supporting the evaluation.
 
-Rate across 3 dimensions on a 1.0 - 5.0 scale (0.5 increments):
-- correctness (1.0 - 5.0): accuracy and complexity
-- depth (1.0 - 5.0): trade-offs and mechanics
-- communication (1.0 - 5.0): structure and conciseness
+${SPOKEN_BARS_RUBRIC}
 
 Respond strictly as compact JSON:
 {
