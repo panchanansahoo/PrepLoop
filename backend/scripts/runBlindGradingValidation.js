@@ -251,18 +251,32 @@ Question Difficulty: ${diff} (easy | medium | hard | staff_architectural)
 Question: "${turn.question}"
 Candidate Spoken Answer: "${turn.answer}"
 
-CRITICAL SPOKEN EVALUATION CALIBRATION:
+CRITICAL SPOKEN EVALUATION CALIBRATION (BARS RUBRIC):
 - CONTEXT: This is a live SPOKEN turn (~30-45 seconds of speech), NOT a written take-home essay or whitepaper.
-- STANDARD: Score against what an effective, strong ~30-second spoken answer to this specific ${diff} question should contain.
-- Do NOT penalize the candidate for omitting formal written proofs, boilerplate syntax, or exhaustive edge cases if they capture the core architectural, algorithmic, or operational trade-offs crisply.
-- For staff_architectural / hard: if the candidate demonstrates solid intuition, high-level mechanics, and trade-off awareness within 30s, award 4.0 - 5.0 on depth.
-- For easy: basic recall of textbook definitions without analytical depth or nuance merits at most 2.0 - 2.5 on depth.
+- Do NOT penalize a strong concise spoken answer for omitting boilerplate, code syntax, or exhaustive edge cases when it captures core invariants/mechanics and explicit trade-offs.
+- Conversely, on an easy or definition-style question, a factually true textbook answer that omits trade-offs, failure modes, or analytical depth MUST score D <= 2.5 and C <= 3.5 (even if phrased clearly).
+- For hard / staff_architectural questions, a crisp 2-4 sentence answer naming the core mechanism, correctness/invariant guarantee, and trade-offs deserves C=4.5-5.0, D=4.5-5.0, Comm=4.5-5.0.
 - Allow half-points (1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0) across all three dimensions.
 
-Rate the candidate across 3 independent dimensions on a 1.0 - 5.0 scale (0.5 increments):
-1. correctness (1.0 - 5.0)
-2. depth (1.0 - 5.0)
-3. communication (1.0 - 5.0)
+1. correctness (1.0 - 5.0):
+   - 1.0: Wrong, nonsensical, off-topic, or non-answer.
+   - 2.0: Partially right intuition with major gaps or missing core mechanism.
+   - 3.0: Factually true surface definition or basic recall, missing how/why it works or key constraints.
+   - 4.0: Sound, accurate mechanism covering the main case with minor omissions.
+   - 5.0: Rigorously accurate end-to-end for a 30-45s spoken answer (invariants, failure modes, or exact complexity stated accurately).
+
+2. depth (1.0 - 5.0):
+   - 1.0: No technical substance or "I don't know".
+   - 2.0: Bare definition, single-sentence recall, or textbook summary with no mechanics/trade-offs.
+   - 3.0: Explains how it works conceptually, but omits production trade-offs, alternatives, or edge cases.
+   - 4.0: Explains mechanics AND concrete trade-offs, bottlenecks, or alternatives.
+   - 5.0: Staff-level synthesis: invariants/guarantees, failure & recovery semantics, and explicit trade-offs crisply articulated in 30-45s.
+
+3. communication (1.0 - 5.0):
+   - 1.0-2.0: Unclear, rambling, hedging, or non-responsive.
+   - 3.0: Understandable basic phrasing, thin structure or generic wording.
+   - 4.0: Clear, direct, well-structured explanation.
+   - 5.0: Exceptionally concise, structured, and precise technical articulation.
 
 Respond as JSON:
 {
