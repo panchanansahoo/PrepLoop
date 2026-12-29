@@ -3,6 +3,7 @@ import {
   cleanTextForSpeech,
   getAvailableProviders,
   getTtsCacheStats,
+  getTtsProviderOrder,
   streamTextToSpeech,
   trimWavSilence,
   WHISPER_DOMAIN_VOCABULARY_PROMPT,
@@ -82,5 +83,11 @@ describe('voiceService core utilities', () => {
   it('streamTextToSpeech validates required arguments', async () => {
     await expect(streamTextToSpeech('', 'friendly', 'female', () => {})).rejects.toThrow(/Text is required/i);
     await expect(streamTextToSpeech('Hello', 'friendly', 'female', null)).rejects.toThrow(/onChunk/i);
+  });
+
+  it('getTtsProviderOrder supports unified voice configuration and filters invalid entries', () => {
+    expect(getTtsProviderOrder('')).toEqual(['elevenlabs', 'openai', 'edge', 'groq', 'kokoro']);
+    expect(getTtsProviderOrder('kokoro, edge, groq-orpheus, invalid, kokoro')).toEqual(['kokoro', 'edge', 'groq']);
+    expect(getTtsProviderOrder('bogus')).toEqual(['elevenlabs', 'openai', 'edge', 'groq', 'kokoro']);
   });
 });

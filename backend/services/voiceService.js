@@ -388,6 +388,19 @@ function updateProviderStats(provider, success, latency = 0, isHard = false) {
     }
 }
 
+const DEFAULT_TTS_PROVIDER_ORDER = ['elevenlabs', 'openai', 'edge', 'groq', 'kokoro'];
+const VALID_TTS_PROVIDERS = new Set(['elevenlabs', 'openai', 'edge', 'groq', 'groq-orpheus', 'kokoro']);
+
+export function getTtsProviderOrder(rawOrder = process.env.TTS_PROVIDER_ORDER) {
+    if (!rawOrder || typeof rawOrder !== 'string') return [...DEFAULT_TTS_PROVIDER_ORDER];
+    const parsed = rawOrder
+        .split(',')
+        .map((p) => p.trim().toLowerCase())
+        .map((p) => (p === 'groq-orpheus' ? 'groq' : p))
+        .filter((p) => VALID_TTS_PROVIDERS.has(p));
+    return parsed.length > 0 ? [...new Set(parsed)] : [...DEFAULT_TTS_PROVIDER_ORDER];
+}
+
 /**
  * True chunked streaming TTS for low TTFB on live follow-ups.
  * Streams MP3 chunks via onChunk(chunk, meta) as soon as Edge TTS emits them.
@@ -426,8 +439,19 @@ export async function streamTextToSpeech(text, persona = 'friendly', gender = 'f
         }
     }
 
-    // Streaming path: Edge TTS true chunk forwarding (skip when paid provider explicitly preferred)
-    const canStreamEdge = providers.edge && !providers.elevenlabs && !providers.openai && !isProviderInCooldown('edge');
+    // Streaming path: Edge TTS true chunk forwarding (skip if another provider is prioritized before Edge)
+    const providerOrder = getTtsProviderOrder();
+    const edgeIdx = providerOrder.indexOf('edge');
+    const higherPriorityReady = providerOrder
+        .slice(0, edgeIdx === -1 ? providerOrder.length : edgeIdx)
+        .some((name) => {
+            if (name === 'elevenlabs') return providers.elevenlabs && !isProviderInCooldown('elevenlabs');
+            if (name === 'openai') return providers.openai && !isProviderInCooldown('openai');
+            if (name === 'kokoro') return providers.kokoro && !isProviderInCooldown('kokoro');
+            if (name === 'groq') return providers.groq && !isProviderInCooldown('groq');
+            return false;
+        });
+    const canStreamEdge = edgeIdx !== -1 && providers.edge && !higherPriorityReady && !isProviderInCooldown('edge');
     if (!canStreamEdge) return null;
 
     const voice = (EDGE_VOICES[g] || EDGE_VOICES.female)[persona] || (EDGE_VOICES[g] || EDGE_VOICES.female).default;
@@ -552,40 +576,30 @@ export async function textToSpeech(text, persona = 'friendly', preferredProvider
         return null;
     };
 
-    // Provider chain — ordered by reliability & speed:
-    // 1. ElevenLabs (premium, if API key set)
-    // 2. OpenAI (premium, if API key set)
-    // 3. Groq Orpheus (FREE tier cloud, fast ~600ms, natural)
-    // 4. Edge TTS (FREE Azure Neural voices)
-    // 5. Kokoro (local ONNX model, zero-cost, CPU)
-    // 6. Browser fallback (last resort)
+    // Provider chain — respects TTS_PROVIDER_ORDER env var (e.g. "kokoro,edge,groq" for 100% unified
+    // Kokoro-82M voices with pre-generated anchor clips on high-RAM hosts; defaults to Edge-first).
+    const providerOrder = preferredProvider
+        ? [String(preferredProvider).trim().toLowerCase() === 'groq-orpheus' ? 'groq' : String(preferredProvider).trim().toLowerCase()]
+        : getTtsProviderOrder();
 
+    const isQuestionOrLongText = cleanText.trim().endsWith('?') || cleanText.length > 50 || cleanText.split(/\s+/).filter(Boolean).length > 4;
     let result = null;
 
-    // ElevenLabs — ultra-realistic human TTS
-    if (!result && providers.elevenlabs && (!preferredProvider || preferredProvider === 'elevenlabs') && !isInCooldown('elevenlabs')) {
-        result = await tryProvider('elevenlabs', () => elevenLabsTTS(cleanText, persona, g));
-    }
+    for (const providerName of providerOrder) {
+        if (result) break;
+        if (isInCooldown(providerName)) continue;
 
-    // OpenAI — very high quality TTS
-    if (!result && providers.openai && (!preferredProvider || preferredProvider === 'openai') && !isInCooldown('openai')) {
-        result = await tryProvider('openai', () => openAITTS(cleanText, persona, g));
-    }
-
-    // Edge TTS — Free, High Quality Azure Neural voices (Voice-matched to 40 static clips in en-US-AriaNeural)
-    if (!result && providers.edge && (!preferredProvider || preferredProvider === 'edge') && !isInCooldown('edge')) {
-        result = await tryProvider('edge', () => edgeNeuralTTS(cleanText, persona, g));
-    }
-
-    // Groq Orpheus — cloud TTS (fallback or when explicitly requested via preferredProvider)
-    const isQuestionOrLongText = cleanText.trim().endsWith('?') || cleanText.length > 50 || cleanText.split(/\s+/).filter(Boolean).length > 4;
-    if (!result && providers.groq && isQuestionOrLongText && (!preferredProvider || preferredProvider === 'groq' || preferredProvider === 'groq-orpheus') && !isInCooldown('groq')) {
-        result = await tryProvider('groq', () => groqOrpheusTTS(cleanText, persona, g));
-    }
-
-    // Kokoro — local, free, CPU-only (may fail on constrained servers)
-    if (!result && (!preferredProvider || preferredProvider === 'kokoro') && !isInCooldown('kokoro')) {
-        result = await tryProvider('kokoro', () => kokoroTTS(cleanText, persona, g));
+        if (providerName === 'elevenlabs' && providers.elevenlabs) {
+            result = await tryProvider('elevenlabs', () => elevenLabsTTS(cleanText, persona, g));
+        } else if (providerName === 'openai' && providers.openai) {
+            result = await tryProvider('openai', () => openAITTS(cleanText, persona, g));
+        } else if (providerName === 'edge' && providers.edge) {
+            result = await tryProvider('edge', () => edgeNeuralTTS(cleanText, persona, g));
+        } else if (providerName === 'groq' && providers.groq && (preferredProvider || isQuestionOrLongText)) {
+            result = await tryProvider('groq', () => groqOrpheusTTS(cleanText, persona, g));
+        } else if (providerName === 'kokoro') {
+            result = await tryProvider('kokoro', () => kokoroTTS(cleanText, persona, g));
+        }
     }
 
     if (result && result.audio) {
