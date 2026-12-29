@@ -796,12 +796,17 @@ ${fencedCode ? `Submitted Code (${codeLanguage}):\n${fencedCode}\n` : ''}${focus
       ? ['openrouter', 'groq', 'gemini']
       : ['groq', 'gemini', 'openrouter'];
 
+  const TURN_SCORING_EST_TOKENS = 1500;
   for (const candidate of candidateProviders) {
     if (parsed) break;
     if (quotaGuard.isProviderFailing(candidate)) continue;
 
-    // 1. Groq 20b
+    // 1. Groq 20b — proactively bypass when TPM headers show insufficient headroom for a full BARS turn
     if (candidate === 'groq') {
+      if (!quotaGuard.canUseModel(ROUTER_MODELS.GROQ_20B, TURN_SCORING_EST_TOKENS).allowed) {
+        logger.info('[Turn Scoring] Proactive low-TPM bypass: skipping Groq 20b for next healthy provider');
+        continue;
+      }
       try {
         const completion = await aiCallWithRetry({
           operation: () =>

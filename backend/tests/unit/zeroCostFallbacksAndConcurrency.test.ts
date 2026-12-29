@@ -157,9 +157,22 @@ describe('Zero-Cost Fallbacks & Concurrency Test Suite (Item 8)', { timeout: 350
       expect(status.serverRateLimitState[modelKey]).toBeDefined();
       expect(status.serverRateLimitState[modelKey].remainingTokens).toBe(250);
 
-      // Because remaining tokens < 400, model is immediately protected from 429
+      // Because remaining tokens < 1500, model is immediately protected from 429
       const canUse = quotaGuard.canUseModel(ROUTER_MODELS.GROQ_20B, 300);
       expect(canUse.allowed).toBe(false);
+    });
+
+    it('proactively bypasses Groq at <1500 remaining TPM and recovers once reset window elapses', async () => {
+      quotaGuard.syncProviderHeaders('groq', ROUTER_MODELS.GROQ_20B, {
+        'x-ratelimit-remaining-tokens': '1200',
+        'x-ratelimit-limit-tokens': '8000',
+        'x-ratelimit-reset-tokens': '120ms',
+      });
+
+      expect(quotaGuard.canUseModel(ROUTER_MODELS.GROQ_20B, 1500).allowed).toBe(false);
+
+      await new Promise((r) => setTimeout(r, 150));
+      expect(quotaGuard.canUseModel(ROUTER_MODELS.GROQ_20B, 1500).allowed).toBe(true);
     });
 
     it('handles 3 concurrent interview sessions cleanly under RPM limits', async () => {

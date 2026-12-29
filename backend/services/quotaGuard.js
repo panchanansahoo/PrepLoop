@@ -498,10 +498,13 @@ class QuotaGuard {
       lastSyncAt: Date.now(),
     };
 
-    // If provider server reports < 400 tokens remaining, immediately throttle model with exact reset cooldown
-    if (parsedRemainingTokens !== null && parsedRemainingTokens < 400) {
+    // If provider server reports remaining tokens below the turn-scoring headroom (default 1500),
+    // proactively throttle the model with the exact reset cooldown so callers route to Gemini/OpenRouter
+    // instead of eating a 6-8s 429 retry backoff.
+    const lowTpmThreshold = Number(process.env.PROACTIVE_LOW_TPM_THRESHOLD) || 1500;
+    if (parsedRemainingTokens !== null && parsedRemainingTokens < lowTpmThreshold) {
       const cooldown = resetTokensMs || 60_000;
-      logger.warn(`[QuotaGuard] Server header indicates critical tokens on ${key}: ${parsedRemainingTokens} remaining (resets in ${resetTokens || `${cooldown}ms`})`);
+      logger.warn(`[QuotaGuard] Server header indicates low TPM on ${key}: ${parsedRemainingTokens} remaining (threshold ${lowTpmThreshold}, resets in ${resetTokens || `${cooldown}ms`})`);
       this.markProviderFailing(key, cooldown);
       if (model) this.markProviderFailing(model, cooldown);
     }
@@ -761,10 +764,11 @@ class QuotaGuard {
     }
 
     const serverState = this.serverRateLimitState[combinedKey] || this.serverRateLimitState[model];
-    if (serverState && typeof serverState.remainingTokens === 'number' && serverState.remainingTokens < estimatedTokens) {
+    const resetElapsed = Boolean(serverState?.resetTokensDate && Date.now() >= serverState.resetTokensDate);
+    if (serverState && !resetElapsed && typeof serverState.remainingTokens === 'number' && serverState.remainingTokens < estimatedTokens) {
       return {
         allowed: false,
-        reason: `${model} server rate limit header indicates only ${serverState.remainingTokens} tokens remaining (resets in ${serverState.resetTokens || 'soon'})`,
+        reason: `${model} server rate limit header indicates only ${serverState.remainingTokens} tokens remaining (resets in ${serverState.resetTokensRaw || 'soon'})`,
       };
     }
 
