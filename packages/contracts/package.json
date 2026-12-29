@@ -38,6 +38,10 @@
     "./api-response": {
       "types": "./dist/apiResponse.schema.d.ts",
       "default": "./dist/apiResponse.schema.js"
+    },
+    "./technical-pronunciation": {
+      "types": "./dist/technicalPronunciation.d.ts",
+      "default": "./dist/technicalPronunciation.js"
     }
   },
   "scripts": {

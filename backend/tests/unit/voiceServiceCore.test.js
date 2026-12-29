@@ -3,6 +3,7 @@ import {
   cleanTextForSpeech,
   getAvailableProviders,
   getTtsCacheStats,
+  streamTextToSpeech,
   trimWavSilence,
   WHISPER_DOMAIN_VOCABULARY_PROMPT,
 } from '../../services/voiceService.js';
@@ -76,5 +77,10 @@ describe('voiceService core utilities', () => {
     expect(out).not.toContain('https://');
     expect(out).toMatch(/not equal|not strictly equal/i);
     expect(out).toMatch(/equal/i);
+  });
+
+  it('streamTextToSpeech validates required arguments', async () => {
+    await expect(streamTextToSpeech('', 'friendly', 'female', () => {})).rejects.toThrow(/Text is required/i);
+    await expect(streamTextToSpeech('Hello', 'friendly', 'female', null)).rejects.toThrow(/onChunk/i);
   });
 });

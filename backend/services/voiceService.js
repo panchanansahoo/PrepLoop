@@ -331,9 +331,163 @@ export function cleanTextForSpeech(text, options = {}) {
     return clean.replace(/\s+/g, ' ').trim();
 }
 
+// Edge Azure Neural voice mapping — shared between buffered & streaming TTS
+const EDGE_VOICES = {
+    female: {
+        friendly:   'en-US-AriaNeural',               // Voice-matched to static clips
+        analytical: 'en-US-AriaNeural',               // Clear, professional
+        formal:     'en-GB-SoniaNeural',              // British, authoritative
+        casual:     'en-US-AriaNeural',               // Natural, conversational
+        default:    'en-US-AriaNeural',
+    },
+    male: {
+        friendly:   'en-US-GuyNeural',                // Warm, natural
+        analytical: 'en-US-ChristopherNeural',        // Clear, measured
+        formal:     'en-GB-RyanNeural',               // British, professional
+        casual:     'en-US-EricNeural',               // Relaxed, approachable
+        default:    'en-US-GuyNeural',
+    },
+};
+
+function isProviderInCooldown(provider) {
+    const stats = providerStats[provider];
+    if (!stats) return false;
+    const cooldown = (stats.isHardFailure || stats.failCount >= 2)
+        ? CIRCUIT_BREAKER_COOLDOWN_MS
+        : PROVIDER_COOLDOWN_MS;
+    const inCooldown = Date.now() - stats.lastFail < cooldown;
+    if (!inCooldown && (stats.isHardFailure || stats.failCount > 0)) {
+        stats.isHalfOpen = true;
+        return false;
+    }
+    return inCooldown;
+}
+
+function updateProviderStats(provider, success, latency = 0, isHard = false) {
+    const stats = providerStats[provider];
+    if (!stats) return;
+
+    if (success) {
+        stats.successCount++;
+        stats.isHardFailure = false;
+        stats.isHalfOpen = false;
+        stats.failCount = 0;
+        stats.avgLatency = (stats.avgLatency * (stats.successCount - 1) + latency) / stats.successCount;
+    } else {
+        const wasHalfOpen = stats.isHalfOpen;
+        stats.isHalfOpen = false;
+        stats.lastFail = Date.now();
+
+        if (wasHalfOpen || isHard || stats.failCount >= 1) {
+            stats.isHardFailure = true;
+            stats.failCount = Math.max(stats.failCount + 1, 2);
+            console.warn(`[TTS] ⚡ Circuit breaker re-tripped for ${provider} (half-open probe failed or hard error: ${isHard ? 'hard' : 'probe'}) — 15m cooldown applied`);
+        } else {
+            stats.failCount++;
+        }
+    }
+}
+
+/**
+ * True chunked streaming TTS for low TTFB on live follow-ups.
+ * Streams MP3 chunks via onChunk(chunk, meta) as soon as Edge TTS emits them.
+ * If nothing has been emitted yet and Edge fails, returns null so callers can
+ * transparently fall back to buffered textToSpeech().
+ */
+export async function streamTextToSpeech(text, persona = 'friendly', gender = 'female', onChunk, options = {}) {
+    if (!text || String(text).trim().length === 0) throw new Error('Text is required for TTS');
+    if (typeof onChunk !== 'function') throw new Error('onChunk callback is required');
+
+    const cleanText = cleanTextForSpeech(String(text), { provider: 'edge' });
+    if (!cleanText) throw new Error('Text is required for TTS');
+
+    const g = normalizeGender(gender);
+    const textHash = crypto.createHash('sha256').update(cleanText).digest('hex');
+    const cacheKey = `${persona}:${g}:auto:en:${textHash}`;
+
+    // Fast path 1: LRU cache hit (single chunk, 0ms TTFB)
+    if (ttsAudioCache.has(cacheKey)) {
+        const cached = ttsAudioCache.get(cacheKey);
+        ttsAudioCache.delete(cacheKey);
+        ttsAudioCache.set(cacheKey, cached);
+        await onChunk(cached.audio, { provider: cached.provider, voice: cached.voice || '', contentType: cached.contentType || 'audio/mpeg' });
+        return { streamed: true, provider: cached.provider, voice: cached.voice || '', contentType: cached.contentType || 'audio/mpeg', bytes: cached.audio.length };
+    }
+
+    // Fast path 2: static reaction clip (single chunk, 0ms TTFB)
+    const normTextKey = cleanText.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (g === 'female' && !options?.skipStaticClips && staticReactionsMap.has(normTextKey)) {
+        const clipId = staticReactionsMap.get(normTextKey);
+        const clipBuffer = staticReactionBuffers.get(clipId);
+        if (clipBuffer) {
+            await onChunk(clipBuffer, { provider: 'static-reaction-clip', voice: 'pinned-neural', contentType: 'audio/mpeg' });
+            setTtsCacheEntry(cacheKey, { audio: clipBuffer, contentType: 'audio/mpeg', provider: 'static-reaction-clip', voice: 'pinned-neural' });
+            return { streamed: true, provider: 'static-reaction-clip', voice: 'pinned-neural', contentType: 'audio/mpeg', bytes: clipBuffer.length };
+        }
+    }
+
+    // Streaming path: Edge TTS true chunk forwarding (skip when paid provider explicitly preferred)
+    const canStreamEdge = providers.edge && !providers.elevenlabs && !providers.openai && !isProviderInCooldown('edge');
+    if (!canStreamEdge) return null;
+
+    const voice = (EDGE_VOICES[g] || EDGE_VOICES.female)[persona] || (EDGE_VOICES[g] || EDGE_VOICES.female).default;
+    const baseRate = g === 'male' ? '-3%' : '-2%';
+    const basePitch = g === 'male' ? '-2Hz' : '+2Hz';
+    const isQuestion = cleanText.trim().endsWith('?');
+    const edgeOutputFormat = process.env.EDGE_TTS_OUTPUT_FORMAT || 'audio-24khz-48kbitrate-mono-mp3';
+
+    const tts = new EdgeTTS({
+        voice,
+        lang: 'en-US',
+        rate: isQuestion ? '-5%' : baseRate,
+        pitch: isQuestion ? '+4Hz' : basePitch,
+        outputFormat: edgeOutputFormat,
+    });
+
+    if (typeof tts.streamAudio !== 'function') return null;
+
+    const t0 = Date.now();
+    const collectedChunks = [];
+    let bytesSent = 0;
+    let firstChunkMs = null;
+
+    try {
+        for await (const chunk of tts.streamAudio(cleanText)) {
+            if (options?.isAborted?.()) {
+                return { streamed: bytesSent > 0, aborted: true, provider: 'edge', voice, bytes: bytesSent };
+            }
+            if (!Buffer.isBuffer(chunk) || chunk.length === 0) continue;
+            if (firstChunkMs === null) firstChunkMs = Date.now() - t0;
+            collectedChunks.push(chunk);
+            bytesSent += chunk.length;
+            await onChunk(chunk, { provider: 'edge', voice, contentType: 'audio/mpeg' });
+        }
+
+        if (bytesSent === 0) {
+            updateProviderStats('edge', false);
+            return null;
+        }
+
+        const totalMs = Date.now() - t0;
+        updateProviderStats('edge', true, totalMs);
+        setTtsCacheEntry(cacheKey, { audio: Buffer.concat(collectedChunks), contentType: 'audio/mpeg', provider: 'edge', voice });
+        logger.info('TTS stream succeeded', { provider: 'edge', voice, ttfbMs: firstChunkMs, totalMs, bytes: bytesSent });
+        return { streamed: true, provider: 'edge', voice, contentType: 'audio/mpeg', bytes: bytesSent, ttfbMs: firstChunkMs };
+    } catch (err) {
+        const errMsg = (err && err.message) ? err.message : String(err);
+        const isHard = /403|forbidden|401|unauthorized|429|too many requests|500|502|503|504|timeout|etimedout|esockettimedout/i.test(errMsg);
+        updateProviderStats('edge', false, 0, isHard);
+        console.warn('[TTS-Stream] Edge stream failed:', errMsg?.substring(0, 150));
+        if (bytesSent > 0) {
+            return { streamed: true, truncated: true, provider: 'edge', voice, bytes: bytesSent };
+        }
+        return null;
+    }
+}
+
 /**
  * Text-to-Speech — returns audio buffer
- * Chain: Groq Orpheus → Edge TTS → Kokoro (local) → { fallback: true }
+ * Chain: ElevenLabs → OpenAI → Edge TTS → Groq Orpheus → Kokoro (local) → { fallback: true }
  * When fallback: true is returned, the frontend should use browser speechSynthesis.
  * Intelligent provider selection based on availability and performance.
  */
@@ -373,49 +527,8 @@ export async function textToSpeech(text, persona = 'friendly', preferredProvider
         }
     }
 
-    // Helper to check if provider is in cooldown with fail-fast half-open probe state
-    const isInCooldown = (provider) => {
-        const stats = providerStats[provider];
-        if (!stats) return false;
-        const cooldown = (stats.isHardFailure || stats.failCount >= 2)
-            ? CIRCUIT_BREAKER_COOLDOWN_MS
-            : PROVIDER_COOLDOWN_MS;
-        const inCooldown = Date.now() - stats.lastFail < cooldown;
-        if (!inCooldown && (stats.isHardFailure || stats.failCount > 0)) {
-            // Half-open transition: cooldown has expired, probe with exactly one request.
-            // Retain failure flags so if probe fails, it trips fail-fast without waiting!
-            stats.isHalfOpen = true;
-            return false;
-        }
-        return inCooldown;
-    };
-
-    // Helper to update provider stats
-    const updateStats = (provider, success, latency = 0, isHard = false) => {
-        const stats = providerStats[provider];
-        if (!stats) return;
-        
-        if (success) {
-            stats.successCount++;
-            stats.isHardFailure = false;
-            stats.isHalfOpen = false;
-            stats.failCount = 0;
-            stats.avgLatency = (stats.avgLatency * (stats.successCount - 1) + latency) / stats.successCount;
-        } else {
-            const wasHalfOpen = stats.isHalfOpen;
-            stats.isHalfOpen = false;
-            stats.lastFail = Date.now();
-
-            // Fail-fast on half-open probe failure or hard error: re-trip immediately into full 15m cooldown
-            if (wasHalfOpen || isHard || stats.failCount >= 1) {
-                stats.isHardFailure = true;
-                stats.failCount = Math.max(stats.failCount + 1, 2);
-                console.warn(`[TTS] ⚡ Circuit breaker re-tripped for ${provider} (half-open probe failed or hard error: ${isHard ? 'hard' : 'probe'}) — 15m cooldown applied`);
-            } else {
-                stats.failCount++;
-            }
-        }
-    };
+    const isInCooldown = isProviderInCooldown;
+    const updateStats = updateProviderStats;
 
     // Helper: try a provider, log result
     const tryProvider = async (name, fn) => {
@@ -520,38 +633,6 @@ export async function speechToText(filePath, _preferredProvider = null, options 
 }
 
 
-
-/**
- * Generate short backchannel audio clips ("mm-hmm", "I see", "go on")
- * using Kokoro TTS — called once and cached. Returns base64 audio strings.
- */
-export async function generateBackchannelClips(persona = 'friendly', gender = 'female') {
-    const clips = {
-        mmhmm:       'Mm-hmm.',
-        isee:        'I see.',
-        goon:        'Go on.',
-        interesting: 'Interesting.',
-        right:       'Right.',
-        gotit:       'Got it.',
-        yeah:        'Yeah.',
-        okay:        'Okay.',
-    };
-
-    const results = {};
-    for (const [key, text] of Object.entries(clips)) {
-        try {
-            // Use Edge TTS (free Azure Neural) or local fallback so backchannels never consume Groq Orpheus limits
-            const result = await textToSpeech(text, persona, 'edge', 'en', gender);
-            if (result && !result.fallback && result.audio) {
-                results[key] = `data:${result.contentType};base64,${result.audio.toString('base64')}`;
-            }
-        } catch (err) {
-            console.warn(`[Backchannel] Failed to generate clip "${key}":`, err.message?.substring(0, 80));
-        }
-    }
-
-    return Object.keys(results).length > 0 ? results : null;
-}
 
 // ─────────────────────────────────────────────────────────
 // PRIVATE IMPLEMENTATIONS
@@ -796,45 +877,31 @@ async function synthesizeEdgeToBuffer(tts, textToSynthesize) {
 }
 
 async function edgeNeuralTTS(text, persona, gender = 'female') {
-    // Premium Azure Neural voices — pinned to en-US-AriaNeural for 100% voice consistency with static clips
-    const edgeVoices = {
-        female: {
-            friendly:   'en-US-AriaNeural',               // Voice-matched to static clips
-            analytical: 'en-US-AriaNeural',               // Clear, professional
-            formal:     'en-GB-SoniaNeural',              // British, authoritative
-            casual:     'en-US-AriaNeural',               // Natural, conversational
-            default:    'en-US-AriaNeural',
-        },
-        male: {
-            friendly:   'en-US-GuyNeural',                // Warm, natural
-            analytical: 'en-US-ChristopherNeural',        // Clear, measured
-            formal:     'en-GB-RyanNeural',               // British, professional
-            casual:     'en-US-EricNeural',               // Relaxed, approachable
-            default:    'en-US-GuyNeural',
-        }
-    };
-    
-    const voice = (edgeVoices[gender] || edgeVoices.female)[persona] || (edgeVoices[gender] || edgeVoices.female).default;
+    const voice = (EDGE_VOICES[gender] || EDGE_VOICES.female)[persona] || (EDGE_VOICES[gender] || EDGE_VOICES.female).default;
     
     // --- Prosody variation for natural, human-like speech ---
     // Base prosody values (warm and conversational, not robotic)
     const baseRate = gender === 'male' ? '-3%' : '-2%';
     const basePitch = gender === 'male' ? '-2Hz' : '+2Hz';
     
-    // For short text (single sentence), use simple prosody
+    const edgeOutputFormat = process.env.EDGE_TTS_OUTPUT_FORMAT || 'audio-24khz-48kbitrate-mono-mp3';
+
+    // For short text (single sentence), or concise 2-sentence text without a cached static prefix,
+    // synthesize in a SINGLE WebSocket request to cut handshake overhead & avoid Edge 429 bursts.
     const sentences = text.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
-    
-    if (sentences.length <= 1) {
-        // Short text — single synthesis with warm prosody (slower 0.95x for questions, normal for reactions)
+    const hasStaticFirstSentence = gender === 'female' && sentences.length > 1 &&
+        staticReactionsMap.has(sentences[0].toLowerCase().replace(/[^a-z0-9]/g, ''));
+
+    if (sentences.length <= 1 || (!hasStaticFirstSentence && sentences.length <= 2 && text.length <= 220)) {
         const isQuestion = text.trim().endsWith('?');
         const tts = new EdgeTTS({
             voice,
             lang: 'en-US',
             rate: isQuestion ? '-5%' : baseRate,
             pitch: isQuestion ? '+4Hz' : basePitch,
-            outputFormat: 'audio-24khz-96kbitrate-mono-mp3'
+            outputFormat: edgeOutputFormat
         });
-        
+
         const buffer = await synthesizeEdgeToBuffer(tts, text);
         return { audio: buffer, contentType: 'audio/mpeg', provider: 'edge', voice };
     }
@@ -889,7 +956,7 @@ async function edgeNeuralTTS(text, persona, gender = 'female') {
             lang: 'en-US',
             rate: `${ratePercent >= 0 ? '+' : ''}${ratePercent}%`,
             pitch: `${pitchHz >= 0 ? '+' : ''}${pitchHz}Hz`,
-            outputFormat: 'audio-24khz-96kbitrate-mono-mp3'
+            outputFormat: edgeOutputFormat
         });
         
         const buf = await synthesizeEdgeToBuffer(tts, sentence);
@@ -1065,9 +1132,9 @@ export { groq as groqClient };
 
 export default {
     textToSpeech,
+    streamTextToSpeech,
     speechToText,
     getAvailableProviders,
-    generateBackchannelClips,
     preloadKokoroTTS,
     getProviderStats: () => providerStats, // Expose stats for monitoring
 };

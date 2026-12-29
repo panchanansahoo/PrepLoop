@@ -288,8 +288,12 @@ async function executeGeminiCompletion(prompt, systemInstruction = '', maxTokens
   if (responseMimeType) config.responseMimeType = responseMimeType;
   if (sanitizedInstruction) config.systemInstruction = sanitizedInstruction;
   if (signal) config.abortSignal = signal;
-  if (process.env.GEMINI_DISABLE_THINKING !== 'false' && /gemini-2\.5-flash|flash-lite/i.test(modelName)) {
-    config.thinkingConfig = { thinkingBudget: 0 };
+  if (process.env.GEMINI_DISABLE_THINKING !== 'false') {
+    if (/gemini-3/i.test(modelName)) {
+      config.thinkingConfig = { thinkingLevel: 'minimal' };
+    } else if (/gemini-2\.5-flash/i.test(modelName)) {
+      config.thinkingConfig = { thinkingBudget: 0 };
+    }
   }
   const reqStart = Date.now();
   const response = await aiCallWithRetry({
@@ -370,6 +374,7 @@ function processFastReplyParsed(parsed, rawUserAnswer, startTime, completion, cu
     userAnswer: rawUserAnswer,
     previousQuestion,
     stage: options?.stage || 'Technical',
+    role: options?.role || '',
     company: options?.company || 'Tech Company',
     questionNumber: safeQuestionNumber,
     totalQuestions: options?.totalQuestions || 8,
@@ -479,6 +484,7 @@ export async function callFastReply({
       userAnswer,
       previousQuestion,
       stage,
+      role,
       company,
       questionNumber: safeQuestionNumber,
       totalQuestions: safeTotalQuestions,
@@ -515,6 +521,7 @@ export async function callFastReply({
       userAnswer,
       previousQuestion,
       stage,
+      role,
       company,
       questionNumber: safeQuestionNumber,
       totalQuestions: safeTotalQuestions,
@@ -539,34 +546,24 @@ export async function callFastReply({
   const historySnippet = buildTokenSavingHistory(history, runningSummary);
 
   // Static byte-identical system prompt enables automatic prefix caching across providers
-  const fastReplySystemPrompt = `You are an expert technical interviewer conducting a live spoken interview.
-Always respond strictly with a valid JSON object matching the requested schema. Do not output anything outside JSON.
+  const fastReplySystemPrompt = `You are a senior technical interviewer running a live spoken interview.
+Respond ONLY with valid JSON matching the schema below.
 
-STEP 1 — CLASSIFY CANDIDATE'S ANSWER (into exact answerType):
-- strong_complete: Thorough and complete. Explains internal mechanisms AND discusses trade-offs, edge cases, failure mitigations, or scaling limits. Merely naming an algorithm/tool (e.g. just saying "binary search" or "add an index") without explaining how it works or its trade-offs is NOT strong_complete.
-- partial: Right core direction or concept, but superficial or missing essential depth, implementation details, edge cases, or trade-offs. Action: Probe the specific gap or clarify vague claims.
-- wrong: Incorrect technical premise or flawed claim (e.g. claiming linear search is O(1) or hash maps are sorted). Action: Provide a neutral conceptual nudge without being judgmental. NEVER say "wrong", "incorrect", or reveal scores.
-- dont_know: Candidate says "I don't know", "not sure", or passes. Action: Reassure warmly, offer a simpler angle or move on.
-- off_topic: Rambling or tangential personal story unrelated to the question. Action: Gently redirect back to the core question.
-- clarification: Candidate asks a clarifying question or asks to repeat. Action: Answer or repeat clearly without penalty.
-- stuck_silence: Very short (<5 words), blank, or stuck after extended silence. Action: Offer a gentle starting hint.
+Classify answerType:
+- strong_complete: Explains internals AND trade-offs, edge cases, failure modes, or scaling limits (bare buzzwords are NOT strong_complete).
+- partial: Right direction, missing depth, edge cases, or trade-offs; probe one specific gap.
+- wrong: Flawed technical premise; give a neutral nudge without saying "wrong" or revealing scores.
+- stuck_silence: Very short (<5 words) or blank; offer a gentle starting hint.
+- dont_know|off_topic|clarification: Only if clearly applicable.
 
-STEP 2 — SPOKEN STYLE & PROSODY RULES:
-1. Speak like a friendly senior engineer in a call, not like a document.
-2. STRICT LENGTH: The follow-up question MUST be 1 or 2 sentences MAX (12-25 words).
-3. Micro-reaction: 2 to 5 words max. Vary openers (e.g. "Okay,", "Right,", "Interesting,", "Fair enough,"). Never repeat the same opener consecutively.
-4. EVIDENCE REFERENCE: Reference one specific thing the candidate said (e.g. "You mentioned a hash map, what happens on collisions?").
-5. TOPIC LIMIT: Max 2 follow-ups per topic. If topic follow-ups reach 2 or trade-offs are already covered, transition smoothly to a new planned question. For dont_know/off_topic, move on gently.
-6. Tone: End with a single clear question mark '?'. Use contractions ("that's", "let's", "we've"). No markdown, bullets, or symbols. Spell out symbols ("O of n" for O(n)).
-7. "evidenceQuote": MUST be a 2 to 5 word VERBATIM exact snippet from Candidate Answer (or empty string). Do NOT paraphrase.
+Spoken style:
+- Natural call tone, contractions ("that's", "let's"), no markdown/bullets/symbols (say "O of n").
+- microReaction: 2-5 words, varied opener ("Okay,", "Right,", "Interesting,", "Fair enough,").
+- followUpQuestion: 1-2 sentences (12-25 words), end with one '?', reference something they said. Max 2 follow-ups per topic; if at 2 or trade-offs are covered, move to a new question.
+- evidenceQuote: verbatim 2-5 word snippet from Candidate Answer (or "").
 
-JSON schema:
-{
-  "answerType": "strong_complete|partial|wrong|dont_know|off_topic|clarification|stuck_silence",
-  "evidenceQuote": "Exact 2-5 word snippet copied verbatim from Candidate Answer (or empty string)",
-  "microReaction": "Crisp 2-5 word natural reaction.",
-  "followUpQuestion": "Spoken follow-up referencing candidate's answer (12-25 words, 1-2 sentences MAX)."
-}`;
+Schema:
+{"answerType":"strong_complete|partial|wrong|dont_know|off_topic|clarification|stuck_silence","evidenceQuote":"verbatim 2-5 words or empty","microReaction":"2-5 word reaction","followUpQuestion":"1-2 sentences, 12-25 words"}`;
 
   const safeUserAnswer = sanitizeDocumentForPrompt(userAnswer ? String(userAnswer).substring(0, 800) : '', 800);
   const fencedUserAnswer = fenceUntrustedContent(safeUserAnswer, 'candidate_answer', 800);
@@ -593,19 +590,20 @@ ${fencedUserAnswer}${fencedFastCode ? `\nCandidate Code:\n${fencedFastCode}` : '
     tradeOffsCovered,
     focusArea,
     stage,
+    role,
     company,
     totalQuestions: safeTotalQuestions,
     code,
     askedQuestions,
   };
 
-  const { signal: turnSignal, cleanup: cleanupDeadline } = createDeadlineSignal(signal, Number(process.env.FAST_REPLY_DEADLINE_MS) || 7500);
+  const { signal: turnSignal, cleanup: cleanupDeadline } = createDeadlineSignal(signal, Number(process.env.FAST_REPLY_DEADLINE_MS) || 4000);
   try {
     if (!turnSignal?.aborted) {
       try {
         const completion = await aiCallWithRetry({
           operation: () => executeGroqCompletion({ model: ROUTER_MODELS.GROQ_20B, messages: [{ role: 'system', content: fastReplySystemPrompt }, { role: 'user', content: fastReplyUserPrompt }], response_format: { type: 'json_object' }, temperature: 0.65, max_tokens: TOKEN_BUDGETS.FAST_REPLY, signal: turnSignal, userId, ip, countTurn: false }, TOKEN_BUDGETS.FAST_REPLY),
-          timeoutMs: 3500,
+          timeoutMs: 2500,
           maxRetries: 0,
           serviceName: 'groq',
         });
@@ -620,7 +618,7 @@ ${fencedUserAnswer}${fencedFastCode ? `\nCandidate Code:\n${fencedFastCode}` : '
     }
     if (!turnSignal?.aborted) {
       try {
-        const completion = await executeGeminiCompletion(fastReplyUserPrompt, fastReplySystemPrompt, TOKEN_BUDGETS.FAST_REPLY, TOKEN_BUDGETS.FAST_REPLY, { userId, ip, signal: turnSignal, timeoutMs: 4500, maxRetries: 0, countTurn: false });
+        const completion = await executeGeminiCompletion(fastReplyUserPrompt, fastReplySystemPrompt, TOKEN_BUDGETS.FAST_REPLY, TOKEN_BUDGETS.FAST_REPLY, { userId, ip, signal: turnSignal, timeoutMs: 2500, maxRetries: 0, countTurn: false });
         const parsed = safeJsonParse(completion.content);
         if (parsed && (parsed.followUpQuestion || parsed.microReaction)) return processFastReplyParsed(parsed, userAnswer, startTime, completion, currentMode, safeQuestionNumber, previousQuestion, safeTopicFollowUpCount, isLastQuestion, parseOpts);
         routerMetrics.jsonParseFailureCount++;
@@ -632,7 +630,7 @@ ${fencedUserAnswer}${fencedFastCode ? `\nCandidate Code:\n${fencedFastCode}` : '
     }
     if (!turnSignal?.aborted) {
       try {
-        const completion = await executeOpenRouterCompletion({ model: ROUTER_MODELS.OPENROUTER_8B, messages: [{ role: 'system', content: fastReplySystemPrompt }, { role: 'user', content: fastReplyUserPrompt }], temperature: 0.65, max_tokens: TOKEN_BUDGETS.FAST_REPLY, signal: turnSignal, timeoutMs: 4500, maxRetries: 0, userId, ip, countTurn: false }, TOKEN_BUDGETS.FAST_REPLY);
+        const completion = await executeOpenRouterCompletion({ model: ROUTER_MODELS.OPENROUTER_8B, messages: [{ role: 'system', content: fastReplySystemPrompt }, { role: 'user', content: fastReplyUserPrompt }], temperature: 0.65, max_tokens: TOKEN_BUDGETS.FAST_REPLY, signal: turnSignal, timeoutMs: 2500, maxRetries: 0, userId, ip, countTurn: false }, TOKEN_BUDGETS.FAST_REPLY);
         const parsed = safeJsonParse(completion.content);
         if (parsed && (parsed.followUpQuestion || parsed.microReaction)) return processFastReplyParsed(parsed, userAnswer, startTime, completion, currentMode, safeQuestionNumber, previousQuestion, safeTopicFollowUpCount, isLastQuestion, parseOpts);
         routerMetrics.jsonParseFailureCount++;
@@ -659,6 +657,7 @@ ${fencedUserAnswer}${fencedFastCode ? `\nCandidate Code:\n${fencedFastCode}` : '
     userAnswer,
     previousQuestion,
     stage,
+    role,
     company,
     questionNumber: safeQuestionNumber,
     totalQuestions: safeTotalQuestions,

@@ -1,0 +1,1090 @@
+[
+  {
+    "id": "warm_google",
+    "role": "all",
+    "stage": "Intro",
+    "difficulty": "all",
+    "type": "warmup",
+    "text": "Hey! I'm from the engineering team here at Google. Quick heads up, I'll be taking some notes as we go, totally normal. Alright, let's get started!",
+    "ttsText": "Hey! I'm from the engineering team here at Google. Quick heads up, I'll be taking some notes as we go, totally normal. Alright, let's get started!",
+    "tags": ["warmup", "google"]
+  },
+  {
+    "id": "warm_amazon",
+    "role": "all",
+    "stage": "Intro",
+    "difficulty": "all",
+    "type": "warmup",
+    "text": "Hi there! Before we jump in, just so you know, I'll be thinking about our Leadership Principles as we talk. No pressure, just context. Ready to begin?",
+    "ttsText": "Hi there! Before we jump in, just so you know, I'll be thinking about our Leadership Principles as we talk. No pressure, just context. Ready to begin?",
+    "tags": ["warmup", "amazon"]
+  },
+  {
+    "id": "warm_meta",
+    "role": "all",
+    "stage": "Intro",
+    "difficulty": "all",
+    "type": "warmup",
+    "text": "Hey, welcome! Super glad you could make it. We keep things pretty conversational here, so just think out loud as much as you can. Let's dive in!",
+    "ttsText": "Hey, welcome! Super glad you could make it. We keep things pretty conversational here, so just think out loud as much as you can. Let's dive in!",
+    "tags": ["warmup", "meta"]
+  },
+  {
+    "id": "warm_microsoft",
+    "role": "all",
+    "stage": "Intro",
+    "difficulty": "all",
+    "type": "warmup",
+    "text": "Hi! Good to meet you. We like to keep these sessions collaborative, so feel free to ask clarifying questions anytime. Alright, let's get going!",
+    "ttsText": "Hi! Good to meet you. We like to keep these sessions collaborative, so feel free to ask clarifying questions anytime. Alright, let's get going!",
+    "tags": ["warmup", "microsoft"]
+  },
+  {
+    "id": "warm_default",
+    "role": "all",
+    "stage": "Intro",
+    "difficulty": "all",
+    "type": "warmup",
+    "text": "Hey, good to meet you! Just to set expectations, I'll ask a few questions and I'm really interested in how you think, not just the final answer. Ready to start?",
+    "ttsText": "Hey, good to meet you! Just to set expectations, I'll ask a few questions and I'm really interested in how you think, not just the final answer. Ready to start?",
+    "tags": ["warmup", "default"]
+  },
+  {
+    "id": "close_01",
+    "role": "all",
+    "stage": "Closing",
+    "difficulty": "all",
+    "type": "closing",
+    "text": "That is all the formal questions I have for you today.",
+    "ttsText": "That is all the formal questions I have for you today.",
+    "tags": ["closing"]
+  },
+  {
+    "id": "close_02",
+    "role": "all",
+    "stage": "Closing",
+    "difficulty": "all",
+    "type": "closing",
+    "text": "Do you have any questions for me about the role, the team, or how we build things here?",
+    "ttsText": "Do you have any questions for me about the role, the team, or how we build things here?",
+    "tags": ["closing"]
+  },
+  {
+    "id": "close_03",
+    "role": "all",
+    "stage": "Closing",
+    "difficulty": "all",
+    "type": "closing",
+    "text": "Thank you so much for your time today. We'll be in touch soon with our feedback and next steps.",
+    "ttsText": "Thank you so much for your time today. We'll be in touch soon with our feedback and next steps.",
+    "tags": ["closing"]
+  },
+
+  {
+    "id": "ai_01",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Walk me through how you'd design a production RAG pipeline from document ingestion to answer generation.",
+    "ttsText": "Walk me through how you'd design a production rag pipeline from document ingestion to answer generation.",
+    "tags": ["rag", "llm", "architecture"]
+  },
+  {
+    "id": "ai_02",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you decide between prompt engineering, RAG, and fine-tuning when building an LLM feature?",
+    "ttsText": "How do you decide between prompt engineering, rag, and fine-tuning when building an L-L-M feature?",
+    "tags": ["rag", "fine-tuning", "prompting"]
+  },
+  {
+    "id": "ai_03",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "What strategies do you actually use to measure and reduce hallucinations in a customer-facing LLM app?",
+    "ttsText": "What strategies do you actually use to measure and reduce hallucinations in a customer-facing L-L-M app?",
+    "tags": ["hallucinations", "safety", "evals"]
+  },
+  {
+    "id": "ai_04",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How would you choose a chunking strategy and overlap size for a mix of PDFs, tables, and code docs?",
+    "ttsText": "How would you choose a chunking strategy and overlap size for a mix of P-D-Fs, tables, and code docs?",
+    "tags": ["chunking", "embeddings", "rag"]
+  },
+  {
+    "id": "ai_05",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "Hybrid search mixes keyword matching with vector embeddings. When does it beat pure semantic search, and how do you merge rankings?",
+    "ttsText": "Hybrid search mixes keyword matching with vector embeddings. When does it beat pure semantic search, and how do you merge rankings?",
+    "tags": ["retrieval", "bm25", "embeddings"]
+  },
+  {
+    "id": "ai_06",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you evaluate an LLM system offline before shipping a prompt or model change to production?",
+    "ttsText": "How do you evaluate an L-L-M system offline before shipping a prompt or model change to production?",
+    "tags": ["evals", "testing", "llm"]
+  },
+  {
+    "id": "ai_07",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "Your LLM endpoint is too slow and expensive. What are the first levers you'd pull to cut latency and token cost?",
+    "ttsText": "Your L-L-M endpoint is too slow and expensive. What are the first levers you'd pull to cut latency and token cost?",
+    "tags": ["latency", "cost", "optimization"]
+  },
+  {
+    "id": "ai_08",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you protect an LLM agent against prompt injection when it reads untrusted user content or web pages?",
+    "ttsText": "How do you protect an L-L-M agent against prompt injection when it reads untrusted user content or web pages?",
+    "tags": ["security", "agents", "guardrails"]
+  },
+  {
+    "id": "ai_09",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "Explain how the KV cache speeds up transformer inference, and what memory trade-off it introduces at high concurrency.",
+    "ttsText": "Explain how the K-V cache speeds up transformer inference, and what memory trade-off it introduces at high concurrency.",
+    "tags": ["transformers", "inference", "performance"]
+  },
+  {
+    "id": "ai_10",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you make tool-calling agents reliable when an external API fails, times out, or returns malformed JSON?",
+    "ttsText": "How do you make tool-calling agents reliable when an external A-P-I fails, times out, or returns malformed Jason?",
+    "tags": ["agents", "tool-calling", "reliability"]
+  },
+  {
+    "id": "ai_11",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "In simple terms, what do temperature and top-p control during text generation, and how would you set them for code versus creative writing?",
+    "ttsText": "In simple terms, what do temperature and top-p control during text generation, and how would you set them for code versus creative writing?",
+    "tags": ["sampling", "llm", "fundamentals"]
+  },
+  {
+    "id": "ai_12",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "How does LoRA fine-tuning cut memory usage compared to full fine-tuning, and when might full fine-tuning still be worth it?",
+    "ttsText": "How does Lo-Ra fine-tuning cut memory usage compared to full fine-tuning, and when might full fine-tuning still be worth it?",
+    "tags": ["lora", "fine-tuning", "training"]
+  },
+  {
+    "id": "ai_13",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How would you handle embedding drift or document updates so your vector index doesn't slowly go stale?",
+    "ttsText": "How would you handle embedding drift or document updates so your vector index doesn't slowly go stale?",
+    "tags": ["vectors", "drift", "mlops"]
+  },
+  {
+    "id": "ai_14",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "What are the trade-offs of using an LLM-as-a-judge for evaluation, and how do you guard against judge bias?",
+    "ttsText": "What are the trade-offs of using an L-L-M as a judge for evaluation, and how do you guard against judge bias?",
+    "tags": ["evals", "llm-judge", "quality"]
+  },
+  {
+    "id": "ai_15",
+    "role": "ai-engineer",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "How do you decide when to quantize a model down to 8-bit or 4-bit, and how do you verify quality didn't quietly regress?",
+    "ttsText": "How do you decide when to quantize a model down to eight-bit or four-bit, and how do you verify quality didn't quietly regress?",
+    "tags": ["quantization", "inference", "evals"]
+  },
+
+  {
+    "id": "be_01",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How does a database index actually speed up reads, and why can adding too many indexes hurt write performance?",
+    "ttsText": "How does a database index actually speed up reads, and why can adding too many indexes hurt write performance?",
+    "tags": ["database", "indexing", "performance"]
+  },
+  {
+    "id": "be_02",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Compare SQL versus NoSQL databases for a high-traffic app. When would you pick each and why?",
+    "ttsText": "Compare sequel versus no-sequel databases for a high-traffic app. When would you pick each and why?",
+    "tags": ["sql", "nosql", "databases"]
+  },
+  {
+    "id": "be_03",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Walk me through your favorite caching strategy with Redis, and how you handle cache invalidation without serving stale data.",
+    "ttsText": "Walk me through your favorite caching strategy with Red-iss, and how you handle cache invalidation without serving stale data.",
+    "tags": ["redis", "caching", "invalidation"]
+  },
+  {
+    "id": "be_04",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "What does idempotency mean in a REST API, and how would you guarantee a payment endpoint never double-charges a user?",
+    "ttsText": "What does eye-dem-potency mean in a rest A-P-I, and how would you guarantee a payment endpoint never double-charges a user?",
+    "tags": ["api", "idempotency", "payments"]
+  },
+  {
+    "id": "be_05",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How would you diagnose a production API whose p95 latency suddenly spiked even though CPU usage looks totally normal?",
+    "ttsText": "How would you diagnose a production A-P-I whose p-95 latency suddenly spiked even though C-P-U usage looks totally normal?",
+    "tags": ["debugging", "latency", "production"]
+  },
+  {
+    "id": "be_06",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "What is the N+1 query problem, how do you spot it, and how do you fix it cleanly?",
+    "ttsText": "What is the N plus one query problem, how do you spot it, and how do you fix it cleanly?",
+    "tags": ["sql", "orm", "performance"]
+  },
+  {
+    "id": "be_07",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you decide between keeping a modular monolith versus splitting an application into microservices?",
+    "ttsText": "How do you decide between keeping a modular monolith versus splitting an application into microservices?",
+    "tags": ["architecture", "microservices", "monolith"]
+  },
+  {
+    "id": "be_08",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "When would you introduce an asynchronous message queue like Kafka instead of calling another service over HTTP?",
+    "ttsText": "When would you introduce an asynchronous message queue like Kaff-ka instead of calling another service over H-T-T-P?",
+    "tags": ["kafka", "queues", "async"]
+  },
+  {
+    "id": "be_09",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Compare JWT tokens versus server-side sessions for authentication. What trade-offs matter most for logout and security?",
+    "ttsText": "Compare J-W-T tokens versus server-side sessions for authentication. What trade-offs matter most for logout and security?",
+    "tags": ["auth", "jwt", "security"]
+  },
+  {
+    "id": "be_10",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "Compare optimistic locking versus pessimistic locking when two users try to book the exact same seat at once.",
+    "ttsText": "Compare optimistic locking versus pessimistic locking when two users try to book the exact same seat at once.",
+    "tags": ["concurrency", "transactions", "locking"]
+  },
+  {
+    "id": "be_11",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "If database reads grow 10x overnight, how do you weigh adding read replicas against sharding your database?",
+    "ttsText": "If database reads grow ten X overnight, how do you weigh adding read replicas against sharding your database?",
+    "tags": ["scaling", "sharding", "replicas"]
+  },
+  {
+    "id": "be_12",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you safely handle retries, timeouts, and exponential backoff so a flaky dependency doesn't cause a retry storm?",
+    "ttsText": "How do you safely handle retries, timeouts, and exponential backoff so a flaky dependency doesn't cause a retry storm?",
+    "tags": ["resilience", "retries", "distributed"]
+  },
+  {
+    "id": "be_13",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "What happens when a database connection pool is exhausted, and why can blindly raising the pool size actually make things worse?",
+    "ttsText": "What happens when a database connection pool is exhausted, and why can blindly raising the pool size actually make things worse?",
+    "tags": ["postgres", "pooling", "performance"]
+  },
+  {
+    "id": "be_14",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "Explain the difference between a process and a thread, and when you'd use async I/O over spinning up more threads.",
+    "ttsText": "Explain the difference between a process and a thread, and when you'd use async I-O over spinning up more threads.",
+    "tags": ["os", "concurrency", "fundamentals"]
+  },
+  {
+    "id": "be_15",
+    "role": "backend",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "How do you design a zero-downtime database migration when renaming or removing a column used by live traffic?",
+    "ttsText": "How do you design a zero-downtime database migration when renaming or removing a column used by live traffic?",
+    "tags": ["migrations", "databases", "deployment"]
+  },
+
+  {
+    "id": "fe_01",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How does React's reconciliation and virtual DOM work under the hood, and why do stable keys matter in lists?",
+    "ttsText": "How does React's reconciliation and virtual dom work under the hood, and why do stable keys matter in lists?",
+    "tags": ["react", "vdom", "keys"]
+  },
+  {
+    "id": "fe_02",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "A React page feels sluggish when typing in a search box. How would you profile it and stop unnecessary re-renders?",
+    "ttsText": "A React page feels sluggish when typing in a search box. How would you profile it and stop unnecessary re-renders?",
+    "tags": ["react", "performance", "profiling"]
+  },
+  {
+    "id": "fe_03",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Walk me through the JavaScript event loop. In what order do synchronous code, promises, and setTimeout callbacks run?",
+    "ttsText": "Walk me through the JavaScript event loop. In what order do synchronous code, promises, and set timeout callbacks run?",
+    "tags": ["javascript", "event-loop", "async"]
+  },
+  {
+    "id": "fe_04",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "What are Core Web Vitals like LCP, INP, and CLS, and what practical fixes actually improve each one?",
+    "ttsText": "What are Core Web Vitals like L-C-P, I-N-P, and C-L-S, and what practical fixes actually improve each one?",
+    "tags": ["web-vitals", "performance", "ux"]
+  },
+  {
+    "id": "fe_05",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you decide when to use server-side rendering, static generation, or pure client-side rendering for a web app?",
+    "ttsText": "How do you decide when to use server-side rendering, static generation, or pure client-side rendering for a web app?",
+    "tags": ["ssr", "csr", "architecture"]
+  },
+  {
+    "id": "fe_06",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "Explain the difference between debouncing and throttling, and give a real UI example for each.",
+    "ttsText": "Explain the difference between debouncing and throttling, and give a real U-I example for each.",
+    "tags": ["javascript", "ux", "performance"]
+  },
+  {
+    "id": "fe_07",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you structure state across local component state, URL params, server cache, and global store?",
+    "ttsText": "How do you structure state across local component state, U-R-L params, server cache, and global store?",
+    "tags": ["state", "architecture", "react"]
+  },
+  {
+    "id": "fe_08",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "What causes a stale closure bug in React hooks, and how do you avoid it cleanly?",
+    "ttsText": "What causes a stale closure bug in React hooks, and how do you avoid it cleanly?",
+    "tags": ["react", "hooks", "closures"]
+  },
+  {
+    "id": "fe_09",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you make a custom modal or dropdown genuinely accessible for keyboard and screen-reader users?",
+    "ttsText": "How do you make a custom modal or dropdown genuinely accessible for keyboard and screen-reader users?",
+    "tags": ["accessibility", "aria", "wcag"]
+  },
+  {
+    "id": "fe_10",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "What are the main browser security risks like XSS and CSRF, and how do you protect a frontend app against them?",
+    "ttsText": "What are the main browser security risks like X-S-S and C-S-R-F, and how do you protect a frontend app against them?",
+    "tags": ["security", "xss", "csrf"]
+  },
+  {
+    "id": "fe_11",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Your JavaScript bundle got huge and first load is slow on mobile. How would you diagnose and shrink it?",
+    "ttsText": "Your JavaScript bundle got huge and first load is slow on mobile. How would you diagnose and shrink it?",
+    "tags": ["bundles", "code-splitting", "performance"]
+  },
+  {
+    "id": "fe_12",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "How would you handle race conditions in search-as-you-type requests so an older response never overwrites a newer one?",
+    "ttsText": "How would you handle race conditions in search-as-you-type requests so an older response never overwrites a newer one?",
+    "tags": ["async", "abortcontroller", "ux"]
+  },
+  {
+    "id": "fe_13",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "Explain how CSS Flexbox and CSS Grid differ, and how you pick one over the other for a layout.",
+    "ttsText": "Explain how C-S-S Flexbox and C-S-S Grid differ, and how you pick one over the other for a layout.",
+    "tags": ["css", "layout", "fundamentals"]
+  },
+  {
+    "id": "fe_14",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "What causes memory leaks in single-page web apps, and how do you catch and clean them up?",
+    "ttsText": "What causes memory leaks in single-page web apps, and how do you catch and clean them up?",
+    "tags": ["memory", "debugging", "spa"]
+  },
+  {
+    "id": "fe_15",
+    "role": "frontend",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How would you render a table or feed with 50,000 rows without freezing the browser?",
+    "ttsText": "How would you render a table or feed with fifty thousand rows without freezing the browser?",
+    "tags": ["virtualization", "performance", "dom"]
+  },
+
+  {
+    "id": "ds_01",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "Explain the bias-variance trade-off in plain English, and how you spot whether a model is overfitting or underfitting.",
+    "ttsText": "Explain the bias-variance trade-off in plain English, and how you spot whether a model is overfitting or underfitting.",
+    "tags": ["ml", "bias-variance", "fundamentals"]
+  },
+  {
+    "id": "ds_02",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Your fraud dataset has only one percent positive cases. Why is accuracy misleading, and which metrics and techniques would you use instead?",
+    "ttsText": "Your fraud dataset has only one percent positive cases. Why is accuracy misleading, and which metrics and techniques would you use instead?",
+    "tags": ["imbalance", "metrics", "classification"]
+  },
+  {
+    "id": "ds_03",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Walk me through how you'd design an A/B test from hypothesis and sample size all the way to deciding whether to ship.",
+    "ttsText": "Walk me through how you'd design an A-B test from hypothesis and sample size all the way to deciding whether to ship.",
+    "tags": ["ab-testing", "experimentation", "statistics"]
+  },
+  {
+    "id": "ds_04",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "What is data leakage, and what sneaky ways does it slip into a training pipeline during preprocessing?",
+    "ttsText": "What is data leakage, and what sneaky ways does it slip into a training pipeline during preprocessing?",
+    "tags": ["leakage", "validation", "ml"]
+  },
+  {
+    "id": "ds_05",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Compare L1 and L2 regularization. When does Lasso end up being more useful than Ridge?",
+    "ttsText": "Compare L-one and L-two regularization. When does Lasso end up being more useful than Ridge?",
+    "tags": ["regularization", "regression", "ml"]
+  },
+  {
+    "id": "ds_06",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "When would you reach for gradient-boosted trees like XGBoost instead of a deep neural network on a real problem?",
+    "ttsText": "When would you reach for gradient-boosted trees like X-G-Boost instead of a deep neural network on a real problem?",
+    "tags": ["xgboost", "tabular", "modeling"]
+  },
+  {
+    "id": "ds_07",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Explain what a p-value actually tells you, and what common mistake teams make when interpreting statistical significance.",
+    "ttsText": "Explain what a p-value actually tells you, and what common mistake teams make when interpreting statistical significance.",
+    "tags": ["statistics", "p-value", "experimentation"]
+  },
+  {
+    "id": "ds_08",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you validate a time-series forecasting model without accidentally peeking into the future?",
+    "ttsText": "How do you validate a time-series forecasting model without accidentally peeking into the future?",
+    "tags": ["time-series", "validation", "forecasting"]
+  },
+  {
+    "id": "ds_09",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you detect data drift and concept drift once a model is live, and when do you trigger retraining?",
+    "ttsText": "How do you detect data drift and concept drift once a model is live, and when do you trigger retraining?",
+    "tags": ["drift", "monitoring", "mlops"]
+  },
+  {
+    "id": "ds_10",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you handle missing values in real-world tabular data without blindly dropping rows or imputing the mean?",
+    "ttsText": "How do you handle missing values in real-world tabular data without blindly dropping rows or imputing the mean?",
+    "tags": ["preprocessing", "missing-data", "features"]
+  },
+  {
+    "id": "ds_11",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "Explain the difference between ROC-AUC and PR-AUC. When do they tell completely different stories about your model?",
+    "ttsText": "Explain the difference between R-O-C A-U-C and P-R A-U-C. When do they tell completely different stories about your model?",
+    "tags": ["metrics", "evaluation", "classification"]
+  },
+  {
+    "id": "ds_12",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "What is multicollinearity, how does it affect linear models versus tree models, and how do you handle it?",
+    "ttsText": "What is multicollinearity, how does it affect linear models versus tree models, and how do you handle it?",
+    "tags": ["statistics", "regression", "features"]
+  },
+  {
+    "id": "ds_13",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you explain a black-box model's prediction to a skeptical business stakeholder who asks why the model said no?",
+    "ttsText": "How do you explain a black-box model's prediction to a skeptical business stakeholder who asks why the model said no?",
+    "tags": ["explainability", "shap", "communication"]
+  },
+  {
+    "id": "ds_14",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "How would you tackle the cold-start problem when launching a recommendation system for brand-new users or items?",
+    "ttsText": "How would you tackle the cold-start problem when launching a recommendation system for brand-new users or items?",
+    "tags": ["recsys", "cold-start", "product"]
+  },
+  {
+    "id": "ds_15",
+    "role": "data-science",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Walk me through a data science project where the offline metrics looked great, but production behavior surprised you.",
+    "ttsText": "Walk me through a data science project where the offline metrics looked great, but production behavior surprised you.",
+    "tags": ["production", "experience", "debugging"]
+  },
+
+  {
+    "id": "da_01",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Our daily active users dropped fifteen percent yesterday. Walk me through how you'd investigate the root cause step by step.",
+    "ttsText": "Our daily active users dropped fifteen percent yesterday. Walk me through how you'd investigate the root cause step by step.",
+    "tags": ["rca", "metrics", "product-analytics"]
+  },
+  {
+    "id": "da_02",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "In SQL, what's the difference between ROW_NUMBER, RANK, and DENSE_RANK, and when do you reach for window functions over GROUP BY?",
+    "ttsText": "In sequel, what's the difference between row number, rank, and dense rank, and when do you reach for window functions over group by?",
+    "tags": ["sql", "window-functions", "analytics"]
+  },
+  {
+    "id": "da_03",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "What's a classic bug people hit when filtering a LEFT JOIN table inside the WHERE clause instead of the ON clause?",
+    "ttsText": "What's a classic bug people hit when filtering a left join table inside the where clause instead of the on clause?",
+    "tags": ["sql", "joins", "fundamentals"]
+  },
+  {
+    "id": "da_04",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How would you run a cohort retention analysis to tell whether a new onboarding flow actually kept users around longer?",
+    "ttsText": "How would you run a cohort retention analysis to tell whether a new onboarding flow actually kept users around longer?",
+    "tags": ["cohort", "retention", "product"]
+  },
+  {
+    "id": "da_05",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Sign-ups are flat, revenue is down, and conversion dipped at checkout. How would you structure a funnel analysis to pinpoint what broke?",
+    "ttsText": "Sign-ups are flat, revenue is down, and conversion dipped at checkout. How would you structure a funnel analysis to pinpoint what broke?",
+    "tags": ["funnel", "conversion", "diagnostics"]
+  },
+  {
+    "id": "da_06",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "What's the difference between a vanity metric and an actionable north-star metric, with one example from a product you know?",
+    "ttsText": "What's the difference between a vanity metric and an actionable north-star metric, with one example from a product you know?",
+    "tags": ["metrics", "kpi", "product"]
+  },
+  {
+    "id": "da_07",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Explain star schema modeling. What's the difference between a fact table and a dimension table in a data warehouse?",
+    "ttsText": "Explain star schema modeling. What's the difference between a fact table and a dimension table in a data warehouse?",
+    "tags": ["warehousing", "modeling", "sql"]
+  },
+  {
+    "id": "da_08",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "You're handed a messy CSV with duplicate records, inconsistent dates, and extreme outliers. How do you clean and validate it before reporting?",
+    "ttsText": "You're handed a messy C-S-V with duplicate records, inconsistent dates, and extreme outliers. How do you clean and validate it before reporting?",
+    "tags": ["data-cleaning", "quality", "etl"]
+  },
+  {
+    "id": "da_09",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you decide whether to use mean or median when summarizing a skewed metric like customer order value or latency?",
+    "ttsText": "How do you decide whether to use mean or median when summarizing a skewed metric like customer order value or latency?",
+    "tags": ["statistics", "outliers", "reporting"]
+  },
+  {
+    "id": "da_10",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "When designing an executive dashboard, how do you decide which numbers belong at the top and what to leave out?",
+    "ttsText": "When designing an executive dashboard, how do you decide which numbers belong at the top and what to leave out?",
+    "tags": ["dashboards", "bi", "storytelling"]
+  },
+  {
+    "id": "da_11",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "An experiment shows a tiny 0.2 percent lift that's statistically significant. How do you decide if it's actually worth rolling out?",
+    "ttsText": "An experiment shows a tiny zero point two percent lift that's statistically significant. How do you decide if it's actually worth rolling out?",
+    "tags": ["statistics", "business-impact", "ab-testing"]
+  },
+  {
+    "id": "da_12",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "How do you compare a CTE, a subquery, and a temporary table in SQL when a query gets hard to read or slow?",
+    "ttsText": "How do you compare a C-T-E, a subquery, and a temporary table in sequel when a query gets hard to read or slow?",
+    "tags": ["sql", "cte", "performance"]
+  },
+  {
+    "id": "da_13",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Tell me about a time your analysis challenged a stakeholder's gut assumption. How did you present the numbers so they actually listened?",
+    "ttsText": "Tell me about a time your analysis challenged a stakeholder's gut assumption. How did you present the numbers so they actually listened?",
+    "tags": ["stakeholders", "communication", "impact"]
+  },
+  {
+    "id": "da_14",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Sales look up ten percent month over month, but leadership is skeptical because of seasonality. How would you check real growth?",
+    "ttsText": "Sales look up ten percent month over month, but leadership is skeptical because of seasonality. How would you check real growth?",
+    "tags": ["seasonality", "yoy", "time-series"]
+  },
+  {
+    "id": "da_15",
+    "role": "data-analytics",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you track whether the metric your team celebrates is causing unintended gaming or hurting long-term customer value?",
+    "ttsText": "How do you track whether the metric your team celebrates is causing unintended gaming or hurting long-term customer value?",
+    "tags": ["guardrails", "metrics", "product"]
+  },
+
+  {
+    "id": "sd_01",
+    "role": "system-design",
+    "stage": "System Design",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Let's design a URL shortener like Bitly. How would you handle unique short codes, fast redirects, and heavy read traffic?",
+    "ttsText": "Let's design a U-R-L shortener like Bitly. How would you handle unique short codes, fast redirects, and heavy read traffic?",
+    "tags": ["system-design", "url-shortener", "scaling"]
+  },
+  {
+    "id": "sd_02",
+    "role": "system-design",
+    "stage": "System Design",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How would you design a distributed rate limiter that stays accurate across multiple API servers without becoming a bottleneck?",
+    "ttsText": "How would you design a distributed rate limiter that stays accurate across multiple A-P-I servers without becoming a bottleneck?",
+    "tags": ["system-design", "rate-limiter", "redis"]
+  },
+  {
+    "id": "sd_03",
+    "role": "system-design",
+    "stage": "System Design",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "For a social news feed, compare push fan-out on write versus pull fan-out on read, especially when a celebrity posts.",
+    "ttsText": "For a social news feed, compare push fan-out on write versus pull fan-out on read, especially when a celebrity posts.",
+    "tags": ["system-design", "news-feed", "fan-out"]
+  },
+  {
+    "id": "sd_04",
+    "role": "system-design",
+    "stage": "System Design",
+    "difficulty": "hard",
+    "type": "question",
+    "text": "How would you design a real-time chat app? Walk through WebSockets versus long-polling, message ordering, and offline delivery.",
+    "ttsText": "How would you design a real-time chat app? Walk through WebSockets versus long-polling, message ordering, and offline delivery.",
+    "tags": ["system-design", "chat", "websockets"]
+  },
+  {
+    "id": "sd_05",
+    "role": "system-design",
+    "stage": "System Design",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Design a notification service that sends email, SMS, and push alerts reliably without spamming duplicate messages.",
+    "ttsText": "Design a notification service that sends email, S-M-S, and push alerts reliably without spamming duplicate messages.",
+    "tags": ["system-design", "notifications", "queues"]
+  },
+  {
+    "id": "sd_06",
+    "role": "system-design",
+    "stage": "DSA / Coding",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How would you design an LRU cache with O(1) get and put operations? What data structures do you combine?",
+    "ttsText": "How would you design an L-R-U cache with O of one get and put operations? What data structures do you combine?",
+    "tags": ["dsa", "lru-cache", "hashmap"]
+  },
+  {
+    "id": "sd_07",
+    "role": "system-design",
+    "stage": "DSA / Coding",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "How does a hash map handle collisions internally, and what happens to lookup speed in the worst case?",
+    "ttsText": "How does a hash map handle collisions internally, and what happens to lookup speed in the worst case?",
+    "tags": ["dsa", "hashmap", "fundamentals"]
+  },
+  {
+    "id": "sd_08",
+    "role": "system-design",
+    "stage": "DSA / Coding",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Compare using a min-heap versus sorting the whole array to find the K largest elements. When does each win?",
+    "ttsText": "Compare using a min-heap versus sorting the whole array to find the K largest elements. When does each win?",
+    "tags": ["dsa", "heap", "sorting"]
+  },
+  {
+    "id": "sd_09",
+    "role": "system-design",
+    "stage": "DSA / Coding",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "Given a linked list, how would you detect if it has a cycle using O(1) extra space, and why does that algorithm work?",
+    "ttsText": "Given a linked list, how would you detect if it has a cycle using O of one extra space, and why does that algorithm work?",
+    "tags": ["dsa", "linked-list", "two-pointers"]
+  },
+  {
+    "id": "sd_10",
+    "role": "system-design",
+    "stage": "DSA / Coding",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How would you serialize and deserialize a binary tree into a string and back cleanly?",
+    "ttsText": "How would you serialize and deserialize a binary tree into a string and back cleanly?",
+    "tags": ["dsa", "trees", "traversal"]
+  },
+
+  {
+    "id": "do_01",
+    "role": "devops-cloud",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Compare blue-green deployment versus canary deployment. How do you roll back quickly if error rates spike?",
+    "ttsText": "Compare blue-green deployment versus canary deployment. How do you roll back quickly if error rates spike?",
+    "tags": ["cicd", "deployments", "rollback"]
+  },
+  {
+    "id": "do_02",
+    "role": "devops-cloud",
+    "stage": "Technical",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "How do Docker containers differ from virtual machines, and what makes container startup so much faster?",
+    "ttsText": "How do Docker containers differ from virtual machines, and what makes container startup so much faster?",
+    "tags": ["docker", "containers", "linux"]
+  },
+  {
+    "id": "do_03",
+    "role": "devops-cloud",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "A Kubernetes pod is stuck in CrashLoopBackOff in production. What exact commands and signals do you check first?",
+    "ttsText": "A Koo-ber-net-ees pod is stuck in Crash Loop Back Off in production. What exact commands and signals do you check first?",
+    "tags": ["kubernetes", "debugging", "sre"]
+  },
+  {
+    "id": "do_04",
+    "role": "devops-cloud",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Explain the difference between logs, metrics, and distributed traces, and how they work together during an outage.",
+    "ttsText": "Explain the difference between logs, metrics, and distributed traces, and how they work together during an outage.",
+    "tags": ["observability", "monitoring", "sre"]
+  },
+  {
+    "id": "do_05",
+    "role": "devops-cloud",
+    "stage": "Technical",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "How do you manage secrets safely across dev, staging, and production without ever leaking keys into git or logs?",
+    "ttsText": "How do you manage secrets safely across dev, staging, and production without ever leaking keys into git or logs?",
+    "tags": ["security", "secrets", "devops"]
+  },
+
+  {
+    "id": "bh_01",
+    "role": "behavioral-hr",
+    "stage": "Behavioral",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "To kick things off, tell me about yourself and the kind of problems you're most excited to work on right now.",
+    "ttsText": "To kick things off, tell me about yourself and the kind of problems you're most excited to work on right now.",
+    "tags": ["intro", "hr", "behavioral"]
+  },
+  {
+    "id": "bh_02",
+    "role": "behavioral-hr",
+    "stage": "Behavioral",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "Walk me through a project you're really proud of. What did you personally own, and what was the toughest call you had to make?",
+    "ttsText": "Walk me through a project you're really proud of. What did you personally own, and what was the toughest call you had to make?",
+    "tags": ["project", "ownership", "behavioral"]
+  },
+  {
+    "id": "bh_03",
+    "role": "behavioral-hr",
+    "stage": "Behavioral",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Tell me about a time you disagreed with a teammate or manager over a technical decision. How did you resolve it?",
+    "ttsText": "Tell me about a time you disagreed with a teammate or manager over a technical decision. How did you resolve it?",
+    "tags": ["conflict", "collaboration", "star"]
+  },
+  {
+    "id": "bh_04",
+    "role": "behavioral-hr",
+    "stage": "Behavioral",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Tell me about a mistake or production bug you caused. How did you handle it in the moment, and what changed afterward?",
+    "ttsText": "Tell me about a mistake or production bug you caused. How did you handle it in the moment, and what changed afterward?",
+    "tags": ["failure", "accountability", "star"]
+  },
+  {
+    "id": "bh_05",
+    "role": "behavioral-hr",
+    "stage": "Behavioral",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Describe a time you had to ship under a really tight deadline. What did you cut, what did you protect, and why?",
+    "ttsText": "Describe a time you had to ship under a really tight deadline. What did you cut, what did you protect, and why?",
+    "tags": ["prioritization", "trade-offs", "deadline"]
+  },
+  {
+    "id": "bh_06",
+    "role": "behavioral-hr",
+    "stage": "Behavioral",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Tell me about a project where requirements were vague or kept changing. How did you bring clarity and keep moving?",
+    "ttsText": "Tell me about a project where requirements were vague or kept changing. How did you bring clarity and keep moving?",
+    "tags": ["ambiguity", "execution", "star"]
+  },
+  {
+    "id": "bh_07",
+    "role": "behavioral-hr",
+    "stage": "Behavioral",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "What's a tough piece of feedback you received that actually changed how you work today?",
+    "ttsText": "What's a tough piece of feedback you received that actually changed how you work today?",
+    "tags": ["feedback", "growth", "hr"]
+  },
+  {
+    "id": "bh_08",
+    "role": "behavioral-hr",
+    "stage": "Behavioral",
+    "difficulty": "medium",
+    "type": "question",
+    "text": "Tell me about a time you helped a teammate get unstuck or raised the bar for your team without being asked.",
+    "ttsText": "Tell me about a time you helped a teammate get unstuck or raised the bar for your team without being asked.",
+    "tags": ["leadership", "mentoring", "teamwork"]
+  },
+  {
+    "id": "bh_09",
+    "role": "behavioral-hr",
+    "stage": "HR",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "Why this role and why now? What specifically made you want to apply to our team?",
+    "ttsText": "Why this role and why now? What specifically made you want to apply to our team?",
+    "tags": ["motivation", "culture", "hr"]
+  },
+  {
+    "id": "bh_10",
+    "role": "behavioral-hr",
+    "stage": "HR",
+    "difficulty": "easy",
+    "type": "question",
+    "text": "How do you decide what to learn next when a new tool or framework pops up every few months?",
+    "ttsText": "How do you decide what to learn next when a new tool or framework pops up every few months?",
+    "tags": ["learning", "curiosity", "hr"]
+  }
+]

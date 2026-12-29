@@ -1,0 +1,2812 @@
+{
+  "version": 1,
+  "engine": "kokoro-82m-local",
+  "model": "onnx-community/Kokoro-82M-v1.0-ONNX",
+  "dtype": "q8",
+  "speed": 0.97,
+  "format": "mp3",
+  "voices": {
+    "female": "af_heart",
+    "male": "am_michael"
+  },
+  "items": {
+    "ai_01": {
+      "id": "ai_01",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Walk me through how you'd design a production RAG pipeline from document ingestion to answer generation.",
+      "tags": [
+        "rag",
+        "llm",
+        "architecture"
+      ],
+      "durationSec": 8.1,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_01.mp3",
+          "voice": "af_heart",
+          "bytes": 47565
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_01.mp3",
+          "voice": "am_michael",
+          "bytes": 50109
+        }
+      }
+    },
+    "ai_02": {
+      "id": "ai_02",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you decide between prompt engineering, RAG, and fine-tuning when building an LLM feature?",
+      "tags": [
+        "rag",
+        "fine-tuning",
+        "prompting"
+      ],
+      "durationSec": 7.65,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_02.mp3",
+          "voice": "af_heart",
+          "bytes": 42189
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_02.mp3",
+          "voice": "am_michael",
+          "bytes": 47109
+        }
+      }
+    },
+    "ai_03": {
+      "id": "ai_03",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "What strategies do you actually use to measure and reduce hallucinations in a customer-facing LLM app?",
+      "tags": [
+        "hallucinations",
+        "safety",
+        "evals"
+      ],
+      "durationSec": 8.32,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_03.mp3",
+          "voice": "af_heart",
+          "bytes": 47325
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_03.mp3",
+          "voice": "am_michael",
+          "bytes": 53037
+        }
+      }
+    },
+    "warm_google": {
+      "id": "warm_google",
+      "role": "all",
+      "stage": "Intro",
+      "difficulty": "all",
+      "type": "warmup",
+      "text": "Hey! I'm from the engineering team here at Google. Quick heads up, I'll be taking some notes as we go, totally normal. Alright, let's get started!",
+      "tags": [
+        "warmup",
+        "google"
+      ],
+      "durationSec": 10.63,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/warm_google.mp3",
+          "voice": "af_heart",
+          "bytes": 62205
+        },
+        "male": {
+          "url": "/audio/questions/male/warm_google.mp3",
+          "voice": "am_michael",
+          "bytes": 66621
+        }
+      }
+    },
+    "warm_amazon": {
+      "id": "warm_amazon",
+      "role": "all",
+      "stage": "Intro",
+      "difficulty": "all",
+      "type": "warmup",
+      "text": "Hi there! Before we jump in, just so you know, I'll be thinking about our Leadership Principles as we talk. No pressure, just context. Ready to begin?",
+      "tags": [
+        "warmup",
+        "amazon"
+      ],
+      "durationSec": 10.57,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/warm_amazon.mp3",
+          "voice": "af_heart",
+          "bytes": 61557
+        },
+        "male": {
+          "url": "/audio/questions/male/warm_amazon.mp3",
+          "voice": "am_michael",
+          "bytes": 66549
+        }
+      }
+    },
+    "warm_meta": {
+      "id": "warm_meta",
+      "role": "all",
+      "stage": "Intro",
+      "difficulty": "all",
+      "type": "warmup",
+      "text": "Hey, welcome! Super glad you could make it. We keep things pretty conversational here, so just think out loud as much as you can. Let's dive in!",
+      "tags": [
+        "warmup",
+        "meta"
+      ],
+      "durationSec": 10.65,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/warm_meta.mp3",
+          "voice": "af_heart",
+          "bytes": 63477
+        },
+        "male": {
+          "url": "/audio/questions/male/warm_meta.mp3",
+          "voice": "am_michael",
+          "bytes": 65013
+        }
+      }
+    },
+    "warm_microsoft": {
+      "id": "warm_microsoft",
+      "role": "all",
+      "stage": "Intro",
+      "difficulty": "all",
+      "type": "warmup",
+      "text": "Hi! Good to meet you. We like to keep these sessions collaborative, so feel free to ask clarifying questions anytime. Alright, let's get going!",
+      "tags": [
+        "warmup",
+        "microsoft"
+      ],
+      "durationSec": 10.55,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/warm_microsoft.mp3",
+          "voice": "af_heart",
+          "bytes": 61293
+        },
+        "male": {
+          "url": "/audio/questions/male/warm_microsoft.mp3",
+          "voice": "am_michael",
+          "bytes": 66165
+        }
+      }
+    },
+    "warm_default": {
+      "id": "warm_default",
+      "role": "all",
+      "stage": "Intro",
+      "difficulty": "all",
+      "type": "warmup",
+      "text": "Hey, good to meet you! Just to set expectations, I'll ask a few questions and I'm really interested in how you think, not just the final answer. Ready to start?",
+      "tags": [
+        "warmup",
+        "default"
+      ],
+      "durationSec": 11.72,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/warm_default.mp3",
+          "voice": "af_heart",
+          "bytes": 69309
+        },
+        "male": {
+          "url": "/audio/questions/male/warm_default.mp3",
+          "voice": "am_michael",
+          "bytes": 72669
+        }
+      }
+    },
+    "close_01": {
+      "id": "close_01",
+      "role": "all",
+      "stage": "Closing",
+      "difficulty": "all",
+      "type": "closing",
+      "text": "That is all the formal questions I have for you today.",
+      "tags": [
+        "closing"
+      ],
+      "durationSec": 4.38,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/close_01.mp3",
+          "voice": "af_heart",
+          "bytes": 21957
+        },
+        "male": {
+          "url": "/audio/questions/male/close_01.mp3",
+          "voice": "am_michael",
+          "bytes": 25485
+        }
+      }
+    },
+    "close_02": {
+      "id": "close_02",
+      "role": "all",
+      "stage": "Closing",
+      "difficulty": "all",
+      "type": "closing",
+      "text": "Do you have any questions for me about the role, the team, or how we build things here?",
+      "tags": [
+        "closing"
+      ],
+      "durationSec": 6.05,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/close_02.mp3",
+          "voice": "af_heart",
+          "bytes": 31869
+        },
+        "male": {
+          "url": "/audio/questions/male/close_02.mp3",
+          "voice": "am_michael",
+          "bytes": 34893
+        }
+      }
+    },
+    "close_03": {
+      "id": "close_03",
+      "role": "all",
+      "stage": "Closing",
+      "difficulty": "all",
+      "type": "closing",
+      "text": "Thank you so much for your time today. We'll be in touch soon with our feedback and next steps.",
+      "tags": [
+        "closing"
+      ],
+      "durationSec": 6.45,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/close_03.mp3",
+          "voice": "af_heart",
+          "bytes": 36069
+        },
+        "male": {
+          "url": "/audio/questions/male/close_03.mp3",
+          "voice": "am_michael",
+          "bytes": 38565
+        }
+      }
+    },
+    "ai_04": {
+      "id": "ai_04",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How would you choose a chunking strategy and overlap size for a mix of PDFs, tables, and code docs?",
+      "tags": [
+        "chunking",
+        "embeddings",
+        "rag"
+      ],
+      "durationSec": 8.6,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_04.mp3",
+          "voice": "af_heart",
+          "bytes": 49557
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_04.mp3",
+          "voice": "am_michael",
+          "bytes": 52941
+        }
+      }
+    },
+    "ai_05": {
+      "id": "ai_05",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "Hybrid search mixes keyword matching with vector embeddings. When does it beat pure semantic search, and how do you merge rankings?",
+      "tags": [
+        "retrieval",
+        "bm25",
+        "embeddings"
+      ],
+      "durationSec": 9.4,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_05.mp3",
+          "voice": "af_heart",
+          "bytes": 53349
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_05.mp3",
+          "voice": "am_michael",
+          "bytes": 58413
+        }
+      }
+    },
+    "ai_06": {
+      "id": "ai_06",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you evaluate an LLM system offline before shipping a prompt or model change to production?",
+      "tags": [
+        "evals",
+        "testing",
+        "llm"
+      ],
+      "durationSec": 7.83,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_06.mp3",
+          "voice": "af_heart",
+          "bytes": 43221
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_06.mp3",
+          "voice": "am_michael",
+          "bytes": 47949
+        }
+      }
+    },
+    "ai_07": {
+      "id": "ai_07",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "Your LLM endpoint is too slow and expensive. What are the first levers you'd pull to cut latency and token cost?",
+      "tags": [
+        "latency",
+        "cost",
+        "optimization"
+      ],
+      "durationSec": 9.2,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_07.mp3",
+          "voice": "af_heart",
+          "bytes": 53733
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_07.mp3",
+          "voice": "am_michael",
+          "bytes": 57957
+        }
+      }
+    },
+    "ai_08": {
+      "id": "ai_08",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you protect an LLM agent against prompt injection when it reads untrusted user content or web pages?",
+      "tags": [
+        "security",
+        "agents",
+        "guardrails"
+      ],
+      "durationSec": 9.13,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_08.mp3",
+          "voice": "af_heart",
+          "bytes": 53709
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_08.mp3",
+          "voice": "am_michael",
+          "bytes": 56973
+        }
+      }
+    },
+    "ai_09": {
+      "id": "ai_09",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "Explain how the KV cache speeds up transformer inference, and what memory trade-off it introduces at high concurrency.",
+      "tags": [
+        "transformers",
+        "inference",
+        "performance"
+      ],
+      "durationSec": 9.32,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_09.mp3",
+          "voice": "af_heart",
+          "bytes": 53109
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_09.mp3",
+          "voice": "am_michael",
+          "bytes": 58149
+        }
+      }
+    },
+    "ai_10": {
+      "id": "ai_10",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you make tool-calling agents reliable when an external API fails, times out, or returns malformed JSON?",
+      "tags": [
+        "agents",
+        "tool-calling",
+        "reliability"
+      ],
+      "durationSec": 9.35,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_10.mp3",
+          "voice": "af_heart",
+          "bytes": 52413
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_10.mp3",
+          "voice": "am_michael",
+          "bytes": 57501
+        }
+      }
+    },
+    "ai_11": {
+      "id": "ai_11",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "In simple terms, what do temperature and top-p control during text generation, and how would you set them for code versus creative writing?",
+      "tags": [
+        "sampling",
+        "llm",
+        "fundamentals"
+      ],
+      "durationSec": 10.18,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_11.mp3",
+          "voice": "af_heart",
+          "bytes": 59181
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_11.mp3",
+          "voice": "am_michael",
+          "bytes": 63165
+        }
+      }
+    },
+    "ai_12": {
+      "id": "ai_12",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "How does LoRA fine-tuning cut memory usage compared to full fine-tuning, and when might full fine-tuning still be worth it?",
+      "tags": [
+        "lora",
+        "fine-tuning",
+        "training"
+      ],
+      "durationSec": 9.07,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_12.mp3",
+          "voice": "af_heart",
+          "bytes": 50925
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_12.mp3",
+          "voice": "am_michael",
+          "bytes": 55101
+        }
+      }
+    },
+    "ai_13": {
+      "id": "ai_13",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How would you handle embedding drift or document updates so your vector index doesn't slowly go stale?",
+      "tags": [
+        "vectors",
+        "drift",
+        "mlops"
+      ],
+      "durationSec": 7.65,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_13.mp3",
+          "voice": "af_heart",
+          "bytes": 44037
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_13.mp3",
+          "voice": "am_michael",
+          "bytes": 47421
+        }
+      }
+    },
+    "ai_14": {
+      "id": "ai_14",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "What are the trade-offs of using an LLM-as-a-judge for evaluation, and how do you guard against judge bias?",
+      "tags": [
+        "evals",
+        "llm-judge",
+        "quality"
+      ],
+      "durationSec": 8.65,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_14.mp3",
+          "voice": "af_heart",
+          "bytes": 47277
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_14.mp3",
+          "voice": "am_michael",
+          "bytes": 52317
+        }
+      }
+    },
+    "ai_15": {
+      "id": "ai_15",
+      "role": "ai-engineer",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "How do you decide when to quantize a model down to 8-bit or 4-bit, and how do you verify quality didn't quietly regress?",
+      "tags": [
+        "quantization",
+        "inference",
+        "evals"
+      ],
+      "durationSec": 9.53,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ai_15.mp3",
+          "voice": "af_heart",
+          "bytes": 52269
+        },
+        "male": {
+          "url": "/audio/questions/male/ai_15.mp3",
+          "voice": "am_michael",
+          "bytes": 57813
+        }
+      }
+    },
+    "be_01": {
+      "id": "be_01",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How does a database index actually speed up reads, and why can adding too many indexes hurt write performance?",
+      "tags": [
+        "database",
+        "indexing",
+        "performance"
+      ],
+      "durationSec": 8.1,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_01.mp3",
+          "voice": "af_heart",
+          "bytes": 47061
+        },
+        "male": {
+          "url": "/audio/questions/male/be_01.mp3",
+          "voice": "am_michael",
+          "bytes": 50925
+        }
+      }
+    },
+    "be_02": {
+      "id": "be_02",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Compare SQL versus NoSQL databases for a high-traffic app. When would you pick each and why?",
+      "tags": [
+        "sql",
+        "nosql",
+        "databases"
+      ],
+      "durationSec": 7.4,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_02.mp3",
+          "voice": "af_heart",
+          "bytes": 43797
+        },
+        "male": {
+          "url": "/audio/questions/male/be_02.mp3",
+          "voice": "am_michael",
+          "bytes": 43917
+        }
+      }
+    },
+    "be_03": {
+      "id": "be_03",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Walk me through your favorite caching strategy with Redis, and how you handle cache invalidation without serving stale data.",
+      "tags": [
+        "redis",
+        "caching",
+        "invalidation"
+      ],
+      "durationSec": 9.15,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_03.mp3",
+          "voice": "af_heart",
+          "bytes": 52437
+        },
+        "male": {
+          "url": "/audio/questions/male/be_03.mp3",
+          "voice": "am_michael",
+          "bytes": 57165
+        }
+      }
+    },
+    "be_04": {
+      "id": "be_04",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "What does idempotency mean in a REST API, and how would you guarantee a payment endpoint never double-charges a user?",
+      "tags": [
+        "api",
+        "idempotency",
+        "payments"
+      ],
+      "durationSec": 9.6,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_04.mp3",
+          "voice": "af_heart",
+          "bytes": 56229
+        },
+        "male": {
+          "url": "/audio/questions/male/be_04.mp3",
+          "voice": "am_michael",
+          "bytes": 59757
+        }
+      }
+    },
+    "be_05": {
+      "id": "be_05",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How would you diagnose a production API whose p95 latency suddenly spiked even though CPU usage looks totally normal?",
+      "tags": [
+        "debugging",
+        "latency",
+        "production"
+      ],
+      "durationSec": 10.9,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_05.mp3",
+          "voice": "af_heart",
+          "bytes": 60261
+        },
+        "male": {
+          "url": "/audio/questions/male/be_05.mp3",
+          "voice": "am_michael",
+          "bytes": 68253
+        }
+      }
+    },
+    "be_06": {
+      "id": "be_06",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "What is the N+1 query problem, how do you spot it, and how do you fix it cleanly?",
+      "tags": [
+        "sql",
+        "orm",
+        "performance"
+      ],
+      "durationSec": 6.7,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_06.mp3",
+          "voice": "af_heart",
+          "bytes": 37701
+        },
+        "male": {
+          "url": "/audio/questions/male/be_06.mp3",
+          "voice": "am_michael",
+          "bytes": 40293
+        }
+      }
+    },
+    "be_07": {
+      "id": "be_07",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you decide between keeping a modular monolith versus splitting an application into microservices?",
+      "tags": [
+        "architecture",
+        "microservices",
+        "monolith"
+      ],
+      "durationSec": 8,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_07.mp3",
+          "voice": "af_heart",
+          "bytes": 47589
+        },
+        "male": {
+          "url": "/audio/questions/male/be_07.mp3",
+          "voice": "am_michael",
+          "bytes": 48981
+        }
+      }
+    },
+    "be_08": {
+      "id": "be_08",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "When would you introduce an asynchronous message queue like Kafka instead of calling another service over HTTP?",
+      "tags": [
+        "kafka",
+        "queues",
+        "async"
+      ],
+      "durationSec": 8.93,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_08.mp3",
+          "voice": "af_heart",
+          "bytes": 50589
+        },
+        "male": {
+          "url": "/audio/questions/male/be_08.mp3",
+          "voice": "am_michael",
+          "bytes": 55917
+        }
+      }
+    },
+    "be_09": {
+      "id": "be_09",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Compare JWT tokens versus server-side sessions for authentication. What trade-offs matter most for logout and security?",
+      "tags": [
+        "auth",
+        "jwt",
+        "security"
+      ],
+      "durationSec": 10.47,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_09.mp3",
+          "voice": "af_heart",
+          "bytes": 60813
+        },
+        "male": {
+          "url": "/audio/questions/male/be_09.mp3",
+          "voice": "am_michael",
+          "bytes": 65517
+        }
+      }
+    },
+    "be_10": {
+      "id": "be_10",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "Compare optimistic locking versus pessimistic locking when two users try to book the exact same seat at once.",
+      "tags": [
+        "concurrency",
+        "transactions",
+        "locking"
+      ],
+      "durationSec": 8.45,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_10.mp3",
+          "voice": "af_heart",
+          "bytes": 50085
+        },
+        "male": {
+          "url": "/audio/questions/male/be_10.mp3",
+          "voice": "am_michael",
+          "bytes": 53829
+        }
+      }
+    },
+    "be_11": {
+      "id": "be_11",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "If database reads grow 10x overnight, how do you weigh adding read replicas against sharding your database?",
+      "tags": [
+        "scaling",
+        "sharding",
+        "replicas"
+      ],
+      "durationSec": 8.3,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_11.mp3",
+          "voice": "af_heart",
+          "bytes": 47085
+        },
+        "male": {
+          "url": "/audio/questions/male/be_11.mp3",
+          "voice": "am_michael",
+          "bytes": 52077
+        }
+      }
+    },
+    "be_12": {
+      "id": "be_12",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you safely handle retries, timeouts, and exponential backoff so a flaky dependency doesn't cause a retry storm?",
+      "tags": [
+        "resilience",
+        "retries",
+        "distributed"
+      ],
+      "durationSec": 9.5,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_12.mp3",
+          "voice": "af_heart",
+          "bytes": 53781
+        },
+        "male": {
+          "url": "/audio/questions/male/be_12.mp3",
+          "voice": "am_michael",
+          "bytes": 58677
+        }
+      }
+    },
+    "be_13": {
+      "id": "be_13",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "What happens when a database connection pool is exhausted, and why can blindly raising the pool size actually make things worse?",
+      "tags": [
+        "postgres",
+        "pooling",
+        "performance"
+      ],
+      "durationSec": 9.18,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_13.mp3",
+          "voice": "af_heart",
+          "bytes": 54717
+        },
+        "male": {
+          "url": "/audio/questions/male/be_13.mp3",
+          "voice": "am_michael",
+          "bytes": 57261
+        }
+      }
+    },
+    "be_14": {
+      "id": "be_14",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "Explain the difference between a process and a thread, and when you'd use async I/O over spinning up more threads.",
+      "tags": [
+        "os",
+        "concurrency",
+        "fundamentals"
+      ],
+      "durationSec": 7.78,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_14.mp3",
+          "voice": "af_heart",
+          "bytes": 44517
+        },
+        "male": {
+          "url": "/audio/questions/male/be_14.mp3",
+          "voice": "am_michael",
+          "bytes": 47901
+        }
+      }
+    },
+    "be_15": {
+      "id": "be_15",
+      "role": "backend",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "How do you design a zero-downtime database migration when renaming or removing a column used by live traffic?",
+      "tags": [
+        "migrations",
+        "databases",
+        "deployment"
+      ],
+      "durationSec": 9,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/be_15.mp3",
+          "voice": "af_heart",
+          "bytes": 51429
+        },
+        "male": {
+          "url": "/audio/questions/male/be_15.mp3",
+          "voice": "am_michael",
+          "bytes": 55341
+        }
+      }
+    },
+    "fe_01": {
+      "id": "fe_01",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How does React's reconciliation and virtual DOM work under the hood, and why do stable keys matter in lists?",
+      "tags": [
+        "react",
+        "vdom",
+        "keys"
+      ],
+      "durationSec": 8.18,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_01.mp3",
+          "voice": "af_heart",
+          "bytes": 45453
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_01.mp3",
+          "voice": "am_michael",
+          "bytes": 52149
+        }
+      }
+    },
+    "fe_02": {
+      "id": "fe_02",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "A React page feels sluggish when typing in a search box. How would you profile it and stop unnecessary re-renders?",
+      "tags": [
+        "react",
+        "performance",
+        "profiling"
+      ],
+      "durationSec": 8.9,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_02.mp3",
+          "voice": "af_heart",
+          "bytes": 50037
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_02.mp3",
+          "voice": "am_michael",
+          "bytes": 55341
+        }
+      }
+    },
+    "fe_03": {
+      "id": "fe_03",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Walk me through the JavaScript event loop. In what order do synchronous code, promises, and setTimeout callbacks run?",
+      "tags": [
+        "javascript",
+        "event-loop",
+        "async"
+      ],
+      "durationSec": 8.9,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_03.mp3",
+          "voice": "af_heart",
+          "bytes": 50565
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_03.mp3",
+          "voice": "am_michael",
+          "bytes": 54261
+        }
+      }
+    },
+    "fe_04": {
+      "id": "fe_04",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "What are Core Web Vitals like LCP, INP, and CLS, and what practical fixes actually improve each one?",
+      "tags": [
+        "web-vitals",
+        "performance",
+        "ux"
+      ],
+      "durationSec": 9.32,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_04.mp3",
+          "voice": "af_heart",
+          "bytes": 51741
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_04.mp3",
+          "voice": "am_michael",
+          "bytes": 56589
+        }
+      }
+    },
+    "fe_05": {
+      "id": "fe_05",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you decide when to use server-side rendering, static generation, or pure client-side rendering for a web app?",
+      "tags": [
+        "ssr",
+        "csr",
+        "architecture"
+      ],
+      "durationSec": 9.05,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_05.mp3",
+          "voice": "af_heart",
+          "bytes": 49509
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_05.mp3",
+          "voice": "am_michael",
+          "bytes": 56157
+        }
+      }
+    },
+    "fe_06": {
+      "id": "fe_06",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "Explain the difference between debouncing and throttling, and give a real UI example for each.",
+      "tags": [
+        "javascript",
+        "ux",
+        "performance"
+      ],
+      "durationSec": 7.13,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_06.mp3",
+          "voice": "af_heart",
+          "bytes": 38805
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_06.mp3",
+          "voice": "am_michael",
+          "bytes": 43029
+        }
+      }
+    },
+    "fe_07": {
+      "id": "fe_07",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you structure state across local component state, URL params, server cache, and global store?",
+      "tags": [
+        "state",
+        "architecture",
+        "react"
+      ],
+      "durationSec": 8.18,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_07.mp3",
+          "voice": "af_heart",
+          "bytes": 45261
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_07.mp3",
+          "voice": "am_michael",
+          "bytes": 50589
+        }
+      }
+    },
+    "fe_08": {
+      "id": "fe_08",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "What causes a stale closure bug in React hooks, and how do you avoid it cleanly?",
+      "tags": [
+        "react",
+        "hooks",
+        "closures"
+      ],
+      "durationSec": 5.88,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_08.mp3",
+          "voice": "af_heart",
+          "bytes": 32925
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_08.mp3",
+          "voice": "am_michael",
+          "bytes": 34869
+        }
+      }
+    },
+    "fe_09": {
+      "id": "fe_09",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you make a custom modal or dropdown genuinely accessible for keyboard and screen-reader users?",
+      "tags": [
+        "accessibility",
+        "aria",
+        "wcag"
+      ],
+      "durationSec": 7.67,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_09.mp3",
+          "voice": "af_heart",
+          "bytes": 43677
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_09.mp3",
+          "voice": "am_michael",
+          "bytes": 47973
+        }
+      }
+    },
+    "fe_10": {
+      "id": "fe_10",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "What are the main browser security risks like XSS and CSRF, and how do you protect a frontend app against them?",
+      "tags": [
+        "security",
+        "xss",
+        "csrf"
+      ],
+      "durationSec": 9.25,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_10.mp3",
+          "voice": "af_heart",
+          "bytes": 51981
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_10.mp3",
+          "voice": "am_michael",
+          "bytes": 57933
+        }
+      }
+    },
+    "fe_11": {
+      "id": "fe_11",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Your JavaScript bundle got huge and first load is slow on mobile. How would you diagnose and shrink it?",
+      "tags": [
+        "bundles",
+        "code-splitting",
+        "performance"
+      ],
+      "durationSec": 8.05,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_11.mp3",
+          "voice": "af_heart",
+          "bytes": 44997
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_11.mp3",
+          "voice": "am_michael",
+          "bytes": 48909
+        }
+      }
+    },
+    "fe_12": {
+      "id": "fe_12",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "How would you handle race conditions in search-as-you-type requests so an older response never overwrites a newer one?",
+      "tags": [
+        "async",
+        "abortcontroller",
+        "ux"
+      ],
+      "durationSec": 8.6,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_12.mp3",
+          "voice": "af_heart",
+          "bytes": 50277
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_12.mp3",
+          "voice": "am_michael",
+          "bytes": 53637
+        }
+      }
+    },
+    "fe_13": {
+      "id": "fe_13",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "Explain how CSS Flexbox and CSS Grid differ, and how you pick one over the other for a layout.",
+      "tags": [
+        "css",
+        "layout",
+        "fundamentals"
+      ],
+      "durationSec": 8,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_13.mp3",
+          "voice": "af_heart",
+          "bytes": 46701
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_13.mp3",
+          "voice": "am_michael",
+          "bytes": 48477
+        }
+      }
+    },
+    "fe_14": {
+      "id": "fe_14",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "What causes memory leaks in single-page web apps, and how do you catch and clean them up?",
+      "tags": [
+        "memory",
+        "debugging",
+        "spa"
+      ],
+      "durationSec": 6.33,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_14.mp3",
+          "voice": "af_heart",
+          "bytes": 35589
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_14.mp3",
+          "voice": "am_michael",
+          "bytes": 39261
+        }
+      }
+    },
+    "fe_15": {
+      "id": "fe_15",
+      "role": "frontend",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How would you render a table or feed with 50,000 rows without freezing the browser?",
+      "tags": [
+        "virtualization",
+        "performance",
+        "dom"
+      ],
+      "durationSec": 6.97,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/fe_15.mp3",
+          "voice": "af_heart",
+          "bytes": 38661
+        },
+        "male": {
+          "url": "/audio/questions/male/fe_15.mp3",
+          "voice": "am_michael",
+          "bytes": 42501
+        }
+      }
+    },
+    "ds_01": {
+      "id": "ds_01",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "Explain the bias-variance trade-off in plain English, and how you spot whether a model is overfitting or underfitting.",
+      "tags": [
+        "ml",
+        "bias-variance",
+        "fundamentals"
+      ],
+      "durationSec": 8.82,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_01.mp3",
+          "voice": "af_heart",
+          "bytes": 49509
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_01.mp3",
+          "voice": "am_michael",
+          "bytes": 55941
+        }
+      }
+    },
+    "ds_02": {
+      "id": "ds_02",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Your fraud dataset has only one percent positive cases. Why is accuracy misleading, and which metrics and techniques would you use instead?",
+      "tags": [
+        "imbalance",
+        "metrics",
+        "classification"
+      ],
+      "durationSec": 10.7,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_02.mp3",
+          "voice": "af_heart",
+          "bytes": 62133
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_02.mp3",
+          "voice": "am_michael",
+          "bytes": 66813
+        }
+      }
+    },
+    "ds_03": {
+      "id": "ds_03",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Walk me through how you'd design an A/B test from hypothesis and sample size all the way to deciding whether to ship.",
+      "tags": [
+        "ab-testing",
+        "experimentation",
+        "statistics"
+      ],
+      "durationSec": 9.15,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_03.mp3",
+          "voice": "af_heart",
+          "bytes": 53493
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_03.mp3",
+          "voice": "am_michael",
+          "bytes": 55485
+        }
+      }
+    },
+    "ds_04": {
+      "id": "ds_04",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "What is data leakage, and what sneaky ways does it slip into a training pipeline during preprocessing?",
+      "tags": [
+        "leakage",
+        "validation",
+        "ml"
+      ],
+      "durationSec": 7.4,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_04.mp3",
+          "voice": "af_heart",
+          "bytes": 40605
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_04.mp3",
+          "voice": "am_michael",
+          "bytes": 45717
+        }
+      }
+    },
+    "ds_05": {
+      "id": "ds_05",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Compare L1 and L2 regularization. When does Lasso end up being more useful than Ridge?",
+      "tags": [
+        "regularization",
+        "regression",
+        "ml"
+      ],
+      "durationSec": 7.63,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_05.mp3",
+          "voice": "af_heart",
+          "bytes": 41613
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_05.mp3",
+          "voice": "am_michael",
+          "bytes": 45861
+        }
+      }
+    },
+    "ds_06": {
+      "id": "ds_06",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "When would you reach for gradient-boosted trees like XGBoost instead of a deep neural network on a real problem?",
+      "tags": [
+        "xgboost",
+        "tabular",
+        "modeling"
+      ],
+      "durationSec": 8.88,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_06.mp3",
+          "voice": "af_heart",
+          "bytes": 49653
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_06.mp3",
+          "voice": "am_michael",
+          "bytes": 54045
+        }
+      }
+    },
+    "ds_07": {
+      "id": "ds_07",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Explain what a p-value actually tells you, and what common mistake teams make when interpreting statistical significance.",
+      "tags": [
+        "statistics",
+        "p-value",
+        "experimentation"
+      ],
+      "durationSec": 8.88,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_07.mp3",
+          "voice": "af_heart",
+          "bytes": 51357
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_07.mp3",
+          "voice": "am_michael",
+          "bytes": 54669
+        }
+      }
+    },
+    "ds_08": {
+      "id": "ds_08",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you validate a time-series forecasting model without accidentally peeking into the future?",
+      "tags": [
+        "time-series",
+        "validation",
+        "forecasting"
+      ],
+      "durationSec": 7.13,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_08.mp3",
+          "voice": "af_heart",
+          "bytes": 39693
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_08.mp3",
+          "voice": "am_michael",
+          "bytes": 42885
+        }
+      }
+    },
+    "ds_09": {
+      "id": "ds_09",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you detect data drift and concept drift once a model is live, and when do you trigger retraining?",
+      "tags": [
+        "drift",
+        "monitoring",
+        "mlops"
+      ],
+      "durationSec": 7.65,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_09.mp3",
+          "voice": "af_heart",
+          "bytes": 44493
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_09.mp3",
+          "voice": "am_michael",
+          "bytes": 47325
+        }
+      }
+    },
+    "ds_10": {
+      "id": "ds_10",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you handle missing values in real-world tabular data without blindly dropping rows or imputing the mean?",
+      "tags": [
+        "preprocessing",
+        "missing-data",
+        "features"
+      ],
+      "durationSec": 8.78,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_10.mp3",
+          "voice": "af_heart",
+          "bytes": 47877
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_10.mp3",
+          "voice": "am_michael",
+          "bytes": 53733
+        }
+      }
+    },
+    "ds_11": {
+      "id": "ds_11",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "Explain the difference between ROC-AUC and PR-AUC. When do they tell completely different stories about your model?",
+      "tags": [
+        "metrics",
+        "evaluation",
+        "classification"
+      ],
+      "durationSec": 9.72,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_11.mp3",
+          "voice": "af_heart",
+          "bytes": 55629
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_11.mp3",
+          "voice": "am_michael",
+          "bytes": 60309
+        }
+      }
+    },
+    "ds_12": {
+      "id": "ds_12",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "What is multicollinearity, how does it affect linear models versus tree models, and how do you handle it?",
+      "tags": [
+        "statistics",
+        "regression",
+        "features"
+      ],
+      "durationSec": 7.47,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_12.mp3",
+          "voice": "af_heart",
+          "bytes": 42669
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_12.mp3",
+          "voice": "am_michael",
+          "bytes": 47565
+        }
+      }
+    },
+    "ds_13": {
+      "id": "ds_13",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you explain a black-box model's prediction to a skeptical business stakeholder who asks why the model said no?",
+      "tags": [
+        "explainability",
+        "shap",
+        "communication"
+      ],
+      "durationSec": 8.78,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_13.mp3",
+          "voice": "af_heart",
+          "bytes": 49989
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_13.mp3",
+          "voice": "am_michael",
+          "bytes": 54597
+        }
+      }
+    },
+    "ds_14": {
+      "id": "ds_14",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "How would you tackle the cold-start problem when launching a recommendation system for brand-new users or items?",
+      "tags": [
+        "recsys",
+        "cold-start",
+        "product"
+      ],
+      "durationSec": 8.47,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_14.mp3",
+          "voice": "af_heart",
+          "bytes": 48693
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_14.mp3",
+          "voice": "am_michael",
+          "bytes": 52437
+        }
+      }
+    },
+    "ds_15": {
+      "id": "ds_15",
+      "role": "data-science",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Walk me through a data science project where the offline metrics looked great, but production behavior surprised you.",
+      "tags": [
+        "production",
+        "experience",
+        "debugging"
+      ],
+      "durationSec": 8.15,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/ds_15.mp3",
+          "voice": "af_heart",
+          "bytes": 47061
+        },
+        "male": {
+          "url": "/audio/questions/male/ds_15.mp3",
+          "voice": "am_michael",
+          "bytes": 49557
+        }
+      }
+    },
+    "da_01": {
+      "id": "da_01",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Our daily active users dropped fifteen percent yesterday. Walk me through how you'd investigate the root cause step by step.",
+      "tags": [
+        "rca",
+        "metrics",
+        "product-analytics"
+      ],
+      "durationSec": 9.1,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_01.mp3",
+          "voice": "af_heart",
+          "bytes": 51837
+        },
+        "male": {
+          "url": "/audio/questions/male/da_01.mp3",
+          "voice": "am_michael",
+          "bytes": 57333
+        }
+      }
+    },
+    "da_02": {
+      "id": "da_02",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "In SQL, what's the difference between ROW_NUMBER, RANK, and DENSE_RANK, and when do you reach for window functions over GROUP BY?",
+      "tags": [
+        "sql",
+        "window-functions",
+        "analytics"
+      ],
+      "durationSec": 9.63,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_02.mp3",
+          "voice": "af_heart",
+          "bytes": 53733
+        },
+        "male": {
+          "url": "/audio/questions/male/da_02.mp3",
+          "voice": "am_michael",
+          "bytes": 58653
+        }
+      }
+    },
+    "da_03": {
+      "id": "da_03",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "What's a classic bug people hit when filtering a LEFT JOIN table inside the WHERE clause instead of the ON clause?",
+      "tags": [
+        "sql",
+        "joins",
+        "fundamentals"
+      ],
+      "durationSec": 8.6,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_03.mp3",
+          "voice": "af_heart",
+          "bytes": 48885
+        },
+        "male": {
+          "url": "/audio/questions/male/da_03.mp3",
+          "voice": "am_michael",
+          "bytes": 51693
+        }
+      }
+    },
+    "da_04": {
+      "id": "da_04",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How would you run a cohort retention analysis to tell whether a new onboarding flow actually kept users around longer?",
+      "tags": [
+        "cohort",
+        "retention",
+        "product"
+      ],
+      "durationSec": 9.22,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_04.mp3",
+          "voice": "af_heart",
+          "bytes": 51669
+        },
+        "male": {
+          "url": "/audio/questions/male/da_04.mp3",
+          "voice": "am_michael",
+          "bytes": 56277
+        }
+      }
+    },
+    "da_05": {
+      "id": "da_05",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Sign-ups are flat, revenue is down, and conversion dipped at checkout. How would you structure a funnel analysis to pinpoint what broke?",
+      "tags": [
+        "funnel",
+        "conversion",
+        "diagnostics"
+      ],
+      "durationSec": 10.1,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_05.mp3",
+          "voice": "af_heart",
+          "bytes": 56613
+        },
+        "male": {
+          "url": "/audio/questions/male/da_05.mp3",
+          "voice": "am_michael",
+          "bytes": 62541
+        }
+      }
+    },
+    "da_06": {
+      "id": "da_06",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "What's the difference between a vanity metric and an actionable north-star metric, with one example from a product you know?",
+      "tags": [
+        "metrics",
+        "kpi",
+        "product"
+      ],
+      "durationSec": 8.6,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_06.mp3",
+          "voice": "af_heart",
+          "bytes": 48813
+        },
+        "male": {
+          "url": "/audio/questions/male/da_06.mp3",
+          "voice": "am_michael",
+          "bytes": 54453
+        }
+      }
+    },
+    "da_07": {
+      "id": "da_07",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Explain star schema modeling. What's the difference between a fact table and a dimension table in a data warehouse?",
+      "tags": [
+        "warehousing",
+        "modeling",
+        "sql"
+      ],
+      "durationSec": 8.63,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_07.mp3",
+          "voice": "af_heart",
+          "bytes": 48261
+        },
+        "male": {
+          "url": "/audio/questions/male/da_07.mp3",
+          "voice": "am_michael",
+          "bytes": 53037
+        }
+      }
+    },
+    "da_08": {
+      "id": "da_08",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "You're handed a messy CSV with duplicate records, inconsistent dates, and extreme outliers. How do you clean and validate it before reporting?",
+      "tags": [
+        "data-cleaning",
+        "quality",
+        "etl"
+      ],
+      "durationSec": 11.38,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_08.mp3",
+          "voice": "af_heart",
+          "bytes": 63813
+        },
+        "male": {
+          "url": "/audio/questions/male/da_08.mp3",
+          "voice": "am_michael",
+          "bytes": 71637
+        }
+      }
+    },
+    "da_09": {
+      "id": "da_09",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you decide whether to use mean or median when summarizing a skewed metric like customer order value or latency?",
+      "tags": [
+        "statistics",
+        "outliers",
+        "reporting"
+      ],
+      "durationSec": 9.05,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_09.mp3",
+          "voice": "af_heart",
+          "bytes": 53901
+        },
+        "male": {
+          "url": "/audio/questions/male/da_09.mp3",
+          "voice": "am_michael",
+          "bytes": 56253
+        }
+      }
+    },
+    "da_10": {
+      "id": "da_10",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "When designing an executive dashboard, how do you decide which numbers belong at the top and what to leave out?",
+      "tags": [
+        "dashboards",
+        "bi",
+        "storytelling"
+      ],
+      "durationSec": 7.83,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_10.mp3",
+          "voice": "af_heart",
+          "bytes": 45477
+        },
+        "male": {
+          "url": "/audio/questions/male/da_10.mp3",
+          "voice": "am_michael",
+          "bytes": 48093
+        }
+      }
+    },
+    "da_11": {
+      "id": "da_11",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "An experiment shows a tiny 0.2 percent lift that's statistically significant. How do you decide if it's actually worth rolling out?",
+      "tags": [
+        "statistics",
+        "business-impact",
+        "ab-testing"
+      ],
+      "durationSec": 10.63,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_11.mp3",
+          "voice": "af_heart",
+          "bytes": 59613
+        },
+        "male": {
+          "url": "/audio/questions/male/da_11.mp3",
+          "voice": "am_michael",
+          "bytes": 64989
+        }
+      }
+    },
+    "da_12": {
+      "id": "da_12",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "How do you compare a CTE, a subquery, and a temporary table in SQL when a query gets hard to read or slow?",
+      "tags": [
+        "sql",
+        "cte",
+        "performance"
+      ],
+      "durationSec": 9.45,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_12.mp3",
+          "voice": "af_heart",
+          "bytes": 51837
+        },
+        "male": {
+          "url": "/audio/questions/male/da_12.mp3",
+          "voice": "am_michael",
+          "bytes": 56613
+        }
+      }
+    },
+    "da_13": {
+      "id": "da_13",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Tell me about a time your analysis challenged a stakeholder's gut assumption. How did you present the numbers so they actually listened?",
+      "tags": [
+        "stakeholders",
+        "communication",
+        "impact"
+      ],
+      "durationSec": 9.2,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_13.mp3",
+          "voice": "af_heart",
+          "bytes": 54861
+        },
+        "male": {
+          "url": "/audio/questions/male/da_13.mp3",
+          "voice": "am_michael",
+          "bytes": 57021
+        }
+      }
+    },
+    "da_14": {
+      "id": "da_14",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Sales look up ten percent month over month, but leadership is skeptical because of seasonality. How would you check real growth?",
+      "tags": [
+        "seasonality",
+        "yoy",
+        "time-series"
+      ],
+      "durationSec": 8.97,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_14.mp3",
+          "voice": "af_heart",
+          "bytes": 50589
+        },
+        "male": {
+          "url": "/audio/questions/male/da_14.mp3",
+          "voice": "am_michael",
+          "bytes": 56037
+        }
+      }
+    },
+    "da_15": {
+      "id": "da_15",
+      "role": "data-analytics",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you track whether the metric your team celebrates is causing unintended gaming or hurting long-term customer value?",
+      "tags": [
+        "guardrails",
+        "metrics",
+        "product"
+      ],
+      "durationSec": 8.97,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/da_15.mp3",
+          "voice": "af_heart",
+          "bytes": 51453
+        },
+        "male": {
+          "url": "/audio/questions/male/da_15.mp3",
+          "voice": "am_michael",
+          "bytes": 55197
+        }
+      }
+    },
+    "sd_01": {
+      "id": "sd_01",
+      "role": "system-design",
+      "stage": "System Design",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Let's design a URL shortener like Bitly. How would you handle unique short codes, fast redirects, and heavy read traffic?",
+      "tags": [
+        "system-design",
+        "url-shortener",
+        "scaling"
+      ],
+      "durationSec": 9.55,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/sd_01.mp3",
+          "voice": "af_heart",
+          "bytes": 53205
+        },
+        "male": {
+          "url": "/audio/questions/male/sd_01.mp3",
+          "voice": "am_michael",
+          "bytes": 58077
+        }
+      }
+    },
+    "sd_02": {
+      "id": "sd_02",
+      "role": "system-design",
+      "stage": "System Design",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How would you design a distributed rate limiter that stays accurate across multiple API servers without becoming a bottleneck?",
+      "tags": [
+        "system-design",
+        "rate-limiter",
+        "redis"
+      ],
+      "durationSec": 9.78,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/sd_02.mp3",
+          "voice": "af_heart",
+          "bytes": 57789
+        },
+        "male": {
+          "url": "/audio/questions/male/sd_02.mp3",
+          "voice": "am_michael",
+          "bytes": 61533
+        }
+      }
+    },
+    "sd_03": {
+      "id": "sd_03",
+      "role": "system-design",
+      "stage": "System Design",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "For a social news feed, compare push fan-out on write versus pull fan-out on read, especially when a celebrity posts.",
+      "tags": [
+        "system-design",
+        "news-feed",
+        "fan-out"
+      ],
+      "durationSec": 8.93,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/sd_03.mp3",
+          "voice": "af_heart",
+          "bytes": 51885
+        },
+        "male": {
+          "url": "/audio/questions/male/sd_03.mp3",
+          "voice": "am_michael",
+          "bytes": 55053
+        }
+      }
+    },
+    "sd_04": {
+      "id": "sd_04",
+      "role": "system-design",
+      "stage": "System Design",
+      "difficulty": "hard",
+      "type": "question",
+      "text": "How would you design a real-time chat app? Walk through WebSockets versus long-polling, message ordering, and offline delivery.",
+      "tags": [
+        "system-design",
+        "chat",
+        "websockets"
+      ],
+      "durationSec": 9.68,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/sd_04.mp3",
+          "voice": "af_heart",
+          "bytes": 55797
+        },
+        "male": {
+          "url": "/audio/questions/male/sd_04.mp3",
+          "voice": "am_michael",
+          "bytes": 61053
+        }
+      }
+    },
+    "sd_05": {
+      "id": "sd_05",
+      "role": "system-design",
+      "stage": "System Design",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Design a notification service that sends email, SMS, and push alerts reliably without spamming duplicate messages.",
+      "tags": [
+        "system-design",
+        "notifications",
+        "queues"
+      ],
+      "durationSec": 10,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/sd_05.mp3",
+          "voice": "af_heart",
+          "bytes": 57597
+        },
+        "male": {
+          "url": "/audio/questions/male/sd_05.mp3",
+          "voice": "am_michael",
+          "bytes": 60333
+        }
+      }
+    },
+    "sd_06": {
+      "id": "sd_06",
+      "role": "system-design",
+      "stage": "DSA / Coding",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How would you design an LRU cache with O(1) get and put operations? What data structures do you combine?",
+      "tags": [
+        "dsa",
+        "lru-cache",
+        "hashmap"
+      ],
+      "durationSec": 8.97,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/sd_06.mp3",
+          "voice": "af_heart",
+          "bytes": 49797
+        },
+        "male": {
+          "url": "/audio/questions/male/sd_06.mp3",
+          "voice": "am_michael",
+          "bytes": 55605
+        }
+      }
+    },
+    "sd_07": {
+      "id": "sd_07",
+      "role": "system-design",
+      "stage": "DSA / Coding",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "How does a hash map handle collisions internally, and what happens to lookup speed in the worst case?",
+      "tags": [
+        "dsa",
+        "hashmap",
+        "fundamentals"
+      ],
+      "durationSec": 7.03,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/sd_07.mp3",
+          "voice": "af_heart",
+          "bytes": 40893
+        },
+        "male": {
+          "url": "/audio/questions/male/sd_07.mp3",
+          "voice": "am_michael",
+          "bytes": 43317
+        }
+      }
+    },
+    "sd_08": {
+      "id": "sd_08",
+      "role": "system-design",
+      "stage": "DSA / Coding",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Compare using a min-heap versus sorting the whole array to find the K largest elements. When does each win?",
+      "tags": [
+        "dsa",
+        "heap",
+        "sorting"
+      ],
+      "durationSec": 8.15,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/sd_08.mp3",
+          "voice": "af_heart",
+          "bytes": 46989
+        },
+        "male": {
+          "url": "/audio/questions/male/sd_08.mp3",
+          "voice": "am_michael",
+          "bytes": 50085
+        }
+      }
+    },
+    "sd_09": {
+      "id": "sd_09",
+      "role": "system-design",
+      "stage": "DSA / Coding",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "Given a linked list, how would you detect if it has a cycle using O(1) extra space, and why does that algorithm work?",
+      "tags": [
+        "dsa",
+        "linked-list",
+        "two-pointers"
+      ],
+      "durationSec": 9.2,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/sd_09.mp3",
+          "voice": "af_heart",
+          "bytes": 53613
+        },
+        "male": {
+          "url": "/audio/questions/male/sd_09.mp3",
+          "voice": "am_michael",
+          "bytes": 57693
+        }
+      }
+    },
+    "sd_10": {
+      "id": "sd_10",
+      "role": "system-design",
+      "stage": "DSA / Coding",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How would you serialize and deserialize a binary tree into a string and back cleanly?",
+      "tags": [
+        "dsa",
+        "trees",
+        "traversal"
+      ],
+      "durationSec": 6.45,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/sd_10.mp3",
+          "voice": "af_heart",
+          "bytes": 37749
+        },
+        "male": {
+          "url": "/audio/questions/male/sd_10.mp3",
+          "voice": "am_michael",
+          "bytes": 39717
+        }
+      }
+    },
+    "do_01": {
+      "id": "do_01",
+      "role": "devops-cloud",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Compare blue-green deployment versus canary deployment. How do you roll back quickly if error rates spike?",
+      "tags": [
+        "cicd",
+        "deployments",
+        "rollback"
+      ],
+      "durationSec": 7.78,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/do_01.mp3",
+          "voice": "af_heart",
+          "bytes": 42717
+        },
+        "male": {
+          "url": "/audio/questions/male/do_01.mp3",
+          "voice": "am_michael",
+          "bytes": 48957
+        }
+      }
+    },
+    "do_02": {
+      "id": "do_02",
+      "role": "devops-cloud",
+      "stage": "Technical",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "How do Docker containers differ from virtual machines, and what makes container startup so much faster?",
+      "tags": [
+        "docker",
+        "containers",
+        "linux"
+      ],
+      "durationSec": 7.67,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/do_02.mp3",
+          "voice": "af_heart",
+          "bytes": 42645
+        },
+        "male": {
+          "url": "/audio/questions/male/do_02.mp3",
+          "voice": "am_michael",
+          "bytes": 47061
+        }
+      }
+    },
+    "do_03": {
+      "id": "do_03",
+      "role": "devops-cloud",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "A Kubernetes pod is stuck in CrashLoopBackOff in production. What exact commands and signals do you check first?",
+      "tags": [
+        "kubernetes",
+        "debugging",
+        "sre"
+      ],
+      "durationSec": 8.78,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/do_03.mp3",
+          "voice": "af_heart",
+          "bytes": 51909
+        },
+        "male": {
+          "url": "/audio/questions/male/do_03.mp3",
+          "voice": "am_michael",
+          "bytes": 55245
+        }
+      }
+    },
+    "do_04": {
+      "id": "do_04",
+      "role": "devops-cloud",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Explain the difference between logs, metrics, and distributed traces, and how they work together during an outage.",
+      "tags": [
+        "observability",
+        "monitoring",
+        "sre"
+      ],
+      "durationSec": 8.38,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/do_04.mp3",
+          "voice": "af_heart",
+          "bytes": 46029
+        },
+        "male": {
+          "url": "/audio/questions/male/do_04.mp3",
+          "voice": "am_michael",
+          "bytes": 53493
+        }
+      }
+    },
+    "do_05": {
+      "id": "do_05",
+      "role": "devops-cloud",
+      "stage": "Technical",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "How do you manage secrets safely across dev, staging, and production without ever leaking keys into git or logs?",
+      "tags": [
+        "security",
+        "secrets",
+        "devops"
+      ],
+      "durationSec": 8.9,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/do_05.mp3",
+          "voice": "af_heart",
+          "bytes": 49989
+        },
+        "male": {
+          "url": "/audio/questions/male/do_05.mp3",
+          "voice": "am_michael",
+          "bytes": 55437
+        }
+      }
+    },
+    "bh_01": {
+      "id": "bh_01",
+      "role": "behavioral-hr",
+      "stage": "Behavioral",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "To kick things off, tell me about yourself and the kind of problems you're most excited to work on right now.",
+      "tags": [
+        "intro",
+        "hr",
+        "behavioral"
+      ],
+      "durationSec": 7.4,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/bh_01.mp3",
+          "voice": "af_heart",
+          "bytes": 42309
+        },
+        "male": {
+          "url": "/audio/questions/male/bh_01.mp3",
+          "voice": "am_michael",
+          "bytes": 45765
+        }
+      }
+    },
+    "bh_02": {
+      "id": "bh_02",
+      "role": "behavioral-hr",
+      "stage": "Behavioral",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "Walk me through a project you're really proud of. What did you personally own, and what was the toughest call you had to make?",
+      "tags": [
+        "project",
+        "ownership",
+        "behavioral"
+      ],
+      "durationSec": 8.18,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/bh_02.mp3",
+          "voice": "af_heart",
+          "bytes": 44133
+        },
+        "male": {
+          "url": "/audio/questions/male/bh_02.mp3",
+          "voice": "am_michael",
+          "bytes": 51693
+        }
+      }
+    },
+    "bh_03": {
+      "id": "bh_03",
+      "role": "behavioral-hr",
+      "stage": "Behavioral",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Tell me about a time you disagreed with a teammate or manager over a technical decision. How did you resolve it?",
+      "tags": [
+        "conflict",
+        "collaboration",
+        "star"
+      ],
+      "durationSec": 8.07,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/bh_03.mp3",
+          "voice": "af_heart",
+          "bytes": 45861
+        },
+        "male": {
+          "url": "/audio/questions/male/bh_03.mp3",
+          "voice": "am_michael",
+          "bytes": 49749
+        }
+      }
+    },
+    "bh_04": {
+      "id": "bh_04",
+      "role": "behavioral-hr",
+      "stage": "Behavioral",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Tell me about a mistake or production bug you caused. How did you handle it in the moment, and what changed afterward?",
+      "tags": [
+        "failure",
+        "accountability",
+        "star"
+      ],
+      "durationSec": 8.22,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/bh_04.mp3",
+          "voice": "af_heart",
+          "bytes": 44901
+        },
+        "male": {
+          "url": "/audio/questions/male/bh_04.mp3",
+          "voice": "am_michael",
+          "bytes": 51069
+        }
+      }
+    },
+    "bh_05": {
+      "id": "bh_05",
+      "role": "behavioral-hr",
+      "stage": "Behavioral",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Describe a time you had to ship under a really tight deadline. What did you cut, what did you protect, and why?",
+      "tags": [
+        "prioritization",
+        "trade-offs",
+        "deadline"
+      ],
+      "durationSec": 8.05,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/bh_05.mp3",
+          "voice": "af_heart",
+          "bytes": 44901
+        },
+        "male": {
+          "url": "/audio/questions/male/bh_05.mp3",
+          "voice": "am_michael",
+          "bytes": 48309
+        }
+      }
+    },
+    "bh_06": {
+      "id": "bh_06",
+      "role": "behavioral-hr",
+      "stage": "Behavioral",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Tell me about a project where requirements were vague or kept changing. How did you bring clarity and keep moving?",
+      "tags": [
+        "ambiguity",
+        "execution",
+        "star"
+      ],
+      "durationSec": 8.07,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/bh_06.mp3",
+          "voice": "af_heart",
+          "bytes": 44757
+        },
+        "male": {
+          "url": "/audio/questions/male/bh_06.mp3",
+          "voice": "am_michael",
+          "bytes": 50085
+        }
+      }
+    },
+    "bh_07": {
+      "id": "bh_07",
+      "role": "behavioral-hr",
+      "stage": "Behavioral",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "What's a tough piece of feedback you received that actually changed how you work today?",
+      "tags": [
+        "feedback",
+        "growth",
+        "hr"
+      ],
+      "durationSec": 6.05,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/bh_07.mp3",
+          "voice": "af_heart",
+          "bytes": 32877
+        },
+        "male": {
+          "url": "/audio/questions/male/bh_07.mp3",
+          "voice": "am_michael",
+          "bytes": 36645
+        }
+      }
+    },
+    "bh_08": {
+      "id": "bh_08",
+      "role": "behavioral-hr",
+      "stage": "Behavioral",
+      "difficulty": "medium",
+      "type": "question",
+      "text": "Tell me about a time you helped a teammate get unstuck or raised the bar for your team without being asked.",
+      "tags": [
+        "leadership",
+        "mentoring",
+        "teamwork"
+      ],
+      "durationSec": 7.33,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/bh_08.mp3",
+          "voice": "af_heart",
+          "bytes": 41685
+        },
+        "male": {
+          "url": "/audio/questions/male/bh_08.mp3",
+          "voice": "am_michael",
+          "bytes": 44829
+        }
+      }
+    },
+    "bh_09": {
+      "id": "bh_09",
+      "role": "behavioral-hr",
+      "stage": "HR",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "Why this role and why now? What specifically made you want to apply to our team?",
+      "tags": [
+        "motivation",
+        "culture",
+        "hr"
+      ],
+      "durationSec": 6.03,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/bh_09.mp3",
+          "voice": "af_heart",
+          "bytes": 31509
+        },
+        "male": {
+          "url": "/audio/questions/male/bh_09.mp3",
+          "voice": "am_michael",
+          "bytes": 36165
+        }
+      }
+    },
+    "bh_10": {
+      "id": "bh_10",
+      "role": "behavioral-hr",
+      "stage": "HR",
+      "difficulty": "easy",
+      "type": "question",
+      "text": "How do you decide what to learn next when a new tool or framework pops up every few months?",
+      "tags": [
+        "learning",
+        "curiosity",
+        "hr"
+      ],
+      "durationSec": 6.7,
+      "audio": {
+        "female": {
+          "url": "/audio/questions/female/bh_10.mp3",
+          "voice": "af_heart",
+          "bytes": 38493
+        },
+        "male": {
+          "url": "/audio/questions/male/bh_10.mp3",
+          "voice": "am_michael",
+          "bytes": 40149
+        }
+      }
+    }
+  },
+  "generatedAt": "2026-12-29T08:06:34.197Z"
+}

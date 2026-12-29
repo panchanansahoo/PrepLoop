@@ -5,7 +5,7 @@
  *   getUserMedia → window.SpeechRecognition
  *   → interim + final transcripts in real-time → silence detection → onAnswer()
  *   → caller invokes speak(text) → POST /api/voice/tts-stream → AI audio plays
- *   → Candidate answers in uninterrupted focus (backchannel audio disabled by default)
+ *   → Candidate answers in uninterrupted focus
  *   → AI delivers complete question uninterrupted (candidate interruption disabled by default)
  */
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
@@ -19,6 +19,13 @@ import {
 import { mergeAuthHeaders } from "../utils/authHeaders";
 import { authFetch } from "../utils/authFetch";
 import { buildApiUrl } from "../utils/safeApiUrl";
+import {
+  getPregeneratedAudioUrl,
+  getPregeneratedVideoUrl,
+  loadPregeneratedAudioManifest,
+} from "../utils/pregeneratedAudioManifest";
+import { isSpokenCommand } from "../utils/spokenCommands";
+import { canUseProgressiveMse, playProgressiveAudioStream } from "../utils/streamAudioPlayback";
 import {
   MIN_ANSWER_LENGTH,
   INTERRUPT_LEVEL,
@@ -45,8 +52,6 @@ export {
 
 // ——— Configuration ———
 const MAX_ANSWER_WAIT_MS = 45_000; // 45s hard max silence ceiling instead of 5 minutes deadlock
-const BACKCHANNEL_MIN_MS = 8_000; // min speech duration before backchannel
-const BACKCHANNEL_GAP_MS = 12_000; // min gap between backchannel clips
 
 const TOTAL_SILENCE_AUTO_SUBMIT_MS = 35_000;
 
@@ -77,7 +82,6 @@ function buildTtsCacheKey(gender, persona, text) {
   }
   return `${gender}:${persona}:${normalized.length}:${(hash >>> 0).toString(36)}`;
 }
-const BACKCHANNEL_ENDPOINT = buildVoiceApiUrl("/voice/backchannel-clips");
 
 function isVoiceDebugEnabled() {
   if (!import.meta.env.DEV) return false;
@@ -147,7 +151,6 @@ export function useVoiceAI({
   onSpeculativeCandidateAnswer = null,
   onAbortSpeculative = null,
   isCodingRound = false,
-  enableBackchannel = false,
 } = {}) {
   const [state, setState] = useState("idle");
   const [transcript, setTranscript] = useState("");
@@ -231,8 +234,6 @@ export function useVoiceAI({
   const pinnedTtsProviderRef = useRef(null); // 'neural' | 'browser-speech'
   const consecutiveCloudTtsFailuresRef = useRef(0);
   const hasAnnouncedVoiceFallbackRef = useRef(false);
-  const currentBackchannelAudioRef = useRef(null);
-  const isBackchannelPlayingRef = useRef(false);
 
   const getAudioContext = useCallback(() => {
     if (typeof window === "undefined") return null;
@@ -247,11 +248,7 @@ export function useVoiceAI({
   }, []);
   const ttsCacheRef = useRef(new Map());
 
-  const backchannelRef = useRef(null);
-  const backchannelLoadedRef = useRef(false);
-  const lastBackchannelRef = useRef(0);
   const listenStartRef = useRef(0);
-  const backchannelTimerRef = useRef(null);
   const noSpeechCountRef = useRef(0);
   const networkErrorCountRef = useRef(0);
   const recognitionRestartCountRef = useRef(0);
@@ -297,13 +294,18 @@ export function useVoiceAI({
 
   const [inputStream, setInputStreamState] = useState(null);
   const [outputAudioElement, setOutputAudioEl] = useState(null);
-  const { inputBars, outputBars, inputLevel, outputLevel } = useAudioVisualizer(
+  const [activeLipSyncVideoUrl, setActiveLipSyncVideoUrl] = useState(null);
+  const [webAudioOutputLevel, setWebAudioOutputLevel] = useState(0);
+  const [webAudioOutputBars, setWebAudioOutputBars] = useState(() => Array(8).fill(0));
+  const { inputBars, outputBars: htmlOutputBars, inputLevel, outputLevel: htmlOutputLevel } = useAudioVisualizer(
     {
       inputStream,
       outputAudioElement,
       barCount: 8,
     },
   );
+  const outputLevel = Math.max(htmlOutputLevel || 0, webAudioOutputLevel || 0);
+  const outputBars = webAudioOutputLevel > 0.01 ? webAudioOutputBars : htmlOutputBars;
 
   useEffect(() => {
     inputLevelRef.current = inputLevel;
@@ -360,77 +362,8 @@ export function useVoiceAI({
   }, [state, isPaused, micWarning]);
 
   useEffect(() => {
-    if (!enableBackchannel || backchannelLoadedRef.current) return;
-    backchannelLoadedRef.current = true;
-
-    authFetch(`${BACKCHANNEL_ENDPOINT}?persona=friendly&gender=${personaGender}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (!data.available || !data.clips) return;
-        const clips = {};
-        for (const [key, dataUri] of Object.entries(data.clips)) {
-          const audio = new Audio(dataUri);
-          audio.volume = 0.55; // Audible but doesn't overpower candidate
-          clips[key] = audio;
-        }
-        backchannelRef.current = clips;
-      })
-      .catch((error) => {
-        console.warn('[useVoiceAI] Failed to load backchannel audio clips:', error?.message || error);
-      });
-  }, [enableBackchannel, personaGender]);
-
-  const playImmediateBackchannel = useCallback((clipKey = 'mmhmm') => {
-    const clips = backchannelRef.current;
-    if (!clips || !clips[clipKey]) return;
-    try {
-      if (currentBackchannelAudioRef.current) {
-        try { currentBackchannelAudioRef.current.pause(); } catch {}
-      }
-      const audio = new Audio(clips[clipKey]);
-      audio.volume = 0.85;
-      currentBackchannelAudioRef.current = audio;
-      isBackchannelPlayingRef.current = true;
-      const markDone = () => {
-        if (currentBackchannelAudioRef.current === audio) {
-          currentBackchannelAudioRef.current = null;
-          isBackchannelPlayingRef.current = false;
-        }
-      };
-      audio.addEventListener('ended', markDone, { once: true });
-      audio.addEventListener('error', markDone, { once: true });
-      audio.play().catch(markDone);
-    } catch {
-      isBackchannelPlayingRef.current = false;
-      currentBackchannelAudioRef.current = null;
-    }
-  }, []);
-
-  const stopImmediateBackchannel = useCallback(() => {
-    if (currentBackchannelAudioRef.current) {
-      try {
-        currentBackchannelAudioRef.current.pause();
-        currentBackchannelAudioRef.current.src = "";
-      } catch {}
-      currentBackchannelAudioRef.current = null;
-    }
-    isBackchannelPlayingRef.current = false;
-  }, []);
-
-  const waitForBackchannel = useCallback(async () => {
-    if (!isBackchannelPlayingRef.current || !currentBackchannelAudioRef.current) return;
-    await new Promise((resolve) => {
-      const a = currentBackchannelAudioRef.current;
-      if (!a || a.ended || a.paused) return resolve();
-      const cleanup = () => {
-        a.removeEventListener('ended', cleanup);
-        a.removeEventListener('error', cleanup);
-        resolve();
-      };
-      a.addEventListener('ended', cleanup, { once: true });
-      a.addEventListener('error', cleanup, { once: true });
-      setTimeout(cleanup, 900);
-    });
+    if (typeof fetch !== "function") return;
+    loadPregeneratedAudioManifest().catch(() => {});
   }, []);
 
   const resetVoicePinning = useCallback(() => {
@@ -450,12 +383,6 @@ export function useVoiceAI({
       maxWaitRef.current = null;
     }
   };
-  const clearBackchannelTimer = () => {
-    if (backchannelTimerRef.current) {
-      clearTimeout(backchannelTimerRef.current);
-      backchannelTimerRef.current = null;
-    }
-  };
   const clearTotalSilenceTimer = () => {
     if (totalSilenceTimerRef.current) {
       clearTimeout(totalSilenceTimerRef.current);
@@ -470,48 +397,6 @@ export function useVoiceAI({
     setSilenceCountdown(0);
     onAbortSpeculativeRef.current?.();
   };
-
-  const playBackchannel = useCallback(() => {
-    if (!enableBackchannel) return;
-    const clips = backchannelRef.current;
-    if (!clips) return;
-    const now = Date.now();
-    if (now - lastBackchannelRef.current < BACKCHANNEL_GAP_MS) return;
-    // Pick clip intelligently based on transcript length
-    const text = (finalTextRef.current + ' ' + interimRef.current).trim();
-    const wordCount = text.split(/\s+/).filter(Boolean).length;
-    let clipKey;
-    if (wordCount < 10) {
-      clipKey = ['goon', 'isee'][Math.floor(Math.random() * 2)];
-    } else if (wordCount > 80) {
-      clipKey = ['mmhmm', 'right', 'interesting'][Math.floor(Math.random() * 3)];
-    } else {
-      const keys = Object.keys(clips);
-      clipKey = keys[Math.floor(Math.random() * keys.length)];
-    }
-    const audio = clips[clipKey];
-    if (!audio) return;
-    lastBackchannelRef.current = now;
-    try {
-      audio.currentTime = 0;
-      audio.play().catch(() => {});
-    } catch { /* no-op */ }
-  }, [enableBackchannel]);
-
-  const startBackchannelSchedule = useCallback(() => {
-    clearBackchannelTimer();
-    if (!enableBackchannel || !backchannelRef.current) return;
-    const scheduleNext = () => {
-      const delayMs = BACKCHANNEL_MIN_MS + Math.random() * (BACKCHANNEL_GAP_MS - BACKCHANNEL_MIN_MS);
-      backchannelTimerRef.current = setTimeout(() => {
-        if (!activeRef.current || stateRef.current !== 'listening') return;
-        const elapsed = Date.now() - listenStartRef.current;
-        if (elapsed >= BACKCHANNEL_MIN_MS) playBackchannel();
-        scheduleNext();
-      }, delayMs);
-    };
-    scheduleNext();
-  }, [enableBackchannel, playBackchannel]);
 
   const closeAnswerResumeWindow = useCallback(() => {
     lastSubmittedAtRef.current = 0;
@@ -562,7 +447,6 @@ export function useVoiceAI({
     setVoiceState("submitting");
     clearSilenceTimer();
     clearMaxWait();
-    clearBackchannelTimer();
     clearTotalSilenceTimer();
     clearAfterSpeechSilence();
     setSilenceCountdown(0);
@@ -675,15 +559,19 @@ export function useVoiceAI({
         const currentText = (finalTextRef.current + " " + (interimRef.current || "")).trim();
         const wordCount = currentText ? currentText.split(/\s+/).filter(Boolean).length : 0;
         const endsWithHangingWord = /\b(?:and|so|because|like|which|but|or|then|also|specifically|for example|for instance|such as|in terms of|would be|could be|is that|let me think|kind of|sort of|maybe|actually|basically|well|uh|um|umm|er|hmm|first|second|if|when|where|while|since|with|to|from|about|the|a|an|that)\s*$/i.test(currentText);
-        const isQuickClarificationOrPass = /^(?:could you repeat|can you repeat|repeat that|can you clarify|what do you mean|i don'?t know|not sure|pass|next question|skip(?: this)?)[.?!]?$/i.test(currentText);
+        const isQuickClarificationOrPass =
+          isSpokenCommand(currentText) ||
+          /^(?:i don'?t know|not sure)[.?!]?$/i.test(currentText);
         const silenceElapsedMs = Date.now() - startedAt;
 
         // Speculative Fast-Reply: Trigger prefetch after 800-1000ms of quiet silence
+        // (skip when the utterance is a local spoken command like "repeat the question")
         if (
           !speculativeTriggered &&
           silenceElapsedMs >= 800 &&
           wordCount >= 6 &&
           !endsWithHangingWord &&
+          !isSpokenCommand(currentText) &&
           (inputLevelRef.current || 0) < 0.02
         ) {
           speculativeTriggered = true;
@@ -1372,10 +1260,6 @@ export function useVoiceAI({
       // Max-wait timer is set inside recognition.onstart (or Whisper's start)
       // so we do NOT duplicate it here — a second timer would race and could
       // fire before recognition even begins.
-
-      if (enableBackchannel) {
-        startBackchannelSchedule();
-      }
     } catch (err) {
       console.error("[useVoiceAI] Start error:", err);
       const errorMsg =
@@ -1389,7 +1273,7 @@ export function useVoiceAI({
       setState("error");
       activeRef.current = false;
     }
-  }, [closeAnswerResumeWindow, submitAnswer, startBackchannelSchedule, scheduleAfterSpeechSilence, startWhisperFallback]);
+  }, [closeAnswerResumeWindow, submitAnswer, scheduleAfterSpeechSilence, startWhisperFallback]);
   startRef.current = start;
 
   const stop = useCallback(() => {
@@ -1399,7 +1283,6 @@ export function useVoiceAI({
     activeRef.current = false;
     clearSilenceTimer();
     clearMaxWait();
-    clearBackchannelTimer();
     clearTotalSilenceTimer();
     clearAfterSpeechSilence();
     setSilenceCountdown(0);
@@ -1480,19 +1363,18 @@ export function useVoiceAI({
       }, 20); // 4 * 20ms = 80ms fade
     }
 
-    stopImmediateBackchannel();
-
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
     setOutputAudioEl(null);
+    setActiveLipSyncVideoUrl(null);
     setInterruptDetected(false);
     if (interruptTimerRef.current) {
       clearTimeout(interruptTimerRef.current);
       interruptTimerRef.current = null;
     }
     setState("idle");
-  }, [stopImmediateBackchannel]);
+  }, []);
 
   /**
    * Conversational full-duplex 'barge-in' interruption.
@@ -1540,8 +1422,6 @@ export function useVoiceAI({
       } catch {}
     }
 
-    stopImmediateBackchannel();
-
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try { window.speechSynthesis.cancel(); } catch {}
     }
@@ -1561,7 +1441,7 @@ export function useVoiceAI({
     setState("listening");
     start({ isBargeIn: true });
     return true;
-  }, [enableInterrupt, onBargeIn, onInterrupt, start, stopImmediateBackchannel]);
+  }, [enableInterrupt, onBargeIn, onInterrupt, start]);
 
   useEffect(() => {
     if (!enableInterrupt) {
@@ -1688,6 +1568,7 @@ export function useVoiceAI({
         onEnd?.();
         return;
       }
+      const segmentVideoUrls = cleanSegments.map((s) => getPregeneratedVideoUrl(s, personaGender));
 
       if (ttsAbortRef.current) ttsAbortRef.current.abort();
       const controller = new AbortController();
@@ -1746,34 +1627,57 @@ export function useVoiceAI({
               return cached.blob;
             }
           }
+          const staticUrl = getPregeneratedAudioUrl(text, personaGender);
+          if (staticUrl) {
+            try {
+              const staticRes = await fetch(staticUrl, { signal: controller.signal, cache: "force-cache" });
+              if (staticRes && staticRes.ok) {
+                const staticBlob = await staticRes.blob();
+                if (!shouldTreatTtsResponseAsFallback({ contentType: staticRes.headers?.get("content-type"), blobSize: staticBlob?.size })) {
+                  return staticBlob;
+                }
+              }
+            } catch (staticErr) {
+              if (controller.signal.aborted) throw staticErr;
+            }
+          }
           const ttsRequest = withVoiceRequestId(
             resolveAuthHeaders({ "Content-Type": "application/json" }),
             "voice-tts"
           );
-          let res = await authFetch(TTS_ENDPOINT, {
-            method: "POST",
-            headers: ttsRequest.headers,
-            body: JSON.stringify({
-              text,
-              persona: voicePersona,
-              gender: personaGender,
-            }),
-            signal: controller.signal,
-          });
+          const fetchWithTimeout = async (timeoutMs = 8000) => {
+            const segController = new AbortController();
+            const onParentAbort = () => segController.abort();
+            if (controller.signal.aborted) {
+              segController.abort();
+            } else {
+              controller.signal.addEventListener("abort", onParentAbort, { once: true });
+            }
+            const timer = setTimeout(() => segController.abort(), timeoutMs);
+            try {
+              return await authFetch(TTS_ENDPOINT, {
+                method: "POST",
+                headers: ttsRequest.headers,
+                body: JSON.stringify({
+                  text,
+                  persona: voicePersona,
+                  gender: personaGender,
+                }),
+                signal: segController.signal,
+              });
+            } finally {
+              clearTimeout(timer);
+              controller.signal.removeEventListener("abort", onParentAbort);
+            }
+          };
+
+          let res = await fetchWithTimeout(8000);
 
           // Retry once on transient 429 or 5xx
-          if (!res.ok && (res.status === 429 || res.status >= 500)) {
+          if (!controller.signal.aborted && !res.ok && (res.status === 429 || res.status >= 500)) {
             await new Promise((r) => setTimeout(r, 350));
-            res = await authFetch(TTS_ENDPOINT, {
-              method: "POST",
-              headers: ttsRequest.headers,
-              body: JSON.stringify({
-                text,
-                persona: voicePersona,
-                gender: personaGender,
-              }),
-              signal: controller.signal,
-            });
+            if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+            res = await fetchWithTimeout(6000);
           }
 
           if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
@@ -1828,11 +1732,43 @@ export function useVoiceAI({
           return;
         }
 
-        // Pipelined Web Audio scheduling:
-        // Start the first segment immediately. Only later segments need scheduling.
+        // Pipelined Web Audio scheduling with real-time AnalyserNode for lip-sync bars
         const gainNodes = [];
         const sourceNodes = [];
         const fadeMs = 0.02;
+        const analyser = typeof ctx.createAnalyser === "function" ? ctx.createAnalyser() : null;
+        let analyserRafId = null;
+        let lastAnalyserPaint = 0;
+        if (analyser) {
+          analyser.fftSize = 64;
+          analyser.smoothingTimeConstant = 0.65;
+          analyser.connect(ctx.destination);
+          const freqBins = new Uint8Array(analyser.frequencyBinCount);
+          const sampleAnalyser = (now) => {
+            if (controller.signal.aborted) return;
+            if (now - lastAnalyserPaint >= 66) {
+              lastAnalyserPaint = now;
+              analyser.getByteFrequencyData(freqBins);
+              let sumSq = 0;
+              const bars = new Array(8);
+              const binStep = Math.max(1, Math.floor(freqBins.length / 8));
+              for (let b = 0; b < 8; b++) {
+                let acc = 0;
+                for (let k = 0; k < binStep; k++) {
+                  const val = freqBins[Math.min(freqBins.length - 1, b * binStep + k)] / 255;
+                  acc += val;
+                }
+                const avg = acc / binStep;
+                bars[b] = Math.min(1, avg * 1.4);
+                sumSq += avg * avg;
+              }
+              setWebAudioOutputBars(bars);
+              setWebAudioOutputLevel(Math.min(1, Math.sqrt(sumSq / 8) * 1.6));
+            }
+            analyserRafId = requestAnimationFrame(sampleAnalyser);
+          };
+          analyserRafId = requestAnimationFrame(sampleAnalyser);
+        }
 
         const scheduleBuffer = (buf, startTime) => {
           const src = ctx.createBufferSource();
@@ -1856,7 +1792,7 @@ export function useVoiceAI({
           gain.gain.linearRampToValueAtTime(0.001, segEnd);
 
           src.connect(gain);
-          gain.connect(ctx.destination);
+          gain.connect(analyser || ctx.destination);
           src.start(startTime);
 
           gainNodes.push(gain);
@@ -1866,6 +1802,10 @@ export function useVoiceAI({
         };
 
         const abortAudioGraph = () => {
+          if (analyserRafId !== null) {
+            cancelAnimationFrame(analyserRafId);
+            analyserRafId = null;
+          }
           sourceNodes.forEach((src) => {
             try { src.stop(); } catch {}
             try { src.disconnect(); } catch {}
@@ -1873,6 +1813,11 @@ export function useVoiceAI({
           gainNodes.forEach((gain) => {
             try { gain.disconnect(); } catch {}
           });
+          if (analyser) {
+            try { analyser.disconnect(); } catch {}
+          }
+          setWebAudioOutputLevel(0);
+          setWebAudioOutputBars(Array(8).fill(0));
         };
         controller.signal.addEventListener("abort", abortAudioGraph);
 
@@ -1883,6 +1828,7 @@ export function useVoiceAI({
 
         currentGainNodeRef.current = gainNodes[0];
         currentSourceNodeRef.current = sourceNodes[0];
+        setActiveLipSyncVideoUrl(segmentVideoUrls[0] || null);
 
         handlePlaybackStart();
 
@@ -1901,11 +1847,13 @@ export function useVoiceAI({
           playedSegmentCount = i + 1;
 
           const currIdx = gainNodes.length - 1;
+          const nextSegVideoUrl = segmentVideoUrls[i] || null;
           const leadDelay = Math.max(0, Math.round((targetStart - ctx.currentTime) * 1000));
           setTimeout(() => {
             if (!controller.signal.aborted && gainNodes[currIdx]) {
               currentGainNodeRef.current = gainNodes[currIdx];
               currentSourceNodeRef.current = sourceNodes[currIdx];
+              setActiveLipSyncVideoUrl(nextSegVideoUrl);
             }
           }, leadDelay);
         }
@@ -1957,6 +1905,7 @@ export function useVoiceAI({
       } finally {
         currentGainNodeRef.current = null;
         currentSourceNodeRef.current = null;
+        setActiveLipSyncVideoUrl(null);
         if (!controller.signal.aborted) {
           setState("idle");
           onEnd?.();
@@ -2009,6 +1958,26 @@ export function useVoiceAI({
           }
           // If cached resolved to null (prefetch failed), blob stays undefined
           // and we proceed to the fresh TTS fetch below
+        }
+
+        // Fast path: immutable local Kokoro-82M static audio clip (0ms synthesis, no Edge 429)
+        if (!blob && !isFallback) {
+          const staticUrl = getPregeneratedAudioUrl(spokenText, personaGender);
+          if (staticUrl) {
+            try {
+              const staticRes = await fetch(staticUrl, { signal: controller.signal, cache: "force-cache" });
+              if (staticRes && staticRes.ok) {
+                const staticCt = (staticRes.headers?.get("content-type") || "audio/mpeg").toLowerCase();
+                const staticBlob = await staticRes.blob();
+                if (!shouldTreatTtsResponseAsFallback({ contentType: staticCt, blobSize: staticBlob?.size })) {
+                  blob = staticBlob;
+                  cachedContentType = staticCt;
+                }
+              }
+            } catch (staticErr) {
+              if (controller.signal.aborted) throw staticErr;
+            }
+          }
         }
 
         // Fresh TTS fetch — only if we don't already have a valid blob from cache
@@ -2115,22 +2084,48 @@ export function useVoiceAI({
           if (res && !isFallback) {
             responseCt = (res.headers.get("content-type") || "").toLowerCase();
             console.log("[useVoiceAI] TTS response content-type:", responseCt);
-            blob = await res.blob();
-            console.log(
-              "[useVoiceAI] TTS response blob size:",
-              blob.size,
-              "bytes",
-            );
-            if (
-              shouldTreatTtsResponseAsFallback({
-                contentType: responseCt,
-                blobSize: blob?.size,
-              })
-            ) {
-              console.warn(
-                "[useVoiceAI] TTS response treated as fallback (invalid audio)",
-              );
+
+            // Progressive MSE playback when backend streams chunked MP3 (cuts TTFB on live follow-ups)
+            if (canUseProgressiveMse(res)) {
+              if (!audioRef.current) audioRef.current = new Audio();
+              setOutputAudioEl(audioRef.current);
+              const streamResult = await playProgressiveAudioStream({
+                response: res,
+                audioEl: audioRef.current,
+                signal: controller.signal,
+                guardMs: TTS_PLAYBACK_GUARD_MS,
+                onStart: () => {
+                  setActiveLipSyncVideoUrl(getPregeneratedVideoUrl(spokenText, personaGender) || null);
+                  markPlaybackStarted();
+                  onStart?.();
+                },
+              });
+              setOutputAudioEl(null);
+              if (streamResult.played) {
+                return;
+              }
+              if (controller.signal.aborted) return;
+              // If MSE emitted zero bytes or failed before playback started, fall back to browser speech
+              console.warn("[useVoiceAI] Progressive MSE stream did not play, falling back to browser speech");
               isFallback = true;
+            } else {
+              blob = await res.blob();
+              console.log(
+                "[useVoiceAI] TTS response blob size:",
+                blob.size,
+                "bytes",
+              );
+              if (
+                shouldTreatTtsResponseAsFallback({
+                  contentType: responseCt,
+                  blobSize: blob?.size,
+                })
+              ) {
+                console.warn(
+                  "[useVoiceAI] TTS response treated as fallback (invalid audio)",
+                );
+                isFallback = true;
+              }
             }
           }
         }
@@ -2188,6 +2183,7 @@ export function useVoiceAI({
             }, 50);
             console.log("[useVoiceAI] ✓ Audio playback started");
             // Audio is actually playing now — activate speaking state + lip-sync
+            setActiveLipSyncVideoUrl(getPregeneratedVideoUrl(spokenText, personaGender) || null);
             markPlaybackStarted();
             onStart?.();
           } catch (playError) {
@@ -2269,6 +2265,7 @@ export function useVoiceAI({
         }
       } finally {
         setOutputAudioEl(null);
+        setActiveLipSyncVideoUrl(null);
         // Ensure no lingering TTS output that could block the next mic capture
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
         if (!controller.signal.aborted) {
@@ -2295,38 +2292,55 @@ export function useVoiceAI({
         requestId: prefetchRequest.requestId,
       });
 
-      const promise = authFetch(TTS_ENDPOINT, {
-        method: "POST",
-        headers: prefetchRequest.headers,
-        body: JSON.stringify({
-          text,
-          persona: voicePersona,
-          gender: personaGender,
-        }),
-      })
-        .then(async (res) => {
-          logVoiceDebug("tts prefetch response", {
-            endpoint: TTS_ENDPOINT,
-            status: res.status,
-            ok: res.ok,
-            requestId:
-              res.headers.get("x-request-id") || prefetchRequest.requestId,
-          });
-          if (!res.ok) throw new Error(`prefetch TTS HTTP ${res.status}`);
-          const contentType = (
-            res.headers.get("content-type") || ""
-          ).toLowerCase();
-          const blob = await res.blob();
-          if (
-            shouldTreatTtsResponseAsFallback({
-              contentType,
-              blobSize: blob?.size,
+      const staticUrl = getPregeneratedAudioUrl(text, personaGender);
+      const promise = (staticUrl
+        ? fetch(staticUrl, { cache: "force-cache" })
+            .then(async (staticRes) => {
+              if (staticRes && staticRes.ok) {
+                const contentType = (staticRes.headers?.get("content-type") || "audio/mpeg").toLowerCase();
+                const blob = await staticRes.blob();
+                if (!shouldTreatTtsResponseAsFallback({ contentType, blobSize: blob?.size })) {
+                  return { blob, contentType };
+                }
+              }
+              return null;
             })
-          )
-            return null;
-          return { blob, contentType };
+            .catch(() => null)
+        : Promise.resolve(null)
+      ).then((staticResult) => {
+        if (staticResult) return staticResult;
+        return authFetch(TTS_ENDPOINT, {
+          method: "POST",
+          headers: prefetchRequest.headers,
+          body: JSON.stringify({
+            text,
+            persona: voicePersona,
+            gender: personaGender,
+          }),
         })
-        .catch((err) => {
+          .then(async (res) => {
+            logVoiceDebug("tts prefetch response", {
+              endpoint: TTS_ENDPOINT,
+              status: res.status,
+              ok: res.ok,
+              requestId:
+                res.headers.get("x-request-id") || prefetchRequest.requestId,
+            });
+            if (!res.ok) throw new Error(`prefetch TTS HTTP ${res.status}`);
+            const contentType = (
+              res.headers.get("content-type") || ""
+            ).toLowerCase();
+            const blob = await res.blob();
+            if (
+              shouldTreatTtsResponseAsFallback({
+                contentType,
+                blobSize: blob?.size,
+              })
+            )
+              return null;
+            return { blob, contentType };
+          });
+      }).catch((err) => {
           console.warn("[useVoiceAI] prefetch error:", err.message);
           ttsCacheRef.current.delete(cacheKey);
           return null;
@@ -2456,9 +2470,6 @@ export function useVoiceAI({
     bargeIn,
     speak,
     speakGaplessSequence,
-    playImmediateBackchannel,
-    stopImmediateBackchannel,
-    waitForBackchannel,
     resetVoicePinning,
     prefetch,
     cleanup,
@@ -2468,6 +2479,7 @@ export function useVoiceAI({
     outputBars,
     inputLevel,
     outputLevel,
+    activeLipSyncVideoUrl,
     inputActive: inputLevel > 0.04 || (inputBars && inputBars.some((b) => b > 0.08)),
     outputActive: outputLevel > 0.05,
     getAnalytics: () => ({
@@ -2496,9 +2508,6 @@ export function useVoiceAI({
     bargeIn,
     speak,
     speakGaplessSequence,
-    playImmediateBackchannel,
-    stopImmediateBackchannel,
-    waitForBackchannel,
     resetVoicePinning,
     prefetch,
     cleanup,
@@ -2506,6 +2515,7 @@ export function useVoiceAI({
     outputBars,
     inputLevel,
     outputLevel,
+    activeLipSyncVideoUrl,
     voiceState,
     micWarning,
     isThinking,

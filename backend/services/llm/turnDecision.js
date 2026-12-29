@@ -4,6 +4,7 @@
  */
 import { deterministicPick } from '../../routes/company-interview/helpers.js';
 import { getGenericFollowUp } from '../../utils/technicalPronunciation.js';
+import { pickPregeneratedAnchorQuestion } from '../pregeneratedQuestionPicker.js';
 
 export const FALLBACK_MICRO_REACTIONS = [
   'Makes total sense.',
@@ -417,6 +418,8 @@ export function buildDecisionAlignedFollowUp({
   userAnswer = '',
   previousQuestion = '',
   stage = 'Technical',
+  role = '',
+  difficulty = 'medium',
   company = 'Tech Company',
   questionNumber = 2,
   totalQuestions = 8,
@@ -534,10 +537,20 @@ export function buildDecisionAlignedFollowUp({
   }
 
   const stagePool = NEXT_STAGE_QUESTIONS[stage] || NEXT_STAGE_QUESTIONS.Technical;
-  const pool = isTradeOffFocusArea(focusArea) ? TRADE_OFF_STAGE_QUESTIONS : stagePool;
+  const tradeOffFocus = isTradeOffFocusArea(focusArea);
+  const pool = tradeOffFocus ? TRADE_OFF_STAGE_QUESTIONS : stagePool;
+  const pregeneratedPick = !tradeOffFocus
+    ? pickPregeneratedAnchorQuestion({
+      role,
+      stage,
+      difficulty,
+      askedQuestions,
+      seed: safeQuestionNumber - 1,
+    })
+    : null;
   const nextQ = (nextRealQuestion?.question && !isQuestionTooSimilar(nextRealQuestion.question, askedQuestions))
     ? nextRealQuestion.question
-    : pickUnaskedQuestion(pool, askedQuestions, safeQuestionNumber - 1);
+    : (pregeneratedPick?.text || pickUnaskedQuestion(pool, askedQuestions, safeQuestionNumber - 1));
 
   let microReaction;
   if (answerType === 'off_topic') {

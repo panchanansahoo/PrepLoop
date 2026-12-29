@@ -572,7 +572,7 @@ export default function HeroShowcase() {
                     <div className="mi-video-row">
                       <div className="mi-video-box">
                         <video
-                          src="/HannahChenListening.mp4"
+                          src="/avatars/female/listening.mp4"
                           autoPlay
                           loop
                           muted
@@ -591,7 +591,7 @@ export default function HeroShowcase() {
                       </div>
                       <div className="mi-video-box">
                         <video
-                          src="/malelistening.mp4"
+                          src="/avatars/male/listening.mp4"
                           autoPlay
                           loop
                           muted
@@ -740,7 +740,7 @@ export default function HeroShowcase() {
                     <div className="mi-video-row">
                       <div className="mi-video-box">
                         <video
-                          src="/HannahChenListening.mp4"
+                          src="/avatars/female/listening.mp4"
                           autoPlay
                           loop
                           muted
@@ -755,7 +755,7 @@ export default function HeroShowcase() {
                       </div>
                       <div className="mi-video-box">
                         <video
-                          src="/malelistening.mp4"
+                          src="/avatars/male/listening.mp4"
                           autoPlay
                           loop
                           muted
@@ -842,7 +842,7 @@ export default function HeroShowcase() {
                     <div className="mi-video-row">
                       <div className="mi-video-box">
                         <video
-                          src="/HannahChenListening.mp4"
+                          src="/avatars/female/listening.mp4"
                           autoPlay
                           loop
                           muted
@@ -861,7 +861,7 @@ export default function HeroShowcase() {
                       </div>
                       <div className="mi-video-box">
                         <video
-                          src="/malelistening.mp4"
+                          src="/avatars/male/listening.mp4"
                           autoPlay
                           loop
                           muted

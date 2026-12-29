@@ -17,6 +17,30 @@ vi.mock('../../services/llmRouter.js', async (importOriginal) => {
   };
 });
 
+// Keep unit tests deterministic and isolated from live Upstash/Supabase quota counters
+vi.mock('../../services/quotaGuard.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  const mockGuard = {
+    ...actual.quotaGuard,
+    getCurrentMode: vi.fn(() => actual.DEGRADATION_MODES.NORMAL),
+    isSpeculationAllowed: vi.fn(() => true),
+    checkUserCap: vi.fn(() => ({ allowed: true, interviewsRemaining: 10, turnsRemaining: 40 })),
+    recordUserInterview: vi.fn(),
+    recordUserTurn: vi.fn(),
+    canUseModel: vi.fn(() => ({ allowed: true })),
+    markProviderFailing: vi.fn(),
+    isProviderFailing: vi.fn(() => false),
+    recordUsage: vi.fn(),
+    syncProviderHeaders: vi.fn(),
+    getStatus: vi.fn(() => ({ mode: actual.DEGRADATION_MODES.NORMAL })),
+  };
+  return {
+    ...actual,
+    quotaGuard: mockGuard,
+    default: mockGuard,
+  };
+});
+
 import {
   extractInterviewQaPairs,
   buildDeterministicInterviewReport,

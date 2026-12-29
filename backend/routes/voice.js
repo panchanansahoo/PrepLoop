@@ -226,54 +226,12 @@ router.post('/tts', voiceTtsLimiter, optionalAuth, usageQuota('voice_tts'), asyn
     }
 });
 
-router.post('/tts-fast', voiceTtsLimiter, optionalAuth, usageQuota('voice_tts'), async (req, res) => {
-    const { text } = req.body;
-    const persona = sanitizePersona(req.body.persona);
-    const gender  = sanitizeGender(req.body.gender);
-
-    if (!text || typeof text !== 'string' || text.trim().length === 0) {
-        return res.status(400).json({ error: 'Text is required' });
-    }
-
-    try {
-        const result = await voiceService.textToSpeech(
-            text.substring(0, 150),
-            persona,
-            req.body.provider || null,
-            'en',
-            gender
-        );
-
-        if (result.fallback) {
-            return res.status(200).json({ fallback: true });
-        }
-
-        const audioBuffer = Buffer.isBuffer(result.audio) ? result.audio : Buffer.from(result.audio || '');
-
-        if (!audioBuffer || audioBuffer.length === 0) {
-            return res.status(200).json({ fallback: true });
-        }
-
-        res.set({
-            'Content-Type':   result.contentType,
-            'Content-Length': audioBuffer.length,
-            'X-TTS-Provider': result.provider,
-            'X-TTS-Voice':    result.voice || '',
-            'Cache-Control':  'no-cache',
-        });
-        res.type(result.contentType || 'audio/wav');
-        res.send(audioBuffer);
-    } catch (error) {
-        console.error('[voice/tts-fast] Error:', error.message?.substring(0, 200));
-        res.status(200).json({ fallback: true });
-    }
-});
-
 // ─────────────────────────────────────────────────────────────────────────────
-// TTS STREAM — Backwards-compatible endpoint (delegates to buffered TTS)
+// TTS STREAM — True chunked streaming via Edge TTS with buffered fallback
 // POST /api/voice/tts-stream
-// Previously used ElevenLabs streaming; now uses the same buffered chain
-// so existing frontend callers continue to work without code changes.
+// Sends MP3 chunks as soon as they arrive to cut TTFB; falls back seamlessly
+// to buffered textToSpeech() (Groq Orpheus → Kokoro → browser) if no bytes
+// were emitted yet.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/tts-stream', voiceTtsLimiter, optionalAuth, usageQuota('voice_tts'), async (req, res) => {
     const { text } = req.body;
@@ -284,8 +242,47 @@ router.post('/tts-stream', voiceTtsLimiter, optionalAuth, usageQuota('voice_tts'
     if (typeof text !== 'string' || text.trim().length === 0) {
         return res.status(400).json({ error: 'Text is required' });
     }
+    if (text.length > 10000) {
+        return res.status(400).json({ error: 'Text is too long' });
+    }
 
+    let clientClosed = false;
+    res.on('close', () => {
+        if (!res.writableEnded) clientClosed = true;
+    });
+
+    let streamHeadersSent = false;
     try {
+        const streamResult = await voiceService.streamTextToSpeech(
+            text,
+            persona,
+            gender,
+            async (chunk, meta) => {
+                if (clientClosed) return;
+                if (!streamHeadersSent) {
+                    res.set({
+                        'Content-Type': meta?.contentType || 'audio/mpeg',
+                        'Transfer-Encoding': 'chunked',
+                        'X-TTS-Provider': meta?.provider || 'edge',
+                        'X-TTS-Voice': meta?.voice || '',
+                        'X-TTS-Streamed': 'true',
+                        'Cache-Control': 'no-cache',
+                    });
+                    res.flushHeaders?.();
+                    streamHeadersSent = true;
+                }
+                res.write(chunk);
+            },
+            { isAborted: () => clientClosed }
+        );
+
+        if (streamResult?.streamed) {
+            if (!res.writableEnded) res.end();
+            return;
+        }
+
+        // Fallback to full buffered provider chain when streaming yielded no bytes
+        if (clientClosed) return;
         const result = await voiceService.textToSpeech(
             text,
             persona,
@@ -299,7 +296,6 @@ router.post('/tts-stream', voiceTtsLimiter, optionalAuth, usageQuota('voice_tts'
         }
 
         const audioBuffer = Buffer.isBuffer(result.audio) ? result.audio : Buffer.from(result.audio || '');
-
         if (!audioBuffer || audioBuffer.length === 0) {
             console.warn('[voice/tts-stream] Empty audio buffer received');
             return res.status(200).json({ fallback: true });
@@ -310,13 +306,18 @@ router.post('/tts-stream', voiceTtsLimiter, optionalAuth, usageQuota('voice_tts'
             'Content-Length': audioBuffer.length,
             'X-TTS-Provider': result.provider,
             'X-TTS-Voice':    result.voice || '',
+            'X-TTS-Streamed': 'false',
             'Cache-Control':  'no-cache',
         });
         res.type(result.contentType || 'audio/mpeg');
         res.send(audioBuffer);
     } catch (error) {
         console.error('[voice/tts-stream] Error:', error.message?.substring(0, 200));
-        if (!res.headersSent) res.status(200).json({ fallback: true });
+        if (!res.headersSent) {
+            res.status(200).json({ fallback: true });
+        } else if (!res.writableEnded) {
+            res.end();
+        }
     }
 });
 
@@ -426,27 +427,6 @@ Rules:
         console.error('[voice/analyze-answer] Error:', error.message?.substring(0, 150));
         // Return safe defaults — never block the interview flow
         res.json({ needsFollowUp: false, followUpQuestion: null, clarityScore: 6, specificityScore: 6, starUsed: false });
-    }
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// BACKCHANNEL CLIPS — One-time generation of "mm-hmm", "I see" etc.
-// GET /api/voice/backchannel-clips?persona=friendly&gender=female
-// Returns: { mmhmm: "data:audio/mpeg;base64,...", isee: ..., ... }
-// ─────────────────────────────────────────────────────────────────────────────
-router.get('/backchannel-clips', optionalAuth, async (req, res) => {
-    const persona = sanitizePersona(req.query.persona);
-    const gender  = sanitizeGender(req.query.gender);
-
-    try {
-        const clips = await voiceService.generateBackchannelClips(persona, gender);
-        if (!clips) {
-            return res.json({ available: false, clips: {} });
-        }
-        res.json({ available: true, clips });
-    } catch (error) {
-        console.error('[voice/backchannel-clips] Error:', error.message?.substring(0, 150));
-        res.json({ available: false, clips: {} });
     }
 });
 

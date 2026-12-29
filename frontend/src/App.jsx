@@ -104,7 +104,9 @@ const HRLogin = lazyWithRecovery(() => import('./pages/HRLogin'));
 const HRDashboard = lazyWithRecovery(() => import('./pages/HRDashboard'));
 const AIInterviewPage = lazyWithRecovery(() => import('./pages/AIInterviewPage'));
 const CandidateFeedbackPortal = lazyWithRecovery(() => import('./pages/CandidateFeedbackPortal'));
-const SimpleVoiceTest = lazyWithRecovery(() => import('./pages/SimpleVoiceTest'));
+const SimpleVoiceTest = import.meta.env.DEV
+    ? lazyWithRecovery(() => import('./pages/SimpleVoiceTest'))
+    : null;
 const CommunityHub = lazyWithRecovery(() => import('./pages/CommunityHub'));
 const ImprovementPlanPage = lazyWithRecovery(() => import('./pages/ImprovementPlanPage'));
 const PublicPortfolioPage = lazyWithRecovery(() => import('./pages/PublicPortfolioPage'));
@@ -361,7 +363,9 @@ function AppContent() {
                 <Route path="/company-interview" element={<AIInterviewPage />} />
                 <Route path="/ai-interview" element={<AIInterviewPage />} />
                 <Route path="/app" element={<AIInterviewPage />} />
-                <Route path="/voice-test" element={<SimpleVoiceTest />} />
+                {import.meta.env.DEV && SimpleVoiceTest && (
+                    <Route path="/voice-test" element={<SimpleVoiceTest />} />
+                )}
                 <Route path="/interview-hub" element={<Navigate to="/interview-suite" replace />} />
                 <Route path="/interview" element={<Navigate to="/interview-suite" replace />} />
                 <Route path="/settings" element={<Navigate to="/dashboard/settings" replace />} />

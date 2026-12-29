@@ -19,6 +19,7 @@ import { getCompanyInterviewStyle } from '../../data/companyInterviewStyles.js';
 import { redactTranscriptTurns } from '../../services/resumeRedactor.js';
 import { quotaGuard, DEGRADATION_MODES } from '../../services/quotaGuard.js';
 import { getSessionScorer } from '../../services/llmRouter.js';
+import { pickPregeneratedAnchorQuestion } from '../../services/pregeneratedQuestionPicker.js';
 import { groq, createGroqChatCompletion, _safeDeleteUploadFile, _MAX_HISTORY_TURNS, _truncateConversationHistory, _deterministicScore, _deterministicPick, safeJsonParse, _UPLOAD_DIR, _upload, _COMPANY_CATEGORIES, _getCompanyCategory, _PERSONA_PROFILES, _DEFAULT_ADVANCED_OPTIONS, _INTERVIEW_RUNTIME_MODES, normalizeInterviewRuntimeMode, buildInterviewRuntime, _STAGE_ALIASES, resolveInterviewStage, resolveResumeInterviewModeForExperience, normalizeAdvancedOptions, _formatResumeContext, FRESHER_INTERVIEW_TOTAL_QUESTIONS, _HR_CLOSING_MESSAGE, _STATIC_INTERVIEW_QUESTIONS, _STATIC_INTERVIEW_CLOSINGS, _FRESHER_HR_FIXED, _FRESHER_HR_TOPICS, _FRESHER_HR_CLOSINGS, _FRESHER_TECHNICAL_FIXED, _FRESHER_TECHNICAL_TOPICS, getStaticInterviewQuestions, getStaticInterviewQuestion, _getStaticInterviewClosing, getFresherTechnicalQuestion, getFresherHRQuestion, _getFresherTechnicalAIPrompt, _getFresherHRAIPrompt, _getFresherHRClosing, _INTERVIEWER_NAMES, _pickFallbackInterviewerName, _getResumeProjectPrompt, _getTopSkillPrompt, _buildHrResponseSnippet, _getFresherScriptedQuestion, _getFresherQuestionTopic, _getFresherFallbackQuestion, _isFinalNoAnswer, getInterviewerPersona, _getCompanyChallengeProfile, _getAdaptiveDifficultyPrompt, _buildInterviewMemoryPrompt, _buildFocusSignal, generateInterviewerName } from './helpers.js';
 import multiRoundSessionRoutes from './multiRoundSession.js';
 
@@ -555,6 +556,46 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
         questionMeta: { id: firstQ.id, tags: firstQ.tags, difficulty: firstQ.difficulty, frequencyScore: firstQ.frequencyScore },
         questionBank: questionBank.map((q) => q.id),
       }));
+    }
+
+    // Fast path: serve a role- and difficulty-matched pre-generated anchor question
+    // (backed by local Kokoro-82M static MP3s for ~30ms instant playback) whenever
+    // no custom question set, resume personalization, or trade-off focus overrides it.
+    if (!resumeContext && !isTradeOffFocusArea(focusArea) && req.body?.usePregeneratedAnchors !== false) {
+      const anchorQ = pickPregeneratedAnchorQuestion({
+        role,
+        stage,
+        difficulty,
+        askedQuestions: Array.isArray(req.body?.askedQuestions) ? req.body.askedQuestions : [],
+        seed: Math.floor(Math.random() * 100),
+      });
+      if (anchorQ) {
+        return res.json(withRuntime({
+          question: anchorQ.text,
+          context: {
+            company,
+            role,
+            stage,
+            difficulty,
+            totalQuestions: interviewTotalQuestions,
+            advancedOptions: normalizedAdvanced,
+            interviewRuntimeMode: resolvedRuntimeMode,
+            focusArea: focusArea || null,
+          },
+          tips: ['Take a moment to structure your thoughts clearly.', 'Walk through trade-offs and real-world edge cases.'],
+          interviewerReaction: 'greeting',
+          thinkTime: 30,
+          questionSource: 'pregenerated-kokoro',
+          questionMeta: {
+            id: anchorQ.id,
+            role: anchorQ.role,
+            stage: anchorQ.stage,
+            difficulty: anchorQ.difficulty,
+            tags: anchorQ.tags,
+            sequence: 1,
+          },
+        }));
+      }
     }
 
     if (!groq) {

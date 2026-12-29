@@ -142,12 +142,18 @@ export const readStoredInterviewerGender = () => {
 
 export const HR_INTERVIEWER_VIDEOS = {
     male: {
-        speaking: '/malespeaking.mp4',
-        listening: '/malelistening.mp4',
+        speaking: '/avatars/male/speaking-1.mp4',
+        speakingClips: ['/avatars/male/speaking-1.mp4'],
+        listening: '/avatars/male/listening.mp4',
     },
     female: {
-        speaking: '/HannahChenSpeaking.mp4',
-        listening: '/HannahChenListening.mp4',
+        speaking: '/avatars/female/speaking-1.mp4',
+        speakingClips: [
+            '/avatars/female/speaking-1.mp4',
+            '/avatars/female/speaking-2.mp4',
+            '/avatars/female/speaking-3.mp4',
+        ],
+        listening: '/avatars/female/listening.mp4',
     },
 };
 

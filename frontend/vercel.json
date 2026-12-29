@@ -5,7 +5,7 @@
       "destination": "https://preploop-v35a.onrender.com/api/:path*"
     },
     {
-      "source": "/((?!api|assets|favicon\\.svg|robots\\.txt).*)",
+      "source": "/((?!api|assets|audio|favicon\\.svg|robots\\.txt).*)",
       "destination": "/index.html"
     }
   ],
@@ -44,6 +44,15 @@
     },
     {
       "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/audio/(.*)",
       "headers": [
         {
           "key": "Cache-Control",

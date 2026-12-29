@@ -96,51 +96,14 @@ export default function CompanyPrep() {
         }
       } catch (err) {
         if (signal.aborted) return;
-        console.warn('Company question API unavailable, attempting graceful offline fallback:', err?.message);
-
-        // Graceful offline fallback: try local static question bank or cached dataset
-        try {
-          const fallbackRes = await fetch('/company-prep-questions.json', { signal });
-          if (fallbackRes.ok) {
-            const allQs = await fallbackRes.json();
-            if (signal.aborted) return;
-            if (Array.isArray(allQs)) {
-              let filtered = allQs;
-              if (activeCompany) {
-                const norm = activeCompany.toLowerCase();
-                filtered = filtered.filter(q => (q?.company || '').toLowerCase().includes(norm));
-              }
-              if (selectedRole) filtered = filtered.filter(q => (q?.role || '').toLowerCase().includes(selectedRole.toLowerCase()));
-              if (selectedStage) filtered = filtered.filter(q => (q?.stage || '').toLowerCase().includes(selectedStage.toLowerCase()));
-              if (selectedDifficulty) filtered = filtered.filter(q => (q?.difficulty || '').toLowerCase() === selectedDifficulty.toLowerCase());
-              if (search.trim()) {
-                const s = search.trim().toLowerCase();
-                filtered = filtered.filter(q =>
-                  (q?.question && q.question.toLowerCase().includes(s)) ||
-                  (Array.isArray(q?.tags) && q.tags.some(t => String(t).toLowerCase().includes(s))) ||
-                  (q?.company && q.company.toLowerCase().includes(s))
-                );
-              }
-              const total = filtered.length;
-              const pages = Math.max(1, Math.ceil(total / QUESTIONS_PER_PAGE));
-              const start = (currentPage - 1) * QUESTIONS_PER_PAGE;
-              setQuestions(filtered.slice(start, start + QUESTIONS_PER_PAGE));
-              setTotalQuestions(total);
-              setTotalPages(pages);
-              setIsOfflineFallback(true);
-              return;
-            }
-          }
-        } catch (_) {
-          // Local static file also unreachable
-        }
+        console.warn('Company question API unavailable:', err?.message);
 
         if (!signal.aborted) {
           setQuestions([]);
           setTotalQuestions(0);
           setTotalPages(1);
           setIsOfflineFallback(true);
-          setQuestionLoadError('Offline mode: Question service unavailable. UI active with local cache.');
+          setQuestionLoadError('Offline mode: Question service is temporarily unavailable. Please try again.');
         }
       } finally {
         if (!signal.aborted) {

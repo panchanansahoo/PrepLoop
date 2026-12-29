@@ -182,11 +182,9 @@ async function resolveQuestionModule(): Promise<{ metaMod: any; qsMod: any } | n
 export async function loadQuestionData(): Promise<void> {
   if (questionCache && questionCache.length > 0) return;
 
-  // 1. Try to load from structured JSON dataset
+  // 1. Try to load from structured JSON dataset (canonical backend copy)
   const jsonCandidates = [
     path.resolve(__dirname, '../data/company-prep-questions.json'),
-    path.resolve(__dirname, '../../frontend/public/company-prep-questions.json'),
-    path.resolve(__dirname, '../../frontend/dist/company-prep-questions.json'),
   ];
 
   for (const candidate of jsonCandidates) {

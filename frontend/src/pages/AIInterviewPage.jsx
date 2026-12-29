@@ -42,6 +42,7 @@ export default function AIInterviewPage() {
     const lobbyCameraStreamRef = useRef(null);
     const [lobbyMicLevel, setLobbyMicLevel] = useState(0);
     const [preflightError, setPreflightError] = useState(null);
+    const [voiceHintDismissed, setVoiceHintDismissed] = useState(false);
 
     useEffect(() => {
         lobbyMicStreamRef.current = lobbyMicStream;
@@ -167,7 +168,7 @@ export default function AIInterviewPage() {
         cameraError, showEndConfirm, awaitingAnswer, isOnline, sessionError,
         customQuestionSet, questionSetLoading, questionSetError, questionSetAccessError, questionSetPasscode, candidateEmail, candidateName, submissionStatus, resumeParseError,
         answerReview, focusArea: activeFocusArea, hasPendingSubmission,
-        interviewerMood, realisticJitter, whiteboardSnapshot, realismScore, isStillListening,
+        interviewerMood, whiteboardSnapshot, realismScore, isStillListening,
     } = state;
 
     const {
@@ -186,7 +187,7 @@ export default function AIInterviewPage() {
         setSetupStep, setExperienceLevel, setTargetRole, setTargetCompany,
         setCompanySearch, setCompanyTab, setResumeFile, clearResumeContext, setResumeParseError,
         setAnalysisResult,
-        setRealisticJitter, setWhiteboardSnapshot,
+        setWhiteboardSnapshot,
         setCaptionsOn, setWorkspacePanelOpen, setWorkspaceDropdownOpen,
         setElapsed,
         retryCustomSubmission, handleSessionErrorAction, retryAnalysis,
@@ -410,6 +411,20 @@ export default function AIInterviewPage() {
     // inline callbacks would reset the toast/banner auto-hide timers.
     const dismissScoreCue = useCallback(() => setScoreCue(null), [setScoreCue]);
     const dismissHint = useCallback(() => setActiveHint(null), [setActiveHint]);
+
+    // Silently preload extra rotating avatar clips once the interview begins
+    // so Q2/Q3 transitions have zero wait on mobile/4G.
+    useEffect(() => {
+        if (phase !== 'interview' || typeof fetch !== 'function') return;
+        const extraClips = (interviewerVideos?.speakingClips || []).slice(1);
+        if (extraClips.length === 0) return;
+        const timer = setTimeout(() => {
+            extraClips.forEach((url) => {
+                fetch(url, { cache: 'force-cache' }).catch(() => {});
+            });
+        }, 1500);
+        return () => clearTimeout(timer);
+    }, [phase, interviewerVideos]);
     const closeChat = useCallback(() => setChatOpen(false), [setChatOpen]);
     const toggleKeyboardHelp = useCallback(() => setKeyboardHelpOpen((prev) => !prev), []);
 
@@ -448,7 +463,6 @@ export default function AIInterviewPage() {
                 setupStep={setupStep} setSetupStep={setSetupStep}
                 experienceLevel={experienceLevel} setExperienceLevel={setExperienceLevel}
                 pacingMode={pacingMode} setPacingMode={setPacingMode}
-                realisticJitter={realisticJitter} setRealisticJitter={setRealisticJitter}
                 interviewType={interviewType} setInterviewType={setInterviewType}
                 interviewerGender={interviewerGender} setInterviewerGender={setInterviewerGender}
                 targetRole={targetRole} setTargetRole={setTargetRole}
@@ -629,15 +643,25 @@ export default function AIInterviewPage() {
                             </div>
                         )}
                         <div className="ai-vc-tile-bg">
-                            <video
-                                ref={interviewerSpeakingVideoRef}
-                                src={interviewerVideos.speaking}
-                                className={`ai-vc-ai-video ai-vc-ai-video--layer ai-vc-ai-video--speaking ${interviewerVisibleMode === 'speaking' ? 'is-active' : 'is-inactive'} ${interviewerTargetModeRef.current === 'speaking' && !interviewerVideoReady.speaking ? 'is-pending' : ''}`}
-                                autoPlay loop muted playsInline preload="auto"
-                                onLoadedMetadata={handleSpeakingLoadedMetadata}
-                                onTimeUpdate={handleSpeakingTimeUpdate}
-                                onCanPlay={handleSpeakingCanPlay}
-                            />
+                            {(() => {
+                                const speakingClips = Array.isArray(interviewerVideos.speakingClips) && interviewerVideos.speakingClips.length > 0
+                                    ? interviewerVideos.speakingClips
+                                    : [interviewerVideos.speaking];
+                                const rotatedSpeakingSrc = speakingClips[Math.max(0, (Number(questionIndex) || 1) - 1) % speakingClips.length];
+                                const activeSpeakingSrc = voiceAI.activeLipSyncVideoUrl || rotatedSpeakingSrc;
+                                return (
+                                    <video
+                                        ref={interviewerSpeakingVideoRef}
+                                        src={activeSpeakingSrc}
+                                        data-lipsync={voiceAI.activeLipSyncVideoUrl ? 'true' : 'false'}
+                                        className={`ai-vc-ai-video ai-vc-ai-video--layer ai-vc-ai-video--speaking ${interviewerVisibleMode === 'speaking' ? 'is-active' : 'is-inactive'} ${interviewerTargetModeRef.current === 'speaking' && !interviewerVideoReady.speaking ? 'is-pending' : ''}`}
+                                        autoPlay loop={!voiceAI.activeLipSyncVideoUrl} muted playsInline preload="auto"
+                                        onLoadedMetadata={handleSpeakingLoadedMetadata}
+                                        onTimeUpdate={handleSpeakingTimeUpdate}
+                                        onCanPlay={handleSpeakingCanPlay}
+                                    />
+                                );
+                            })()}
                             <video
                                 ref={interviewerListeningVideoRef}
                                 src={interviewerVideos.listening}
@@ -731,6 +755,49 @@ export default function AIInterviewPage() {
                             </div>
                         )}
                         <div className="ai-vc-status-overlay">
+                            {!voiceHintDismissed && (Number(questionIndex) || 1) <= 1 && !aiSpeaking && (
+                                <div
+                                    role="status"
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '8px',
+                                        marginBottom: '6px',
+                                        padding: '5px 10px',
+                                        borderRadius: '999px',
+                                        background: 'rgba(15, 23, 42, 0.82)',
+                                        backdropFilter: 'blur(8px)',
+                                        border: '1px solid rgba(148, 163, 184, 0.25)',
+                                        color: '#e2e8f0',
+                                        fontSize: '11px',
+                                        lineHeight: 1.3,
+                                        boxShadow: '0 4px 12px rgba(0,0,0,0.25)',
+                                    }}
+                                >
+                                    <span>
+                                        Try saying: <strong style={{ color: '#c7d2fe' }}>&ldquo;Repeat question&rdquo;</strong>,{' '}
+                                        <strong style={{ color: '#c7d2fe' }}>&ldquo;Give me a second&rdquo;</strong>,{' '}
+                                        <strong style={{ color: '#c7d2fe' }}>&ldquo;Hint&rdquo;</strong>, or{' '}
+                                        <strong style={{ color: '#c7d2fe' }}>&ldquo;Skip&rdquo;</strong>
+                                    </span>
+                                    <button
+                                        type="button"
+                                        aria-label="Dismiss voice command tip"
+                                        onClick={() => setVoiceHintDismissed(true)}
+                                        style={{
+                                            background: 'transparent',
+                                            border: 'none',
+                                            color: '#94a3b8',
+                                            cursor: 'pointer',
+                                            padding: '0 2px',
+                                            fontSize: '14px',
+                                            lineHeight: 1,
+                                        }}
+                                    >
+                                        ×
+                                    </button>
+                                </div>
+                            )}
                             {aiSpeaking ? (
                                 <div className="ai-vc-status-pill ai-vc-status-pill--speaking"><Volume2 size={12} /> Speaking...</div>
                             ) : (analysisLoading || (loading && conversation?.length > 1) || voiceAI.state === 'processing') ? (
@@ -860,6 +927,23 @@ export default function AIInterviewPage() {
                         connectionMode={voiceAI.connectionMode}
                         inputLevel={voiceAI.inputLevel}
                     />
+
+                    {isListening && !voiceOnlyInterview && (
+                        <div
+                            className="ai-vc-voice-tip"
+                            role="note"
+                            style={{
+                                textAlign: 'center',
+                                fontSize: '11px',
+                                color: 'rgba(226, 232, 240, 0.72)',
+                                letterSpacing: '0.01em',
+                                padding: '2px 8px 4px',
+                                userSelect: 'none',
+                            }}
+                        >
+                            Voice commands: &ldquo;Repeat question&rdquo; &middot; &ldquo;Give me a second&rdquo; &middot; &ldquo;Hint&rdquo; &middot; &ldquo;Skip&rdquo;
+                        </div>
+                    )}
 
                     <InterviewControls
                         micOn={micOn && !micMuted}

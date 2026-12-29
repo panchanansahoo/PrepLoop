@@ -49,6 +49,7 @@ export function useSpeculativeFastReply({
   completedScoresRef,
   isSendingRef,
   speakSequenceCancelledRef,
+  onSpeculativeResolved,
   fetchFn = authFetch,
 } = {}) {
   const speculativeFastReplyRef = useRef(null);
@@ -163,6 +164,9 @@ export function useSpeculativeFastReply({
               if (speculativeAbortControllerRef.current === controller) {
                 speculativeAbortControllerRef.current = null;
               }
+              try {
+                onSpeculativeResolved?.(resData);
+              } catch { /* non-fatal TTS prefetch hook */ }
               return resData;
             }
           }
@@ -204,6 +208,7 @@ export function useSpeculativeFastReply({
       completedScoresRef,
       isSendingRef,
       speakSequenceCancelledRef,
+      onSpeculativeResolved,
       fetchFn,
     ],
   );

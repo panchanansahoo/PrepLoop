@@ -206,9 +206,13 @@ class QuotaGuard {
     this.modeOverride = null;
 
     this._initializeCounters();
-    this.loadFromSupabase().catch((err) => {
-      logger.warn('[QuotaGuard] Initial boot load from Supabase skipped:', err.message);
-    });
+    // Skip external DB/Redis hydration in unit tests so tests stay deterministic and offline.
+    const isTestEnv = process.env.VITEST === 'true' || process.env.NODE_ENV === 'test';
+    if (!isTestEnv) {
+      this.loadFromSupabase().catch((err) => {
+        logger.warn('[QuotaGuard] Initial boot load from Supabase skipped:', err.message);
+      });
+    }
   }
 
   _getTodayKey() {

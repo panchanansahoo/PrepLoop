@@ -27,9 +27,9 @@ import {
   playWarningChime,
   playThinkingSound,
 } from "../utils/interviewSounds";
-import useBackchannelPlayer from "./useBackchannelPlayer";
 import useSpeculativeFastReply from "./useSpeculativeFastReply";
 import useInterviewPersistence from "./useInterviewPersistence";
+import { useInterviewTimers } from "./useInterviewTimers";
 import { flushPendingEvaluations } from "../utils/interviewEvalFlush";
 import {
   BOILERPLATE,
@@ -42,6 +42,7 @@ import {
 import { CODE_DELIMITER_MARKER } from "../pages/aiInterviewRuntime";
 import { getMoodProsody } from "../pages/aiInterviewVoiceUtils";
 import { correctSttTechnicalTerms, stripFillersForLlm, respellForTts } from "../utils/technicalPronunciation";
+import { detectSpokenCommand } from "../utils/spokenCommands";
 
 export const INTERVIEW_LIFECYCLE = {
   IDLE: "idle",
@@ -131,15 +132,9 @@ export function useInterviewSession(options = {}) {
   const [needAMomentCount, setNeedAMomentCount] = useState(0);
   const [checkInActive, setCheckInActive] = useState(false);
   const [wrapUpWarning, setWrapUpWarning] = useState(false);
-  const silenceNudgeTimerRef = useRef(null);
-  const silenceCheckInTimerRef = useRef(null);
-  const silenceAutoAdvanceTimerRef = useRef(null);
-  const proactiveSuggestionTimerRef = useRef(null);
-  const lastSilencePromptTimeRef = useRef(0);
   const currentDifficultyRef = useRef(options?.difficulty || "medium");
   const [currentDifficulty, setCurrentDifficulty] = useState(options?.difficulty || "medium");
   const [adaptiveNotice, setAdaptiveNotice] = useState(null);
-  const wrapUpTimerRef = useRef(null);
   const recentOpenersRef = useRef([]);
   const { user: _user, loading: authLoading, getAuthHeaders: authHeadersFn } = useAuth();
   const accountUserId = _user?.isGuest ? null : (_user?.id || null);
@@ -350,13 +345,9 @@ export function useInterviewSession(options = {}) {
   const [language, setLanguage] = useState("python");
   const [code, setCode] = useState(BOILERPLATE.python);
   const [lineCount, setLineCount] = useState(1);
-  const [elapsed, setElapsed] = useState(0);
-  const timerRef = useRef(null);
   const [isPaused, setIsPaused] = useState(false);
   const [totalPauseTime, setTotalPauseTime] = useState(0);
   const pauseStartRef = useRef(null);
-  const [questionElapsed, setQuestionElapsed] = useState(0);
-  const questionTimerRef = useRef(null);
   const [currentQuestion, setCurrentQuestion] = useState("");
   const [questionIndex, setQuestionIndex] = useState(0);
   const [totalQuestions, setTotalQuestions] = useState(6);
@@ -378,6 +369,29 @@ export function useInterviewSession(options = {}) {
   const [micOn, setMicOn] = useState(false);
   const [candidateTurnActive, setCandidateTurnActive] = useState(false);
   const candidateTurnActiveRef = useRef(false);
+  const {
+    elapsed,
+    setElapsed,
+    questionElapsed,
+    setQuestionElapsed,
+    timerRef,
+    questionTimerRef,
+    countdownWarnedRef,
+    silenceNudgeTimerRef,
+    silenceCheckInTimerRef,
+    silenceAutoAdvanceTimerRef,
+    proactiveSuggestionTimerRef,
+    silenceStageTimerRef,
+    wrapUpTimerRef,
+    lastSilencePromptTimeRef,
+    clearAllSilenceTimers,
+    stopIntervalTimers,
+  } = useInterviewTimers({
+    phase,
+    isPaused,
+    candidateTurnActive,
+    questionIndex,
+  });
   const [interviewerVideoReady, setInterviewerVideoReady] = useState({
     speaking: false,
     listening: false,
@@ -385,7 +399,6 @@ export function useInterviewSession(options = {}) {
   const [interviewerVisibleMode, setInterviewerVisibleMode] =
     useState("listening");
   const [interviewerMood, setInterviewerMood] = useState("neutral");
-  const [realisticJitter, setRealisticJitter] = useState(false);
   const [whiteboardSnapshot, setWhiteboardSnapshot] = useState(null);
   const wasRescuedRef = useRef(false);
   const rescueCountRef = useRef(0);
@@ -431,11 +444,11 @@ export function useInterviewSession(options = {}) {
 
   const handleSpeculativeCandidateAnswerRef = useRef(null);
   const abortSpeculativeRef = useRef(null);
+  const spokenCommandHandlersRef = useRef({});
   const [degradationMode, setDegradationMode] = useState("normal");
   const [speculationAllowed, setSpeculationAllowed] = useState(true);
   const [candidatePacingOffset, setCandidatePacingOffset] = useState(0);
   const candidatePausesRef = useRef([]);
-  const turnsSinceLastBackchannelRef = useRef(3);
 
   const isCodingRound = /dsa|coding|oa/i.test(STAGE_API_MAP[interviewType] || interviewType || "") || activeTab === "code";
 
@@ -445,7 +458,6 @@ export function useInterviewSession(options = {}) {
     candidatePacingOffset,
     isCodingRound,
     enableInterrupt: false,
-    enableBackchannel: false,
     onResumeSpeech: useCallback((draft) => {
       console.log("[Interview] Speech resumed in 2s resume window! Aborting pending follow-up and stopping audio.");
       resumedTurnsCountRef.current += 1;
@@ -488,7 +500,6 @@ export function useInterviewSession(options = {}) {
 
       speakSequenceCancelledRef.current = true;
       voiceHookRef.current?.interrupt?.();
-      voiceHookRef.current?.stopImmediateBackchannel?.();
       if (ttsAudioRef.current) {
         try {
           ttsAudioRef.current.pause();
@@ -535,6 +546,57 @@ export function useInterviewSession(options = {}) {
       if (completeAnswer && !isSilentAnswer) {
         emptyTranscriptCountRef.current = 0;
         setAnswerReview(false);
+
+        // Intercept natural spoken commands locally before LLM / grading
+        // (unless the user explicitly clicked Submit or forced skip).
+        const isManualSubmit = meta?.submissionType === "user_done" || meta?.submissionType === "voluntary_skip";
+        const spokenCommand = !isManualSubmit ? detectSpokenCommand(completeAnswer) : null;
+        if (spokenCommand) {
+          const handlers = spokenCommandHandlersRef.current || {};
+          logInterviewTelemetry("spoken_command", { command: spokenCommand, questionIndex: questionIndexRef.current });
+          voiceHookRef.current?.closeAnswerResumeWindow?.();
+          abortSpeculativeRef.current?.();
+          setTranscriptRaw("");
+          consecutiveSilentQuestionsRef.current = 0;
+          setConsecutiveSilentQuestions(0);
+
+          if (spokenCommand === "repeat_question" && handlers.repeatCurrentQuestion) {
+            handlers.repeatCurrentQuestion();
+            return;
+          }
+          if (spokenCommand === "need_a_moment" && handlers.requestNeedAMoment) {
+            const extended = handlers.requestNeedAMoment();
+            setInterviewerStatus(extended ? "Take your time..." : "Take a few seconds, then share your thoughts.");
+            if (phaseRef.current === "interview" && !isPausedRef.current) {
+              setTimeout(() => {
+                if (!isSendingRef.current && !isListeningRef.current && phaseRef.current === "interview" && !isPausedRef.current) {
+                  voiceHookRef.current?.start?.({ initialTranscript: "" });
+                }
+              }, 120);
+            }
+            return;
+          }
+          if (spokenCommand === "skip_question" && handlers.skipCurrentQuestion) {
+            handlers.skipCurrentQuestion();
+            return;
+          }
+          if (spokenCommand === "request_hint" && handlers.requestHint) {
+            handlers.requestHint();
+            if (phaseRef.current === "interview" && !isPausedRef.current) {
+              setTimeout(() => {
+                if (!isSendingRef.current && !isListeningRef.current && phaseRef.current === "interview" && !isPausedRef.current) {
+                  voiceHookRef.current?.start?.({ initialTranscript: "" });
+                }
+              }, 120);
+            }
+            return;
+          }
+          if (spokenCommand === "clarify_rephrase" && handlers.handleAskQuestion) {
+            handlers.handleAskQuestion(completeAnswer);
+            return;
+          }
+        }
+
         if (sendAnswerRef.current) {
           sendAnswerRef.current(false, completeAnswer, meta);
         }
@@ -563,7 +625,10 @@ export function useInterviewSession(options = {}) {
     question: currentQuestion,
     getAuthHeaders,
     isPaused: isPaused || !isOnline,
-    onSpeculativeCandidateAnswer: (text) => handleSpeculativeCandidateAnswerRef.current?.(text),
+    onSpeculativeCandidateAnswer: (text) => {
+      if (detectSpokenCommand(text)) return;
+      handleSpeculativeCandidateAnswerRef.current?.(text);
+    },
     onAbortSpeculative: () => abortSpeculativeRef.current?.(),
   });
   voiceHookRef.current = voiceAI;
@@ -749,15 +814,6 @@ export function useInterviewSession(options = {}) {
   const intelligence = useInterviewIntelligence({ getAuthHeaders });
   const isListening = voiceAI.state === "listening";
 
-  useBackchannelPlayer({
-    isListening,
-    aiSpeaking,
-    speakerMuted,
-    persona: "friendly",
-    gender: interviewerGender,
-    enabled: false,
-  });
-
   // Thinking sound effect when server analysis takes > 1.5s (Phase 8B)
   useEffect(() => {
     let thinkingTimer = null;
@@ -913,10 +969,6 @@ export function useInterviewSession(options = {}) {
       if (isListeningRef.current) stopVoiceRecording();
       setMicOn(false);
 
-      if (realisticJitter && !isFirstQuestion) {
-        const jitterMs = Math.floor(Math.random() * 500) + 500;
-        await new Promise((r) => setTimeout(r, jitterMs));
-      }
       // Show subtle preparing indicator only for follow-ups, never on the first question
       if (!isFirstQuestion) {
         setInterviewerStatus("Preparing response...");
@@ -938,7 +990,16 @@ export function useInterviewSession(options = {}) {
         setInterviewerStatus("");
       }
     },
-    [voiceAI, speakerMuted, realisticJitter, interviewerMood, stopVoiceRecording],
+    [voiceAI, speakerMuted, interviewerMood, stopVoiceRecording],
+  );
+
+  const prefetchSpoken = useCallback(
+    (text) => {
+      if (!text || !String(text).trim()) return null;
+      const spokenText = typeof respellForTts === "function" ? respellForTts(text) : text;
+      return voiceHookRef.current?.prefetch?.(spokenText) || null;
+    },
+    [],
   );
 
   const speakSequenceCancelledRef = useRef(false);
@@ -1111,7 +1172,6 @@ export function useInterviewSession(options = {}) {
   const chatEndRef = useRef(null);
   const [interviewerStatus, setInterviewerStatus] = useState("");
   const [silenceStage, setSilenceStage] = useState(0);
-  const silenceStageTimerRef = useRef(null);
 
 
   const stateRefs = useRef({
@@ -1324,6 +1384,12 @@ export function useInterviewSession(options = {}) {
     completedScoresRef,
     isSendingRef,
     speakSequenceCancelledRef,
+    onSpeculativeResolved: useCallback((resData) => {
+      const q = resData?.followUpQuestion || resData?.nextQuestion || "";
+      if (q && typeof q === "string" && q.trim() && !resData?.complete) {
+        prefetchSpoken(q);
+      }
+    }, [prefetchSpoken]),
   });
   abortSpeculativeRef.current = abortSpeculative;
   handleSpeculativeCandidateAnswerRef.current = handleSpeculativeCandidateAnswer;
@@ -1879,31 +1945,6 @@ export function useInterviewSession(options = {}) {
   }, [phase, analysisResult, questionSetCode, submitCustomInterview]);
 
   useEffect(() => {
-    if (phase === "interview" && !isPaused) {
-      timerRef.current = setInterval(
-        () => setElapsed((prev) => prev + 1),
-        1000,
-      );
-    }
-    return () => clearInterval(timerRef.current);
-  }, [phase, isPaused]);
-
-  useEffect(() => {
-    // Only count time the candidate can actually answer:
-    // Run the per-question clock ONLY when the candidate's turn is active and session is not paused.
-    if (phase === "interview" && !isPaused && candidateTurnActive) {
-      questionTimerRef.current = setInterval(
-        () => setQuestionElapsed((prev) => prev + 1),
-        1000,
-      );
-    }
-    return () => clearInterval(questionTimerRef.current);
-  }, [phase, isPaused, candidateTurnActive]);
-
-  const countdownWarnedRef = useRef(false);
-  useEffect(() => {
-    setQuestionElapsed(0);
-    countdownWarnedRef.current = false;
     limitChimePlayedRef.current = false;
   }, [questionIndex]);
 
@@ -2147,6 +2188,10 @@ export function useInterviewSession(options = {}) {
         ? interviewerSpeakingVideoRef.current
         : interviewerListeningVideoRef.current;
     if (!video) return;
+    if (video.dataset?.lipsync === "true") {
+      video.currentTime = 0;
+      return;
+    }
     const savedTime = interviewerPlaybackRef.current[mode] || 0;
     const duration = video.duration || 0;
     if (duration > 0) video.currentTime = savedTime % duration;
@@ -2385,6 +2430,18 @@ export function useInterviewSession(options = {}) {
         }
       }
 
+      // Prefetch the static company warmup line in parallel with /start
+      // so the opening greeting starts playing immediately with zero cold TTS wait.
+      const warmupLines = {
+        Google: "Hey! I'm from the engineering team here at Google. Quick heads up — I'll be taking some notes as we go, totally normal. Alright, let's get started!",
+        Amazon: "Hi there! Before we jump in — just so you know, I'll be thinking about our Leadership Principles as we talk. No pressure, just context. Ready to begin?",
+        Meta: "Hey, welcome! Super glad you could make it. We keep things pretty conversational here, so just think out loud as much as you can. Let's dive in!",
+        Microsoft: "Hi! Good to meet you. We like to keep these sessions collaborative, so feel free to ask clarifying questions anytime. Alright, let's get going!",
+        default: "Hey, good to meet you! Just to set expectations — I'll ask a few questions and I'm really interested in how you think, not just the final answer. Ready to start?",
+      };
+      const warmup = warmupLines[resolvedCompany] || warmupLines.default;
+      const warmupPrefetchPromise = prefetchSpoken(warmup);
+
       const [res] = await Promise.all([
         authFetch("/api/company-interview/start", {
           method: "POST",
@@ -2453,7 +2510,9 @@ export function useInterviewSession(options = {}) {
         data.question ||
         stageFallbacks[resolvedStage] ||
         `Welcome! Let's start this ${resolvedStage.toLowerCase()} interview. Tell me about a project you've worked on that you're proud of.`;
-      const questionText = sanitizeOpeningQuestionText(rawQuestionText, resolvedStage);
+      const questionText = data.questionSource === "pregenerated-kokoro"
+        ? rawQuestionText
+        : sanitizeOpeningQuestionText(rawQuestionText, resolvedStage);
       setCurrentQuestion(questionText);
       const startingIndex = data.isResumed && data.questionMeta?.sequence ? Number(data.questionMeta.sequence) : 1;
       setQuestionIndex(startingIndex);
@@ -2462,24 +2521,15 @@ export function useInterviewSession(options = {}) {
       ]);
 
       console.log("[Interview] Pre-generating audio for first question...");
-      const prefetchPromise = voiceAI.prefetch(questionText);
-      await Promise.all([prefetchPromise, minDelay]);
+      const prefetchPromise = prefetchSpoken(questionText);
+      await Promise.all([warmupPrefetchPromise, prefetchPromise, minDelay]);
 
       setPhase("interview");
       phaseRef.current = "interview";
       setLoading(false);
       setTimeout(() => captureProctoringSnapshot("session_start"), 2000);
 
-      // Warm-up line: a short human greeting before Q1 — the most humanizing moment
-      // Makes the transition from "connecting" to "interview" feel natural
-      const warmupLines = {
-        Google: "Hey! I'm from the SWE team here at Google. Quick heads up — I'll be taking some notes as we go, totally normal. Alright, let's get started!",
-        Amazon: "Hi there! Before we jump in — just so you know, I'll be thinking about our Leadership Principles as we talk. No pressure, just context. Ready?",
-        Meta: "Hey, welcome! Super glad you could make it. We keep things pretty conversational here, so just think out loud as much as you can. Let's dive in!",
-        Microsoft: "Hi! Good to meet you. We like to keep these sessions collaborative, so feel free to ask clarifying questions anytime. Alright, let's get going!",
-        default: "Hey, good to meet you! Just to set expectations — I'll ask a few questions and I'm really interested in how you think, not just the final answer. Ready to start?",
-      };
-      const warmup = warmupLines[resolvedCompany] || warmupLines.default;
+      // Warm-up line: already prefetched in parallel with /start
       await speakInterviewerText(warmup, { isFirstQuestion: true });
       // Brief natural pause after warm-up before first question
       await new Promise(r => setTimeout(r, 400));
@@ -2534,7 +2584,7 @@ export function useInterviewSession(options = {}) {
       setConversation([
         { role: "interviewer", content: fallbackQ, timestamp: Date.now() },
       ]);
-      const prefetchPromise = voiceAI.prefetch(fallbackQ);
+      const prefetchPromise = prefetchSpoken(fallbackQ);
       await prefetchPromise;
       setLoading(false);
       setPhase("interview");
@@ -2609,29 +2659,8 @@ export function useInterviewSession(options = {}) {
     const pendingSnap = isResumingPending ? pendingFollowUpRef.current : null;
     const turnId = pendingSnap?.turnId || ++currentTurnIdRef.current;
     try {
-      // Await eval N-1 before next turn's difficulty and completion decision (bounded timeout)
-      if (pendingEvalPromiseRef.current) {
-        try {
-          const evalWaitMs = Math.min(3000, Number(options?.turnEvalWaitMs ?? 3000));
-          const prevEvalRes = await Promise.race([
-            pendingEvalPromiseRef.current,
-            new Promise((resolve) => setTimeout(() => resolve(null), evalWaitMs)),
-          ]);
-          if (prevEvalRes && typeof prevEvalRes.score === "number" && !prevEvalRes.isEstimated && !prevEvalRes.isSkipped && !prevEvalRes.isUnscored) {
-            latestCompletedScoreRef.current = prevEvalRes.score;
-            rollingScoresRef.current.push(prevEvalRes.score);
-            if (rollingScoresRef.current.length > 10) rollingScoresRef.current.shift();
-          }
-        } catch (err) {
-          console.warn("[Interview] Prior eval settled with error:", err);
-        }
-        pendingEvalPromiseRef.current = null;
-      }
-      if (speakSequenceCancelledRef.current) {
-        isSendingRef.current = false;
-        return;
-      }
-
+      // Immediately acknowledge submission (stop mic/timer/show thinking state)
+      // before awaiting any slow background evaluation from turn N-1.
       playSentChime(speakerMuted);
       setCandidateTurnActive(false);
       candidateTurnActiveRef.current = false;
@@ -2652,6 +2681,32 @@ export function useInterviewSession(options = {}) {
       }
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
       setAiSpeaking(false);
+
+      // Await eval N-1 with a tight cap so a slow/rate-limited background eval
+      // never stalls the live conversational turn for seconds.
+      if (pendingEvalPromiseRef.current) {
+        try {
+          const evalWaitMs = options?.turnEvalWaitMs !== undefined
+            ? Math.min(3000, Number(options.turnEvalWaitMs))
+            : 400;
+          const prevEvalRes = await Promise.race([
+            pendingEvalPromiseRef.current,
+            new Promise((resolve) => setTimeout(() => resolve(null), evalWaitMs)),
+          ]);
+          if (prevEvalRes && typeof prevEvalRes.score === "number" && !prevEvalRes.isEstimated && !prevEvalRes.isSkipped && !prevEvalRes.isUnscored) {
+            latestCompletedScoreRef.current = prevEvalRes.score;
+            rollingScoresRef.current.push(prevEvalRes.score);
+            if (rollingScoresRef.current.length > 10) rollingScoresRef.current.shift();
+          }
+        } catch (err) {
+          console.warn("[Interview] Prior eval settled with error:", err);
+        }
+        pendingEvalPromiseRef.current = null;
+      }
+      if (speakSequenceCancelledRef.current) {
+        isSendingRef.current = false;
+        return;
+      }
 
       const currentTranscript = stateRefs.current.transcript.trim();
       // Shared private interviews are voice-only. Ignore stale/manual text input
@@ -2900,20 +2955,10 @@ export function useInterviewSession(options = {}) {
         followUpPayload.cumulativeScores = completedScoresRef.current;
         followUpPayload.previousScores = rollingScoresRef.current;
 
-        // Launch decoupled turn evaluation in parallel with fast-reply (it doesn't depend on fast-reply output)
-        if (isSkippedQuestion) {
-          upsertTurnFeedback({
-            role: "feedback",
-            turnId,
-            content: "Question skipped — excluded from confirmed score.",
-            score: null,
-            isSkipped: true,
-            status: "skipped",
-            strengths: [],
-            improvements: [],
-            timestamp: Date.now(),
-          });
-        } else {
+        let turnEvalLaunched = false;
+        const launchTurnEval = () => {
+          if (turnEvalLaunched || isSkippedQuestion) return;
+          turnEvalLaunched = true;
           const evalCtrl = new AbortController();
           currentTurnEvalAbortControllerRef.current = evalCtrl;
           const turnEvalPromise = authFetch("/api/company-interview/evaluate-turn", {
@@ -3002,23 +3047,30 @@ export function useInterviewSession(options = {}) {
             });
           pendingEvalPromiseRef.current = turnEvalPromise;
           pendingEvalsRef.current.push({ id: turnId, promise: turnEvalPromise, controller: evalCtrl });
+        };
+
+        if (isSkippedQuestion) {
+          upsertTurnFeedback({
+            role: "feedback",
+            turnId,
+            content: "Question skipped — excluded from confirmed score.",
+            score: null,
+            isSkipped: true,
+            status: "skipped",
+            strengths: [],
+            improvements: [],
+            timestamp: Date.now(),
+          });
         }
 
+        // Check speculative fast-reply FIRST:
+        //  - On HIT: launch evaluate-turn immediately (no TPM contention with fast-reply).
+        //  - On MISS: finish fast-reply first, then launch evaluate-turn in parallel with TTS
+        //    so Groq's 8k TPM limit isn't doubled at the same instant.
         const dataInitial = await consumeSpeculativeFastReply(fullAnswer);
         let data = dataInitial;
-
-        let deadAirTimer = null;
-        if (!data) {
-          deadAirTimer = setTimeout(() => {
-            if (isSendingRef.current && !speakSequenceCancelledRef.current) {
-              if (turnsSinceLastBackchannelRef.current >= 3) {
-                console.log("[Interview] Reply taking >1s, firing immediate backchannel clip (capped 1 per 3 turns)");
-                recordTurnEvent(questionIndexRef.current, "backchannel_started");
-                voiceAI.playImmediateBackchannel?.('mmhmm');
-                turnsSinceLastBackchannelRef.current = 0;
-              }
-            }
-          }, 1000);
+        if (data) {
+          launchTurnEval();
         }
 
         if (!data) {
@@ -3044,7 +3096,6 @@ export function useInterviewSession(options = {}) {
             return;
           }
 
-          if (deadAirTimer) clearTimeout(deadAirTimer);
           recordTurnEvent(questionIndexRef.current, "reply_llm_ready");
           if (!res.ok) {
             logAPIError(
@@ -3057,6 +3108,7 @@ export function useInterviewSession(options = {}) {
           }
 
           data = await res.json();
+          launchTurnEval();
         }
         if (speakSequenceCancelledRef.current) return;
 
@@ -3229,7 +3281,6 @@ export function useInterviewSession(options = {}) {
           setInterviewerStatus("Guiding you...");
           setLoading(false);
           const rescueMicro = data.microReaction || "No problem at all, let's break this down together.";
-          await voiceAI.waitForBackchannel?.();
           if (speakSequenceCancelledRef.current) return;
           await speakSequence([rescueMicro, rescueQ], { pauseMs: 400 });
           if (speakSequenceCancelledRef.current) return;
@@ -3260,18 +3311,18 @@ export function useInterviewSession(options = {}) {
         const microToSpeak = meta?.stuckNotice || data.microReaction || spokenMicroReaction;
 
         if (!isInterviewOver) {
-          // Concurrent prefetch: pipeline the next question in the background
-          // so it's ready while the micro-reaction is already speaking aloud
-          voiceAI.prefetch(continueQ).catch(() => { });
+          // Concurrent prefetch with respelled text so speakSequence gets a guaranteed cache hit
+          prefetchSpoken(continueQ);
         }
 
         if (isInterviewOver) {
           // Wrap-Up Ritual Multi-Part Closing (Phase 4B)
+          // Kick off concurrent prefetch without blocking line 0 playback
           const closingSeq = Array.isArray(data.closingSequence) && data.closingSequence.length > 0
             ? data.closingSequence
             : [data.closingRemark || closingRemark || "Great job today! Thank you for your time. We'll be in touch soon."];
           const fullClosingText = closingSeq.join(" ");
-          await Promise.allSettled(closingSeq.map((line) => voiceAI.prefetch(line)));
+          closingSeq.forEach((line) => prefetchSpoken(line));
           if (speakSequenceCancelledRef.current) return;
           setConversation((prev) => [
             ...prev,
@@ -3335,9 +3386,9 @@ export function useInterviewSession(options = {}) {
             if (recentOpenersRef.current.length > 3) recentOpenersRef.current.shift();
           }
 
-          // Prefetch micro-reaction TTS during remaining thinking delay instead of cold-fetching at playback
-          if (turnsSinceLastBackchannelRef.current !== 0 && finalMicroToSpeak) {
-            voiceAI.prefetch(finalMicroToSpeak)?.catch?.(() => {});
+          // Prefetch micro-reaction TTS during remaining thinking delay with respelled key
+          if (finalMicroToSpeak) {
+            prefetchSpoken(finalMicroToSpeak);
           }
 
           // Pacing & Latency Budget (Item 1):
@@ -3364,14 +3415,10 @@ export function useInterviewSession(options = {}) {
           const voiceSource = isBrowserVoice ? 'browser' : (data?.modelUsed === 'orpheus' ? 'orpheus' : 'edge');
 
           // Rule 10: Exactly ONE reaction per turn.
-          // If a static backchannel clip fired this turn (turnsSinceLastBackchannelRef === 0),
-          // do NOT speak the micro-reaction line — speak ONLY the question.
-          const playedStaticClipThisTurn = turnsSinceLastBackchannelRef.current === 0;
-          const sequenceToSpeak = (!playedStaticClipThisTurn && finalMicroToSpeak)
+          const sequenceToSpeak = finalMicroToSpeak
             ? [finalMicroToSpeak, continueQ]
             : [continueQ];
 
-          await voiceAI.waitForBackchannel?.();
           if (speakSequenceCancelledRef.current) return;
           await speakSequence(sequenceToSpeak, {
             pauseMs: interPhrasePauseMs,
@@ -3386,7 +3433,6 @@ export function useInterviewSession(options = {}) {
               });
             },
           });
-          turnsSinceLastBackchannelRef.current += 1;
 
           // Candidate speech before playback cancels the provisional turn.
           if (speakSequenceCancelledRef.current) {
@@ -3798,33 +3844,6 @@ export function useInterviewSession(options = {}) {
     }
   }, [hasRecentSpeech, activeHint, stageLabel]);
 
-  const clearAllSilenceTimers = useCallback(() => {
-    if (proactiveSuggestionTimerRef.current) {
-      clearTimeout(proactiveSuggestionTimerRef.current);
-      proactiveSuggestionTimerRef.current = null;
-    }
-    if (silenceStageTimerRef.current) {
-      clearTimeout(silenceStageTimerRef.current);
-      silenceStageTimerRef.current = null;
-    }
-    if (silenceNudgeTimerRef.current) {
-      clearTimeout(silenceNudgeTimerRef.current);
-      silenceNudgeTimerRef.current = null;
-    }
-    if (silenceCheckInTimerRef.current) {
-      clearTimeout(silenceCheckInTimerRef.current);
-      silenceCheckInTimerRef.current = null;
-    }
-    if (silenceAutoAdvanceTimerRef.current) {
-      clearTimeout(silenceAutoAdvanceTimerRef.current);
-      silenceAutoAdvanceTimerRef.current = null;
-    }
-    if (wrapUpTimerRef.current) {
-      clearTimeout(wrapUpTimerRef.current);
-      wrapUpTimerRef.current = null;
-    }
-  }, []);
-
   const stopSilenceHandling = useCallback(() => {
     clearAllSilenceTimers();
     setCheckInActive(false);
@@ -3943,10 +3962,19 @@ export function useInterviewSession(options = {}) {
 
   const repeatCurrentQuestion = useCallback(async () => {
     if (!currentQuestion) return;
+    abortSpeculativeRef.current?.();
     stopVoiceRecording();
     stopSilenceHandling();
     setCheckInActive(false);
     setNeedAMomentCount(0);
+    setInterviewerStatus("Repeating question...");
+    if (ttsAudioRef.current) {
+      try {
+        ttsAudioRef.current.pause();
+        ttsAudioRef.current = null;
+      } catch { /* no-op */ }
+    }
+    voiceAI.interrupt();
     logInterviewTelemetry("repeat_question", { questionIndex });
     await speakInterviewerText(currentQuestion);
     handoffToCandidate();
@@ -3957,6 +3985,7 @@ export function useInterviewSession(options = {}) {
     handoffToCandidate,
     stopVoiceRecording,
     stopSilenceHandling,
+    voiceAI,
   ]);
 
   const skipCurrentQuestion = useCallback(() => {
@@ -3993,10 +4022,8 @@ export function useInterviewSession(options = {}) {
   ]);
 
   const endInterview = useCallback((completionReason = "user_ended") => {
-    clearInterval(timerRef.current);
-    clearInterval(questionTimerRef.current);
-    if (silenceStageTimerRef.current)
-      clearTimeout(silenceStageTimerRef.current);
+    stopIntervalTimers();
+    clearAllSilenceTimers();
     stopVoiceRecording();
     speakSequenceCancelledRef.current = true;
     voiceAI.interrupt();
@@ -4274,6 +4301,16 @@ export function useInterviewSession(options = {}) {
     startVoiceRecording();
   }, [startVoiceRecording]);
 
+  useEffect(() => {
+    spokenCommandHandlersRef.current = {
+      repeatCurrentQuestion,
+      requestNeedAMoment,
+      skipCurrentQuestion,
+      requestHint,
+      handleAskQuestion,
+    };
+  }, [repeatCurrentQuestion, requestNeedAMoment, skipCurrentQuestion, requestHint, handleAskQuestion]);
+
   const actions = useMemo(() => ({
     fetchNextQuestion,
     setPhase,
@@ -4306,7 +4343,6 @@ export function useInterviewSession(options = {}) {
     setInterviewerStatus,
     setSilenceStage,
     setInterviewerMood,
-    setRealisticJitter,
     setWhiteboardSnapshot,
     setSetupStep,
     setExperienceLevel,
@@ -4526,7 +4562,6 @@ export function useInterviewSession(options = {}) {
       attemptId: customAttemptIdRef.current,
       isSessionRecovered,
       interviewerMood,
-      realisticJitter,
       whiteboardSnapshot,
       realismScore: calculateRealismScore(),
       tabSwitchCount: tabSwitchCountRef.current,
