@@ -459,6 +459,10 @@ export async function callFastReply({
   const currentMode = quotaGuard.getCurrentMode({ isNewSession: false });
   const detAnswerType = detectDeterministicAnswerType(userAnswer, previousQuestion, { answerType: clientAnswerType, code });
   const tradeOffsCovered = detectTradeOffsCovered(userAnswer, explicitTradeOffsCovered);
+  const askedQuestions = [
+    ...(Array.isArray(history) ? history.filter((m) => m && m.role === 'interviewer').map((m) => m.content) : []),
+    previousQuestion,
+  ].filter(Boolean);
 
   // In WAITLIST or MINIMAL mode, trigger instant deterministic scripted question (0ms)
   // Transparently notify the candidate so it does not feel like the AI stopped listening.
@@ -531,11 +535,6 @@ export async function callFastReply({
     };
   }
 
-  const askedQuestions = [
-    ...(Array.isArray(history) ? history.filter((m) => m && m.role === 'interviewer').map((m) => m.content) : []),
-    previousQuestion,
-  ].filter(Boolean);
-
   // Token-saving context: only last 2 turns + summary
   const historySnippet = buildTokenSavingHistory(history, runningSummary);
 
@@ -597,10 +596,7 @@ ${fencedUserAnswer}${fencedFastCode ? `\nCandidate Code:\n${fencedFastCode}` : '
     company,
     totalQuestions: safeTotalQuestions,
     code,
-    askedQuestions: [
-      ...(Array.isArray(history) ? history.filter((m) => m && m.role === 'interviewer').map((m) => m.content) : []),
-      previousQuestion,
-    ].filter(Boolean),
+    askedQuestions,
   };
 
   const { signal: turnSignal, cleanup: cleanupDeadline } = createDeadlineSignal(signal, Number(process.env.FAST_REPLY_DEADLINE_MS) || 7500);

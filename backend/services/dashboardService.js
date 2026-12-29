@@ -30,7 +30,7 @@ let dashboardPatternCatalogInFlight = null;
 const sqlRecommendationsCache = new Map();
 const sqlRecommendationsInFlight = new Map();
 
-export const getDashboardPatternCatalog = async () => {
+export const getDashboardPatternCatalog = () => {
   const now = Date.now();
   if (
     dashboardPatternCatalogCache.fetchedAt &&
@@ -229,7 +229,7 @@ export const buildUpcomingItemsFromCalendar = (events = []) => {
     });
 };
 
-export const fetchSqlProblemRecommendations = async (limit = 250) => {
+export const fetchSqlProblemRecommendations = (limit = 250) => {
   const now = Date.now();
   const cached = sqlRecommendationsCache.get(limit);
   if (cached && cached.expiresAt > now) {
