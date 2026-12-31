@@ -40,12 +40,12 @@ PrepLoop is a full-stack interview preparation platform combining real-time voic
 ## Key Features
 
 - **Real-Time Voice AI Interviews**: Full-duplex voice interview loop with silence detection, turn-resume recovery, spoken voice commands (`"Repeat question"`, `"Give me a second"`, `"Hint"`, `"Skip"`), and a turn-1 dismissible hint chip.
-- **Chunked TTS Streaming & Progressive Playback**: `POST /api/voice/tts-stream` streams Edge Neural MP3 chunks as soon as they arrive (`Transfer-Encoding: chunked`, `X-TTS-Streamed: true`), and the browser plays from chunk 1 via MediaSource Extensions (`streamAudioPlayback.js`) with automatic blob and Web Speech fallbacks.
+- **Chunked TTS Streaming & Configurable Provider Order**: `POST /api/voice/tts-stream` streams Edge Neural MP3 chunks as soon as they arrive (`Transfer-Encoding: chunked`, `X-TTS-Streamed: true`), and the browser plays from chunk 1 via MediaSource Extensions (`streamAudioPlayback.js`) with automatic blob and Web Speech fallbacks. `TTS_PROVIDER_ORDER` configures the fallback chain (default `elevenlabs,openai,edge,groq,kokoro`), while `ENABLE_KOKORO_PRELOAD` prevents low-RAM hosts from loading Kokoro-82M ONNX at startup.
 - **Pre-Generated Audio & Question Bank**: `108` anchor questions paired with `217` static MP3/manifest assets (`frontend/public/audio/`) for instant zero-quota openings, closings, and common questions.
 - **Shared Contracts Package (`@preploop/contracts`)**: Single source of truth for Zod schemas and `technicalPronunciation` STT/TTS correction rules shared across frontend and backend.
 - **Company Prep Bank**: `11,873` curated questions spanning `37` companies served via paginated backend API (`GET /api/company-interview/questions`).
 - **Coding, DSA & System Design Playgrounds**: Monaco-based code editor, SQL practice, algorithm visualizer, and interactive ReactFlow system design simulator.
-- **Coaching Reports & Quota Guardrails**: Deterministic `turnId`-aligned scoring, fallback-safe evaluation flushing, multi-provider LLM routing (Groq, Gemini, OpenRouter), and Redis/Supabase-backed quota enforcement.
+- **Coaching Reports & Quota Guardrails**: Deterministic `turnId`-aligned scoring using a single shared `SPOKEN_BARS_RUBRIC` constant (`interviewAnswerEvaluator.js`), fallback-safe evaluation flushing, multi-provider LLM routing (Groq, Gemini, OpenRouter) with proactive low-TPM bypass (`PROACTIVE_LOW_TPM_THRESHOLD`, default `1500` tokens), and Redis/Supabase-backed quota enforcement.
 
 ---
 
@@ -61,9 +61,9 @@ Browser (React 18 + Vite 6)
            ▼  HTTPS + CSRF + HttpOnly cookie / JWT
 Backend API (Node.js 22 + Express 4)
   ├── Shared Package (@preploop/contracts)                    [schemas + pronunciation]
-  ├── /api/voice/tts-stream (chunked Edge TTS → Groq Orpheus → Kokoro fallback)
+  ├── /api/voice/tts-stream (TTS_PROVIDER_ORDER; Kokoro preload gated by ENABLE_KOKORO_PRELOAD)
   ├── /api/company-interview/* (paginated 11,873-question bank + session/eval routes)
-  ├── LLM Router + QuotaGuard (Groq / Gemini / OpenRouter + Redis/Supabase caps)
+  ├── LLM Router + QuotaGuard (SPOKEN_BARS_RUBRIC + low-TPM bypass + Redis/Supabase caps)
   └── Supabase Postgres (Auth + RLS) & Redis / Upstash
 ```
 
@@ -71,7 +71,7 @@ Backend API (Node.js 22 + Express 4)
 
 ## Metrics & Benchmark Results
 
-All metrics below are measured directly from the repository and commit [`f83c05aa0`](https://github.com/panchanansahoo/PrepLoop/commit/f83c05aa0) (December 2026).
+All asset, bundle, and streaming benchmarks below were measured on commit [`f83c05aa0`](https://github.com/panchanansahoo/PrepLoop/commit/f83c05aa0); repository footprint counts reflect `HEAD` ([`027b78ae3`](https://github.com/panchanansahoo/PrepLoop/commit/027b78ae3), December 2026).
 
 ### 1. Asset & Codebase Optimization Results
 
@@ -103,8 +103,8 @@ Removed dead files in detail:
 | Pre-generated anchor questions (`pregeneratedInterviewQuestions.json`) | **108** questions |
 | Static audio assets (`frontend/public/audio/`) | **217** files (`10.53 MB`) |
 | Optimized avatar clips (`frontend/public/avatars/`) | **6** files (`2.78 MB`: 3 female speaking, 1 female listening, 1 male speaking, 1 male listening) |
-| Backend test files (`backend/tests/`) | **136** files |
-| Frontend test files (`frontend/src/`, `frontend/tests/`) | **100** files |
+| Backend test files (`backend/tests/`) | **137** files |
+| Frontend test files (`frontend/src/`, `frontend/tests/`) | **106** files (`101` unit, `5` Playwright E2E) |
 
 ### 3. Production Build & Bundle Budget
 
@@ -129,6 +129,11 @@ Removed dead files in detail:
 | Frontend: `useInterviewTimers`, `useInterviewSession.reliability`, `useVoiceAI`, `bargeIn`, `streamAudioPlayback` | `5 / 5` | **26 / 26** |
 | Frontend: `spokenCommands`, `pregeneratedAudioManifest` | `2 / 2` | **9 / 9** |
 | Stale reference sweep (removed dead APIs/flags across `frontend/src` & `backend`) | — | **0 stale refs** |
+
+**Tests added since `f83c05aa0` (not included in the batch totals above):**
+- `backend/tests/unit/voiceRoutes.test.js` — offline unit tests for `/tts-stream` chunked streaming, fallbacks, `/tts`, `/pre-warm`, and removal of `/tts-fast` and `/backchannel-clips` ([`b80f0b55b`](https://github.com/panchanansahoo/PrepLoop/commit/b80f0b55b)).
+- `frontend/src/utils/interviewSessionError.test.js` — unit tests for the extracted `buildInterviewSessionError()` helper ([`3d38b5c40`](https://github.com/panchanansahoo/PrepLoop/commit/3d38b5c40)).
+- Proactive `< 1500` TPM throttle and post-reset recovery test added to `backend/tests/unit/zeroCostFallbacksAndConcurrency.test.ts` ([`f5c24c5ae`](https://github.com/panchanansahoo/PrepLoop/commit/f5c24c5ae)).
 
 **Latest backend coverage snapshot (`backend/coverage/coverage-summary.json`):**
 
@@ -164,8 +169,10 @@ Measured against **20 unseen, leakage-free turns** with dual-human consensus (`G
 | Junior | `36.8` | `72.0` | `+35.3`\*\* | `6,860–8,089 ms`\* |
 | Struggling | `9.5` | `10.0` | `+0.5` | `6,856–7,989 ms`\* |
 
-*\*Free-tier TPM backoff:* Unthrottled calls complete in `387–962 ms`; sustained back-to-back calls hit a `~6.5–8.0 s` Groq free-tier TPM backoff plateau.
+*\*Free-tier TPM backoff:* Unthrottled calls complete in `387–962 ms`; sustained back-to-back calls hit a `~6.5–8.0 s` Groq free-tier TPM backoff plateau. In live turn scoring, `llmRouter.js` and `quotaGuard.js` now check `PROACTIVE_LOW_TPM_THRESHOLD` (default `1500` tokens) and route straight to Gemini/OpenRouter before hitting a `429` backoff ([`f5c24c5ae`](https://github.com/panchanansahoo/PrepLoop/commit/f5c24c5ae)).
 *\*\*Root-cause finding (no benchmark tampering):* Almost all remaining MAE (`+35.3` on T13–T16) comes from a **label/curve mismatch** — the eval comments assume `{C:3, D:2, Comm:3} = 58` under an older linear curve, whereas the current non-linear dampened curve maps `{3, 2, 3} → 37`, while factually accurate short textbook answers receive `C=4–5` from the LLM.
+
+> **Shared rubric:** Since [`ea143bdb1`](https://github.com/panchanansahoo/PrepLoop/commit/ea143bdb1), both `llmRouter.js` (preserving byte-identical static prompt-prefix caching) and `runBlindGradingValidation.js` import `SPOKEN_BARS_RUBRIC` from `backend/services/interviewAnswerEvaluator.js` so live scoring and blind validation cannot drift.
 
 ### 6. Live Edge TTS Streaming TTFB & Security Scan
 
@@ -237,6 +244,16 @@ GROQ_API_KEY=your_groq_key
 GEMINI_API_KEY=your_gemini_key
 OPENROUTER_API_KEY=your_openrouter_key
 
+# TTS provider chain & Kokoro-82M ONNX startup preload
+# Default order: elevenlabs,openai,edge,groq,kokoro
+# Low-RAM hosts (e.g. Render Free 512 MB): edge,groq with preload disabled
+# High-RAM hosts (unify live voice with pre-generated Kokoro clips): kokoro,edge,groq
+TTS_PROVIDER_ORDER=edge,groq
+ENABLE_KOKORO_PRELOAD=false
+
+# Proactive LLM TPM headroom threshold before bypassing Groq (default: 1500 tokens)
+PROACTIVE_LOW_TPM_THRESHOLD=1500
+
 # Redis / Distributed Quotas (optional — falls back to in-memory)
 REDIS_URL=redis://localhost:6379
 UPSTASH_REDIS_REST_URL=your_upstash_url
@@ -280,8 +297,8 @@ VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
 
 ### Supported Deployment Path
 
-- **Frontend:** Vercel (`frontend/vercel.json`)
-- **Backend:** Render or equivalent Node 22 service (`render.yaml`)
+- **Frontend:** Vercel (`frontend/vercel.json`, region `sin1`, immutable cache headers for `/assets/` and `/audio/`)
+- **Backend:** Render or equivalent Node 22 service (`render.yaml`, defaults to `TTS_PROVIDER_ORDER=edge,groq` and `ENABLE_KOKORO_PRELOAD=false` to avoid OOM on 512 MB Free instances)
 - **Database & Auth:** Supabase Postgres with Row Level Security (RLS)
 - **Scheduled Maintenance:** `.github/workflows/maintenance-retention.yml` (`cleanup_interview_retention`)
 
@@ -296,7 +313,7 @@ Routes are modularized under `/api`, protected by Helmet, rate limiters, CSRF do
 
 - **Auth & Users:** `/api/auth`, `/api/user`, `/api/activity`, `/api/admin`
 - **Interviews:** `/api/company-interview`, `/api/interview-suite`, `/api/real-interview`, `/api/fresher-interview`, `/api/hr`
-- **Voice:** `/api/voice` (`POST /tts`, `POST /tts-stream` [chunked], `POST /stt`, `POST /stt-chunk`, `POST /analyze-answer`, `GET /static-reactions`)
+- **Voice:** `/api/voice` (`POST /tts`, `POST /tts-stream` [chunked], `POST /pre-warm`, `POST /stt`, `POST /stt-chunk`, `POST /analyze-answer`, `GET /static-reactions`)
 - **Practice & Prep:** `/api/dsa`, `/api/system-design`, `/api/practice`
 - **AI Coaching:** `/api/ai`, `/api/ai-features`, `/api/coach`, `/api/copilot`, `/api/improvement-plan`
 - **Career Tools:** `/api/resume`, `/api/portfolio`, `/api/jobs`, `/api/career-analytics`
@@ -317,8 +334,8 @@ Routes are modularized under `/api`, protected by Helmet, rate limiters, CSRF do
 
 ## Known Limitations & Roadmap
 
-- **Voice engine split:** Pre-generated anchor clips use Kokoro-82M while live dynamic follow-ups stream via Edge Neural TTS; unify on a single engine to eliminate subtle mid-round voice shifts.
-- **Large modules queued for decomposition:** `useInterviewSession.js`, `useVoiceAI.js`, `AIInterviewPage.css`, and `CompanyInterview.jsx` remain large and are being split incrementally (starting with `useInterviewPersistence` and `useInterviewTimers`).
+- **Voice engine split:** Pre-generated anchor clips use Kokoro-82M while default live dynamic follow-ups stream via Edge Neural TTS. High-RAM hosts can unify voices by setting `TTS_PROVIDER_ORDER=kokoro,edge,groq` and `ENABLE_KOKORO_PRELOAD=true`; low-RAM hosts (such as Render Free at 512 MB) keep `TTS_PROVIDER_ORDER=edge,groq` and `ENABLE_KOKORO_PRELOAD=false` to avoid OOM crashes.
+- **Large modules queued for decomposition:** `useInterviewSession.js`, `useVoiceAI.js`, `AIInterviewPage.css`, and `CompanyInterview.jsx` remain large and are being split incrementally (`useInterviewTimers` and `frontend/src/utils/interviewSessionError.js` have been extracted; `useInterviewPersistence` is next).
 - **Parallel backend interview stacks:** Consolidating `interview-enhanced.js`, `interview-suite.js`, `fresher-interview.js`, and `realtimeInterviewService.js` onto one shared core engine.
 - **Male avatar variety:** Male currently has `1` speaking clip (`male/speaking-1.mp4`) vs. `3` rotating clips for female.
 - **Free-tier LLM/TTS limits:** Concurrent cohort traffic can hit Groq TPM or Edge WebSocket rate limits without a paid tier or dedicated TTS host.
