@@ -82,6 +82,16 @@ class PerformanceMonitor {
     };
   }
 
+  reset() {
+    this.metrics = {
+      requests: new Map(),
+      cache: { hits: 0, misses: 0, sets: 0 },
+      errors: 0,
+      slowRequests: 0,
+    };
+    this.startTime = Date.now();
+  }
+
   _genId() {
     return `pm_${Date.now()}_${crypto.randomBytes(5).toString('hex')}`;
   }

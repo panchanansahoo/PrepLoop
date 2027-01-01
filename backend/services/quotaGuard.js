@@ -24,6 +24,23 @@ import { getUpstashRedisClient } from '../config/upstashRedis.js';
 
 const logger = createLogger('quota-guard');
 
+function createBoundedCounterMap(maxEntries = 10_000) {
+  const map = new Map();
+  const originalSet = map.set.bind(map);
+  map.set = (key, value) => {
+    if (map.has(key)) {
+      map.delete(key);
+    } else if (map.size >= maxEntries) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey !== undefined) {
+        map.delete(oldestKey);
+      }
+    }
+    return originalSet(key, value);
+  };
+  return map;
+}
+
 export const DEGRADATION_MODES = {
   NORMAL: 'normal',
   LITE: 'lite',
@@ -183,11 +200,11 @@ class QuotaGuard {
     // Provider-specific usage counters
     this.providerCounters = {};
     // Per-user tracking: Map<userId, { interviews, turns, dateKey }>
-    this.userCounters = new Map();
+    this.userCounters = createBoundedCounterMap(10_000);
     // Per-IP tracking for authenticated users: Map<ip, { interviews, turns, dateKey }>
-    this.ipCounters = new Map();
+    this.ipCounters = createBoundedCounterMap(10_000);
     // Separate per-IP tracking for unauthenticated guests so NAT traffic doesn't pool with auth users
-    this.guestIpCounters = new Map();
+    this.guestIpCounters = createBoundedCounterMap(10_000);
     this._bootLoaded = false;
 
     // Provider server reset telemetry: { remainingTokens, limitTokens, remainingRequests, resetTokens, resetRequests, lastSyncAt }

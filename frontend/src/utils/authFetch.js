@@ -4,6 +4,43 @@ import { API_URL } from '../config/api';
 
 const DEFAULT_TIMEOUT_MS = 90_000;
 const CSRF_TIMEOUT_MS = 5_000;
+let csrfTokenCache = null;
+let csrfTokenPromise = null;
+
+function readCsrfCookie() {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie.match(/(?:^|;\s*)__csrf_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+async function getCsrfToken(timeoutMs) {
+  const cookieToken = readCsrfCookie();
+  if (cookieToken) {
+    csrfTokenCache = cookieToken;
+    return cookieToken;
+  }
+  if (csrfTokenCache) return csrfTokenCache;
+
+  if (!csrfTokenPromise) {
+    csrfTokenPromise = fetchWithTimeout(
+      '/api/csrf-token',
+      { credentials: 'include' },
+      Math.min(CSRF_TIMEOUT_MS, timeoutMs || CSRF_TIMEOUT_MS),
+    )
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = await res.json();
+        csrfTokenCache = data?.csrfToken || null;
+        return csrfTokenCache;
+      })
+      .catch(() => null)
+      .finally(() => {
+        csrfTokenPromise = null;
+      });
+  }
+
+  return csrfTokenPromise;
+}
 
 async function fetchWithTimeout(url, init, timeoutMs) {
   // Callers that manage their own AbortController keep full control.
@@ -40,16 +77,7 @@ export async function authFetch(url, options = {}) {
   const method = String(fetchOptions.method || 'GET').toUpperCase();
   let csrfToken = null;
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    try {
-      const csrfResponse = await fetchWithTimeout(
-        '/api/csrf-token',
-        { credentials: 'include' },
-        Math.min(CSRF_TIMEOUT_MS, timeoutMs || CSRF_TIMEOUT_MS),
-      );
-      if (csrfResponse.ok) csrfToken = (await csrfResponse.json()).csrfToken;
-    } catch {
-      // Bearer-token requests remain valid without CSRF; cookie requests fail explicitly at the API.
-    }
+    csrfToken = await getCsrfToken(timeoutMs);
   }
   // Merge caller-provided headers on top of the default auth headers.
   const headers = {

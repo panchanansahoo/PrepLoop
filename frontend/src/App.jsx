@@ -146,10 +146,28 @@ function AdminRoute({ children }) {
   return children;
 }
 
+function isJwtExpired(token) {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload?.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 function HRRoute({ children }) {
   const hrToken = localStorage.getItem('hr_token');
   const hrUser = localStorage.getItem('hr_user');
-  if (!hrToken || !hrUser) {
+  if (!hrToken || !hrUser || isJwtExpired(hrToken)) {
+    localStorage.removeItem('hr_token');
+    localStorage.removeItem('hr_user');
     return <Navigate to="/hr/login" replace />;
   }
   return children;

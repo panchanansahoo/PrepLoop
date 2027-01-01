@@ -24,21 +24,30 @@ const authenticatedRoutes = [
   '/history',
   '/wallet',
   '/company-prep',
-  '/settings',
+  '/dashboard/settings',
 ];
 
 const AXE_RULES = [
   'aria-allowed-attr',
+  'aria-required-children',
+  'aria-required-parent',
+  'aria-roles',
   'aria-valid-attr',
   'button-name',
+  'bypass',
+  'color-contrast',
   'document-title',
   'duplicate-id',
+  'focus-order-semantics',
+  'heading-order',
   'html-has-lang',
   'image-alt',
   'label',
   'landmark-one-main',
   'link-name',
+  'meta-viewport',
   'nested-interactive',
+  'region',
 ];
 
 test.describe('Accessibility and mobile layout', () => {

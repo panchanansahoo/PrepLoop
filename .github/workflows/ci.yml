@@ -73,7 +73,7 @@ jobs:
         run: npm run type-check --prefix backend
 
       - name: Backend lint
-        run: npm run lint --prefix backend
+        run: npm run lint --prefix backend -- --max-warnings=0
 
       - name: Backend tests
         timeout-minutes: 10
@@ -135,7 +135,7 @@ jobs:
         run: npm ci --prefix frontend
 
       - name: Frontend type check
-        run: ./packages/contracts/node_modules/.bin/tsc --noEmit -p frontend/tsconfig.json
+        run: npm run type-check --prefix frontend
 
       - name: Frontend lint
         run: npm run lint --prefix frontend -- --max-warnings=70

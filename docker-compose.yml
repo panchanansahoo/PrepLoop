@@ -3,7 +3,7 @@
 # =============================================================================
 # Production runs on:
 #   Frontend: Vercel (free)
-#   Backend:  Koyeb (free)
+#   Backend:  Render (free)
 #   Cache:    Upstash Redis (free, cloud-hosted)
 #   Database: Supabase PostgreSQL (free)
 #
@@ -40,8 +40,6 @@ services:
       - ADMIN_EMAILS=${ADMIN_EMAILS:-admin@preploop.local}
       # Local dev: use Docker Redis. Production: use UPSTASH_REDIS_REST_URL instead.
       - REDIS_URL=redis://:devredispassword@redis:6379
-    volumes:
-      - ./voices:/app/voices:ro
     networks:
       - preploop-network
     healthcheck:

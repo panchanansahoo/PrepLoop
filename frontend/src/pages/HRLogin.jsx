@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Briefcase, Mail, Lock, User, Building, Award, ChevronRight, Eye, EyeOff } from 'lucide-react';
 
-import { API_URL } from '../config/api.js';
+import apiClient from '../utils/apiClient.js';
 
 export default function HRLogin() {
   const navigate = useNavigate();
@@ -25,14 +25,14 @@ export default function HRLogin() {
         ? { email: form.email, password: form.password }
         : form;
 
-      const res = await fetch(`${API_URL}${endpoint}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+      const res = await apiClient.post(endpoint, body, {
+        skipAuthRefresh: true,
+        skipRetry: true,
+        validateStatus: () => true,
       });
 
-      const data = await res.json();
-      if (!res.ok) {
+      const data = res?.data || {};
+      if (res.status < 200 || res.status >= 300) {
         setError(data.error || 'Something went wrong');
         setLoading(false);
         return;

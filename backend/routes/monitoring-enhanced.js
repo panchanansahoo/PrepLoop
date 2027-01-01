@@ -11,109 +11,28 @@ import performanceMonitor from '../utils/performanceMonitor.js';
 const router = express.Router();
 const logger = createLogger('monitoring');
 
-// System metrics tracking
-const metrics = {
-  requests: {
-    total: 0,
-    success: 0,
-    errors: 0,
-    byEndpoint: new Map(),
-  },
-  performance: {
-    avgResponseTime: 0,
-    p95ResponseTime: 0,
-    p99ResponseTime: 0,
-    responseTimes: [],
-  },
-  errors: {
-    total: 0,
-    byType: new Map(),
-    recent: [],
-  },
-};
-
-const getAlertSummary = () => {
-  const total = metrics.requests.total;
-  const errorRate = total > 0 ? metrics.requests.errors / total : 0;
+// Derive alert summary directly from the active performanceMonitor
+const getAlertSummary = (runtime) => {
+  const total = runtime?.requests?.total || 0;
+  const errorRate = total > 0 ? (runtime.errors || 0) / total : 0;
+  const avgResponseMs = runtime?.requests?.avgResponseMs || 0;
   const alerts = [];
-  const p95 = metrics.performance.p95ResponseTime || 0;
   const errorRateThreshold = Number(process.env.MONITORING_ERROR_RATE_THRESHOLD || 0.05);
   const p95Threshold = Number(process.env.MONITORING_P95_MS_THRESHOLD || 2000);
 
   if (errorRate >= errorRateThreshold) {
     alerts.push({ code: 'HIGH_ERROR_RATE', severity: 'critical', value: errorRate, threshold: errorRateThreshold });
   }
-  if (p95 >= p95Threshold) {
-    alerts.push({ code: 'HIGH_P95_LATENCY', severity: 'warning', value: p95, threshold: p95Threshold });
+  if (avgResponseMs >= p95Threshold) {
+    alerts.push({ code: 'HIGH_AVG_LATENCY', severity: 'warning', value: avgResponseMs, threshold: p95Threshold });
   }
 
   return {
     status: alerts.some((alert) => alert.severity === 'critical') ? 'critical' : alerts.length ? 'warning' : 'healthy',
     errorRate,
-    p95ResponseTimeMs: p95,
+    avgResponseTimeMs: avgResponseMs,
     alerts,
   };
-};
-
-// Track request metrics
-export const trackRequest = (req, res, duration) => {
-  metrics.requests.total++;
-  
-  if (res.statusCode >= 200 && res.statusCode < 400) {
-    metrics.requests.success++;
-  } else {
-    metrics.requests.errors++;
-  }
-
-  // Track by endpoint (bounded to prevent memory leaks on 404/random-path scans)
-  const MAX_ENDPOINT_METRICS = 500;
-  const endpoint = req.route?.path ? `${req.method} ${req.route.path}` : `${req.method} ${req.path}`;
-  if (!metrics.requests.byEndpoint.has(endpoint) && metrics.requests.byEndpoint.size >= MAX_ENDPOINT_METRICS) {
-    const oldestEndpoint = metrics.requests.byEndpoint.keys().next().value;
-    if (oldestEndpoint !== undefined) {
-      metrics.requests.byEndpoint.delete(oldestEndpoint);
-    }
-  }
-  const endpointStats = metrics.requests.byEndpoint.get(endpoint) || { count: 0, avgTime: 0 };
-  endpointStats.count++;
-  endpointStats.avgTime = (endpointStats.avgTime * (endpointStats.count - 1) + duration) / endpointStats.count;
-  // Refresh LRU insertion order
-  metrics.requests.byEndpoint.delete(endpoint);
-  metrics.requests.byEndpoint.set(endpoint, endpointStats);
-
-  // Track response times
-  metrics.performance.responseTimes.push(duration);
-  if (metrics.performance.responseTimes.length > 1000) {
-    metrics.performance.responseTimes.shift();
-  }
-
-  // Calculate percentiles
-  const sorted = [...metrics.performance.responseTimes].sort((a, b) => a - b);
-  metrics.performance.avgResponseTime = sorted.reduce((a, b) => a + b, 0) / sorted.length;
-  metrics.performance.p95ResponseTime = sorted[Math.floor(sorted.length * 0.95)];
-  metrics.performance.p99ResponseTime = sorted[Math.floor(sorted.length * 0.99)];
-};
-
-// Track errors
-export const trackError = (error, context = {}) => {
-  metrics.errors.total++;
-  
-  const errorType = error.name || 'UnknownError';
-  const count = metrics.errors.byType.get(errorType) || 0;
-  metrics.errors.byType.set(errorType, count + 1);
-
-  metrics.errors.recent.push({
-    type: errorType,
-    message: error.message,
-    timestamp: new Date().toISOString(),
-    context,
-  });
-
-  if (metrics.errors.recent.length > 50) {
-    metrics.errors.recent.shift();
-  }
-
-  logger.error('Error tracked', { error: error.message, context });
 };
 
 // GET /api/monitoring/health - Comprehensive health check (admin-only)
@@ -195,37 +114,27 @@ router.get('/health', authenticateToken, requireAdmin, async (req, res) => {
 // GET /api/monitoring/metrics - Performance metrics
 router.get('/metrics', authenticateToken, requireAdmin, (req, res) => {
   try {
-    const topEndpoints = Array.from(metrics.requests.byEndpoint.entries())
-      .sort((a, b) => b[1].count - a[1].count)
-      .slice(0, 10)
-      .map(([endpoint, stats]) => ({ endpoint, ...stats }));
-
-    const errorsByType = Array.from(metrics.errors.byType.entries())
-      .map(([type, count]) => ({ type, count }))
-      .sort((a, b) => b.count - a.count);
+    const runtime = performanceMonitor.getMetrics();
+    const total = runtime?.requests?.total || 0;
+    const errors = runtime?.errors || 0;
+    const success = Math.max(0, total - errors);
 
     res.json({
       requests: {
-        total: metrics.requests.total,
-        success: metrics.requests.success,
-        errors: metrics.requests.errors,
-        successRate: metrics.requests.total > 0 
-          ? ((metrics.requests.success / metrics.requests.total) * 100).toFixed(2) + '%'
-          : '0%',
-        topEndpoints,
+        total,
+        success,
+        errors,
+        successRate: total > 0 ? ((success / total) * 100).toFixed(2) + '%' : '0%',
       },
       performance: {
-        avgResponseTime: `${Math.round(metrics.performance.avgResponseTime)}ms`,
-        p95ResponseTime: `${Math.round(metrics.performance.p95ResponseTime)}ms`,
-        p99ResponseTime: `${Math.round(metrics.performance.p99ResponseTime)}ms`,
+        avgResponseTime: `${Math.round(runtime?.requests?.avgResponseMs || 0)}ms`,
+        slowRequests: runtime?.slowRequests || 0,
       },
       errors: {
-        total: metrics.errors.total,
-        byType: errorsByType,
-        recent: metrics.errors.recent.slice(-10),
+        total: errors,
       },
-      runtime: performanceMonitor.getMetrics(),
-      alerts: getAlertSummary(),
+      runtime,
+      alerts: getAlertSummary(runtime),
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
@@ -264,24 +173,7 @@ router.get('/cache', authenticateToken, requireAdmin, async (req, res) => {
 
 // POST /api/monitoring/reset - Reset metrics (admin only)
 router.post('/reset', authenticateToken, requireAdmin, (req, res) => {
-  metrics.requests = {
-    total: 0,
-    success: 0,
-    errors: 0,
-    byEndpoint: new Map(),
-  };
-  metrics.performance = {
-    avgResponseTime: 0,
-    p95ResponseTime: 0,
-    p99ResponseTime: 0,
-    responseTimes: [],
-  };
-  metrics.errors = {
-    total: 0,
-    byType: new Map(),
-    recent: [],
-  };
-
+  performanceMonitor.reset();
   logger.info('Metrics reset');
   res.json({ message: 'Metrics reset successfully' });
 });

@@ -43,6 +43,8 @@ spec:
         image: preploop/backend:latest
         securityContext:
           runAsNonRoot: true
+          runAsUser: 1001
+          runAsGroup: 1001
           allowPrivilegeEscalation: false
           capabilities:
             drop: ["ALL"]
@@ -114,6 +116,8 @@ spec:
           value: "http://preploop-backend-service:5000"
         securityContext:
           runAsNonRoot: true
+          runAsUser: 101
+          runAsGroup: 101
           allowPrivilegeEscalation: false
           capabilities:
             drop: ["ALL"]

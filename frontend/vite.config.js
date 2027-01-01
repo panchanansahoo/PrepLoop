@@ -166,8 +166,6 @@ export default defineConfig({
         'src/test/**',
         'src/main.jsx',
         'src/examples/**',
-        'src/components/AnalyticsDashboard.jsx',
-        'src/components/LoadingAnimationDemo.jsx',
         'src/utils/lazyLoading.js',
         'src/utils/lazyLoad.jsx',
       ],

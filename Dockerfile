@@ -38,7 +38,7 @@ CMD ["sh", "-c", "envsubst '${BACKEND_UPSTREAM}' < /etc/nginx/nginx.conf.templat
 FROM node:22-alpine AS backend
 
 # SECURITY & PROCESS: Install tini init and create non-root user
-RUN apk add --no-cache tini && addgroup -S appgroup && adduser -S appuser -G appgroup
+RUN apk add --no-cache tini && addgroup -g 1001 -S appgroup && adduser -u 1001 -S appuser -G appgroup
 
 WORKDIR /app
 # Copy built contracts into workspace
