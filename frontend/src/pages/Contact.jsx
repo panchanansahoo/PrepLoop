@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Mail, MessageSquare, MapPin, Send, Linkedin, Github, Twitter, Loader } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
-import { API_URL } from '../config/api.js';
+import apiClient from '../utils/apiClient.js';
 
 
 export default function Contact() {
@@ -28,15 +28,13 @@ export default function Contact() {
         e.preventDefault();
         setSending(true);
         try {
-            const response = await fetch(`${API_URL}/api/contact`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(formData)
+            const response = await apiClient.post('/api/contact', formData, {
+                skipAuthRefresh: true,
+                skipRetry: true,
+                validateStatus: () => true,
             });
 
-            if (response.ok) {
+            if (response.status >= 200 && response.status < 300) {
                 setSubmittedEmail(formData.email);
                 setSubmitted(true);
                 setFormData({ name: '', email: '', subject: '', message: '' });

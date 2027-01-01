@@ -2,7 +2,21 @@ import mammoth from 'mammoth';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const pdf = require('pdf-parse');
+let cachedPdfParse = null;
+
+/**
+ * Lazily loads `pdf-parse` once on first PDF request instead of paying
+ * synchronous load cost at server startup across multiple route modules.
+ *
+ * @param {Buffer} buffer
+ * @returns {Promise<{ text?: string, numpages?: number }>}
+ */
+export function parsePdfBuffer(buffer) {
+  if (!cachedPdfParse) {
+    cachedPdfParse = require('pdf-parse');
+  }
+  return cachedPdfParse(buffer);
+}
 
 /**
  * Strips ASCII/C0/C1 control characters from raw binary buffer fallback,
@@ -51,7 +65,7 @@ export async function extractResumeText(fileBuffer, mimeType = '', filename = ''
 
   if (isPdf) {
     try {
-      const data = await pdf(fileBuffer);
+      const data = await parsePdfBuffer(fileBuffer);
       extractedText = (data.text || '').trim();
       pageCount = typeof data.numpages === 'number' ? data.numpages : null;
 

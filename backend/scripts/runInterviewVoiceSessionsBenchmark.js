@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import interactionRouter, { scoreDistributionStats } from '../routes/company-interview/interaction.js';
 import evaluationRouter from '../routes/company-interview/evaluation.js';
+import { getSemanticSilenceThreshold } from '../../frontend/src/pages/aiInterviewTiming.js';
 
 // Setup isolated benchmark server
 const app = express();
@@ -57,16 +58,8 @@ async function postJson(endpointPath, body) {
   }
 }
 
-// Semantic silence threshold calculator (matching frontend aiInterviewTiming.js)
-function getSemanticSilenceThreshold({ stage = 'Technical', wordCount = 10, text = '' } = {}) {
-  const isExplicitConclusion = /(?:that(?:'s| is) all|thank you|that(?:'s| is) my answer|that covers it|done)\.?$/i.test(text.trim());
-  if (isExplicitConclusion) return 1500;
-
-  if (stage === 'Technical' || stage === 'DSA / Coding' || stage === 'System Design') {
-    return wordCount < 15 ? 2500 : 2000;
-  }
-  return wordCount < 15 ? 2200 : 1800;
-}
+// getSemanticSilenceThreshold is imported directly from frontend/src/pages/aiInterviewTiming.js
+// to guarantee the benchmark stays in sync with production turn-detection thresholds.
 
 // 5 Persona Profiles covering the entire 0-100 rubric range
 const CANDIDATE_PERSONAS = [

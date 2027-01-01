@@ -33,14 +33,14 @@ const FAST_XSS_CHAR_CHECK = /[<>:=(]/;
 function sanitizeString(input) {
   if (typeof input !== 'string') return input;
   if (!FAST_XSS_CHAR_CHECK.test(input)) return input;
-  
+
   let sanitized = input;
-  
+
   // Remove dangerous XSS patterns (script tags, event handlers, etc.)
   XSS_PATTERNS.forEach(pattern => {
     sanitized = sanitized.replace(pattern, '');
   });
-  
+
   // SECURITY FIX (M1): Removed HTML entity encoding (&amp;, &lt;, etc.)
   // Input encoding was corrupting user-submitted code, search queries, and
   // names with special characters. HTML encoding must be done at the
@@ -49,7 +49,7 @@ function sanitizeString(input) {
   // NOTE (B-09): .trim() intentionally removed from global sanitizer to avoid
   // mutating code submissions that rely on leading/trailing whitespace
   // (e.g. Python indentation). Individual routes trim where appropriate.
-  
+
   return sanitized;
 }
 
@@ -173,11 +173,11 @@ function sanitizeHTML(input) {
  */
 function sanitizeObject(obj, allowHTML = false) {
   if (obj === null || obj === undefined) return obj;
-  
+
   if (Array.isArray(obj)) {
     return obj.map(item => sanitizeObject(item, allowHTML));
   }
-  
+
   if (typeof obj === 'object') {
     const sanitized = {};
     for (const [key, value] of Object.entries(obj)) {
@@ -185,11 +185,11 @@ function sanitizeObject(obj, allowHTML = false) {
     }
     return sanitized;
   }
-  
+
   if (typeof obj === 'string') {
     return allowHTML ? sanitizeHTML(obj) : sanitizeString(obj);
   }
-  
+
   return obj;
 }
 
@@ -218,7 +218,7 @@ function matchesPathPrefix(url, prefix) {
 export function sanitizeInput(options = {}) {
   const { allowHTML = false, skipPaths = [] } = options;
   const allSkipPaths = Array.from(new Set([...CODE_SUBMISSION_SKIP_PATHS, ...skipPaths]));
-  
+
   return (req, res, next) => {
     try {
       const url = (req.originalUrl || req.url || '').split('?')[0];

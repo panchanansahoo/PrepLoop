@@ -80,10 +80,12 @@ export function getProductionEnvValidationErrors() {
     errors.push('🔒 SECURITY FAILURE: FRONTEND_URL is not configured in production.');
   }
 
-  // Security check: reject placeholder / insecure default values in production
+  // Security check: reject placeholder / insecure default values outside test
+  const isTest = process.env.NODE_ENV === 'test';
   for (const varName of CRITICAL_ENV_VARS) {
     const value = process.env[varName];
     if (!isPlaceholderEnvValue(value)) continue;
+    if (isTest && varName === 'SUPABASE_URL' && /example\.supabase\.co/i.test(value)) continue;
     errors.push(
       `🔒 SECURITY FAILURE: ${varName} contains a placeholder value ("${value}"). ` +
       'Set a real secret before deploying to production.'

@@ -113,14 +113,12 @@ export function useRealTimeJobs(query = 'software developer', options = {}) {
       ws.onerror = (err) => {
         console.error('WebSocket error:', err);
         setError('WebSocket connection failed');
-        // Fallback to polling
-        startPolling();
+        // Let onclose handle the single polling fallback to avoid duplicate timers.
       };
 
       ws.onclose = () => {
         console.log('WebSocket disconnected');
         wsRef.current = null;
-        // Fallback to polling
         startPolling();
       };
 

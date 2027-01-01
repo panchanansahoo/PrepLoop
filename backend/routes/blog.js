@@ -1,14 +1,11 @@
 import express from 'express';
-import { createRequire } from 'module';
 import { supabaseAdmin } from '../db/supabaseClient.js';
 import multer from 'multer';
 import sanitizeHtml from 'sanitize-html';
 import { authenticateToken, requireAdmin } from '../middleware/auth.ts';
 import { requireValidFileSignature, uploadEndpointsLimiter } from '../middleware/uploadProtection.js';
 import { sanitizeHTML, sanitizeString } from '../middleware/sanitization.js';
-
-const require = createRequire(import.meta.url);
-const pdf = require('pdf-parse');
+import { parsePdfBuffer } from '../services/resumeTextExtractor.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -321,7 +318,7 @@ router.get('/public/posts/:slug', async (req, res) => {
 router.post('/parse-pdf', authenticateToken, requireAdmin, uploadEndpointsLimiter, upload.single('pdf'), requireValidFileSignature(['pdf']), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No PDF file uploaded' });
-    const data = await pdf(req.file.buffer);
+    const data = await parsePdfBuffer(req.file.buffer);
     res.json({ text: data.text });
   } catch (error) {
     console.error('PDF Parse Error:', error);

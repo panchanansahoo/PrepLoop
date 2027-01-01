@@ -35,8 +35,15 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: |
+            packages/contracts/package-lock.json
             backend/package-lock.json
             frontend/package-lock.json
+
+      - name: Contracts audit (must have 0 critical/high)
+        run: |
+          cd packages/contracts
+          npm ci --ignore-scripts
+          npm audit --omit=dev --audit-level=high
 
       - name: Backend audit (must have 0 critical/high)
         run: |

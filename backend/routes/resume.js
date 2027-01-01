@@ -1,6 +1,5 @@
 import express from 'express';
 import Groq from 'groq-sdk';
-import { createRequire } from 'module';
 import { ResumeGapAnalysisRequestSchema } from '@preploop/contracts/jobs';
 import { authenticateToken } from '../middleware/auth.ts';
 import { validateBody } from '../middleware/validateZod.js';
@@ -14,14 +13,11 @@ import { usageQuota } from '../middleware/usageQuota.ts';
 import { sanitizeDocumentForPrompt, fenceUntrustedContent } from '../utils/promptInjectionGuard.js';
 import multer from 'multer';
 
-import { extractResumeText } from '../services/resumeTextExtractor.js';
+import { extractResumeText, parsePdfBuffer } from '../services/resumeTextExtractor.js';
 import { redactResumeText, rehydrateResumeJson } from '../services/resumeRedactor.js';
 import { parseResumeHeuristic } from '../services/resumeSectionSplitter.js';
 import { runDeterministicChecks } from '../services/resumeDeterministicEngine.js';
 import { verifyAISuggestion, buildResumeVocabulary } from '../services/resumeFabricationGuard.js';
-
-const require = createRequire(import.meta.url);
-const pdf = require('pdf-parse');
 
 // Multer memory storage for resume uploads
 const resumeUploader = multer({
@@ -1047,7 +1043,7 @@ router.post('/import-linkedin', authenticateToken, uploadEndpointsLimiter, resum
     if (req.file) {
       if (req.file.mimetype === 'application/pdf' || /\.pdf$/i.test(req.file.originalname || '')) {
         try {
-          const data = await pdf(req.file.buffer);
+          const data = await parsePdfBuffer(req.file.buffer);
           text = data.text;
         } catch (_pdfErr) {
           return res.status(422).json({

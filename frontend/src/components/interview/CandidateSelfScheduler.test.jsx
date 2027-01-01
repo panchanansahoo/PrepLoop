@@ -3,6 +3,12 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import CandidateSelfScheduler from './CandidateSelfScheduler';
 
+vi.mock('../../utils/apiClient.js', () => ({
+  default: {
+    post: vi.fn().mockRejectedValue(new Error('standalone test fallback')),
+  },
+}));
+
 describe('CandidateSelfScheduler (Calendly-style Slot Picker)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

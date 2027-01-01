@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import apiClient from '../../utils/apiClient.js';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -152,17 +153,16 @@ export default function CandidateSelfScheduler({
 
       // Call API if endpoint exists, or provide mock confirmation
       try {
-        const res = await fetch(`/api/interview/feedback-portal/schedule/${token}/book`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        const res = await apiClient.post(
+          `/api/interview/feedback-portal/schedule/${token}/book`,
+          {
             slotTimestamp: selectedSlot.utcTimestamp,
             candidateTimezone: timezone,
-          }),
-        });
-        if (res.ok) {
-          const json = await res.json();
-          bookingResult = json.booking;
+          },
+          { skipAuthRefresh: true, skipRetry: true, validateStatus: () => true },
+        );
+        if (res.status >= 200 && res.status < 300) {
+          bookingResult = res.data?.booking;
         }
       } catch {
         // Fallback for standalone/mock usage

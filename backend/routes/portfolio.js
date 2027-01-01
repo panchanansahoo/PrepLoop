@@ -38,7 +38,6 @@ const upload = multer({
   },
 });
 const require = createRequire(import.meta.url);
-const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
 
 const router = express.Router();
@@ -90,7 +89,8 @@ router.post('/profiles/import-resume', authenticateToken, uploadEndpointsLimiter
     try {
       const extension = String(req.file.originalname || '').toLowerCase().split('.').pop();
       if (req.file.mimetype === 'application/pdf' || extension === 'pdf') {
-        const parsed = await pdfParse(req.file.buffer);
+        const { parsePdfBuffer } = await import('../services/resumeTextExtractor.js');
+        const parsed = await parsePdfBuffer(req.file.buffer);
         resumeText = parsed.text || '';
       } else if (
         req.file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'

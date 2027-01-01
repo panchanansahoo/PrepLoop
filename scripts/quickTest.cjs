@@ -119,9 +119,9 @@ console.log(`   📈 Success Rate: ${((passed / (passed + failed)) * 100).toFixe
 if (failed === 0) {
   console.log('\n🎉 All integration tests passed!');
   console.log('\n📋 Next Steps:');
-  console.log('   1. Run full test suite: node scripts/testAllImprovements.js');
+  console.log('   1. Run full test suite: node scripts/testAllImprovements.cjs');
   console.log('   2. Review documentation: COMPLETE_IMPROVEMENTS_SUMMARY.md');
-  console.log('   3. Install improvements: node scripts/installImprovements.js');
+  console.log('   3. Install improvements: node scripts/installImprovements.cjs');
   console.log('   4. Start application: npm run dev\n');
 } else {
   console.log('\n⚠️  Some tests failed. Please review the output above.\n');

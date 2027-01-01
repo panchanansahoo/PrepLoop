@@ -73,7 +73,7 @@ npm run android
 
 | Variable | Description | Example |
 |----------|-------------|---------|
-| `EXPO_PUBLIC_API_URL` | Your PrepLoop backend URL | `https://preploop.azurewebsites.net` |
+| `EXPO_PUBLIC_API_URL` | Your PrepLoop backend URL | `https://preploop-v35a.onrender.com` |
 | `EXPO_PUBLIC_SUPABASE_URL` | Supabase project URL | Same as `VITE_SUPABASE_URL` in frontend `.env` |
 | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key | Same as `VITE_SUPABASE_ANON_KEY` in frontend `.env` |
 
