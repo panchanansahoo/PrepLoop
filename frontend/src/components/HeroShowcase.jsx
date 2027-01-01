@@ -139,11 +139,21 @@ export default function HeroShowcase() {
   /* ── Automated Demo Controllers ── */
   useEffect(() => {
     let timeouts = [];
+    let intervals = [];
 
-    // Helper to safely schedule
+    // Helper to safely schedule and prune completed timeout IDs
     const schedule = (fn, delay) => {
-      const id = setTimeout(fn, delay);
+      const id = setTimeout(() => {
+        timeouts = timeouts.filter((t) => t !== id);
+        fn();
+      }, delay);
       timeouts.push(id);
+      return id;
+    };
+
+    const scheduleInterval = (fn, delay) => {
+      const id = setInterval(fn, delay);
+      intervals.push(id);
       return id;
     };
 
@@ -167,7 +177,7 @@ export default function HeroShowcase() {
       const totalLen = CODE_FULL_TEXT.length;
       let currentLen = 0;
       const stepSize = 4; // characters per tick
-      const typingInterval = setInterval(() => {
+      const typingInterval = scheduleInterval(() => {
         currentLen += stepSize;
         if (currentLen >= totalLen) {
           setTypedCodeLength(totalLen);
@@ -183,7 +193,7 @@ export default function HeroShowcase() {
               // Then type the interviewer question
               const fullQ = 'What happens if the input list is empty?';
               let qLen = 0;
-              const qInterval = setInterval(() => {
+              const qInterval = scheduleInterval(() => {
                 qLen += 2;
                 if (qLen >= fullQ.length) {
                   setTypedInterviewerQ(fullQ);
@@ -192,14 +202,12 @@ export default function HeroShowcase() {
                   setTypedInterviewerQ(fullQ.slice(0, qLen));
                 }
               }, 30);
-              timeouts.push(qInterval);
             }, 600);
           }, 400);
         } else {
           setTypedCodeLength(currentLen);
         }
       }, 16);
-      timeouts.push(typingInterval);
     }
 
     // ── ROUND 03: SYSTEM DESIGN (Flow Packet Animation) ──
@@ -224,13 +232,12 @@ export default function HeroShowcase() {
       }, 1700);
 
       // Loop flow subtly
-      const loopInterval = setInterval(() => {
+      scheduleInterval(() => {
         setSysStep(0);
         schedule(() => setSysStep(1), 500);
         schedule(() => setSysStep(2), 1100);
         schedule(() => setSysStep(3), 1700);
       }, 3600);
-      timeouts.push(loopInterval);
     }
 
     // ── ROUND 04: BEHAVIOURAL Q&A TYPING ──
@@ -243,7 +250,7 @@ export default function HeroShowcase() {
       // Type interviewer Q1
       const q1 = BEHAVIOURAL_DIALOGUE.q1;
       let len1 = 0;
-      const int1 = setInterval(() => {
+      const int1 = scheduleInterval(() => {
         len1 += 3;
         if (len1 >= q1.length) {
           setTypedQ1(q1);
@@ -256,7 +263,7 @@ export default function HeroShowcase() {
               setIsUserTyping(false);
               const a1 = BEHAVIOURAL_DIALOGUE.a1;
               let lenA = 0;
-              const intA = setInterval(() => {
+              const intA = scheduleInterval(() => {
                 lenA += 4;
                 if (lenA >= a1.length) {
                   setTypedA1(a1);
@@ -266,7 +273,7 @@ export default function HeroShowcase() {
                   schedule(() => {
                     const q2 = BEHAVIOURAL_DIALOGUE.q2;
                     let len2 = 0;
-                    const int2 = setInterval(() => {
+                    const int2 = scheduleInterval(() => {
                       len2 += 3;
                       if (len2 >= q2.length) {
                         setTypedQ2(q2);
@@ -275,20 +282,17 @@ export default function HeroShowcase() {
                         setTypedQ2(q2.slice(0, len2));
                       }
                     }, 25);
-                    timeouts.push(int2);
                   }, 400);
                 } else {
                   setTypedA1(a1.slice(0, lenA));
                 }
               }, 20);
-              timeouts.push(intA);
             }, 600);
           }, 350);
         } else {
           setTypedQ1(q1.slice(0, len1));
         }
       }, 25);
-      timeouts.push(int1);
     }
 
     // ── ROUND 05: REPORT ──
@@ -302,6 +306,7 @@ export default function HeroShowcase() {
 
     return () => {
       timeouts.forEach(clearTimeout);
+      intervals.forEach(clearInterval);
     };
   }, [activeRound, demoKey]);
 

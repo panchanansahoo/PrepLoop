@@ -11,7 +11,7 @@
 
 // ── Thinking Delay ──────────────────────────────────────────────────
 // Returns a deterministic delay in ms that scales with answer length,
-// simulating the interviewer "reading" the response. Capped at 800 ms
+// simulating the interviewer "reading" the response. Capped at 900 ms
 // for snappy conversational feel.
 function stableDelayJitter(str) {
     let hash = 0;

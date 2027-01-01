@@ -116,8 +116,8 @@ export const trackError = (error, context = {}) => {
   logger.error('Error tracked', { error: error.message, context });
 };
 
-// GET /api/monitoring/health - Comprehensive health check
-router.get('/health', async (req, res) => {
+// GET /api/monitoring/health - Comprehensive health check (admin-only)
+router.get('/health', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const health = {
       status: 'healthy',
@@ -249,9 +249,9 @@ router.get('/security', authenticateToken, requireAdmin, (req, res) => {
 });
 
 // GET /api/monitoring/cache - Cache statistics
-router.get('/cache', authenticateToken, requireAdmin, (req, res) => {
+router.get('/cache', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    const apiCacheStats = getCacheStats();
+    const apiCacheStats = await getCacheStats();
     res.json({
       apiCache: apiCacheStats,
       timestamp: new Date().toISOString(),

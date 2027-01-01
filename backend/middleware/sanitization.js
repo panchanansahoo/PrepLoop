@@ -20,7 +20,7 @@ const XSS_PATTERNS = [
   /javascript:/gi,
   /vbscript:/gi,
   /expression\s*\(/gi,
-  /on\w+\s*=/gi,
+  /\bon(?:abort|animation\w+|auxclick|before\w+|blur|canplay\w*|change|click|close|contextmenu|copy|cut|dblclick|drag\w*|durationchange|emptied|ended|error|focus\w*|formdata|gotpointercapture|hashchange|input|invalid|key(?:down|press|up)|languagechange|load\w*|lostpointercapture|message\w*|mouse\w+|offline|online|pagehide|pageshow|paste|pause|play\w*|pointer\w+|popstate|progress|ratechange|rejectionhandled|reset|resize|scroll\w*|securitypolicyviolation|seek\w*|select\w*|slotchange|stalled|storage|submit|suspend|timeupdate|toggle|touch\w+|transition\w+|unhandledrejection|unload|volumechange|waiting|wheel)\s*=/gi,
 ];
 
 /**
@@ -200,13 +200,17 @@ function sanitizeObject(obj, allowHTML = false) {
 export const CODE_SUBMISSION_SKIP_PATHS = [
   '/payment/webhook',
   '/api/practice/submit',
-  '/api/practice/batch-execute',
+  '/api/practice/execute-batch',
   '/api/dsa/submit',
   '/api/dsa/run',
   '/api/code-review',
   '/practice/submit',
   '/dsa',
 ];
+
+function matchesPathPrefix(url, prefix) {
+  return url === prefix || url.startsWith(`${prefix}/`);
+}
 
 /**
  * Middleware to sanitize request body, query, and params
@@ -220,13 +224,19 @@ export function sanitizeInput(options = {}) {
       const url = (req.originalUrl || req.url || '').split('?')[0];
 
       // Fully skip sanitization for specific webhook endpoints
-      if (skipPaths.some(path => url.includes(path)) && url.includes('/payment/webhook')) {
+      const isWebhookSkip = skipPaths.some((path) => {
+        if (!matchesPathPrefix(path, '/payment/webhook') && !matchesPathPrefix(path, '/api/payment/webhook')) {
+          return false;
+        }
+        return matchesPathPrefix(url, path) || matchesPathPrefix(url, `/api${path}`) || matchesPathPrefix(req.path || '', path);
+      });
+      if (isWebhookSkip) {
         return next();
       }
 
       // Check if current route is a code submission endpoint where raw code syntax
       // (such as onload =, onclick =, expression(), <script>) must not be stripped
-      const isCodeSubmission = allSkipPaths.some(path => url.includes(path));
+      const isCodeSubmission = allSkipPaths.some(path => matchesPathPrefix(url, path));
 
       // Sanitize body (skip on code submission endpoints to avoid corrupting user code)
       if (req.body && typeof req.body === 'object' && !isCodeSubmission) {

@@ -78,6 +78,11 @@ export async function createOpenRouterChatCompletion(options = {}, requestOption
   }
 
   const operation = async () => {
+    const defaultTimeoutSignal = AbortSignal.timeout(30000);
+    const requestSignal = signal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([signal, defaultTimeoutSignal])
+      : (signal || defaultTimeoutSignal);
+
     const res = await fetch(OPENROUTER_API_URL, {
       method: 'POST',
       headers: {
@@ -87,7 +92,7 @@ export async function createOpenRouterChatCompletion(options = {}, requestOption
         'X-Title': 'PrepLoop AI Interview Platform',
       },
       body: JSON.stringify(payload),
-      signal,
+      signal: requestSignal,
     });
 
     if (!res.ok) {

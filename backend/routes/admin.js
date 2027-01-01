@@ -682,7 +682,10 @@ Return ONLY a valid JSON object matching this schema:
     });
   } catch (error) {
     adminLogger.error('Generate questions from JD failed', { error: error.message });
-    return res.status(500).json({ error: error.message || 'Failed to generate questions from job description' });
+    const message = process.env.NODE_ENV === 'production'
+      ? 'Failed to generate questions from job description'
+      : (error.message || 'Failed to generate questions from job description');
+    return res.status(500).json({ error: message });
   }
 });
 

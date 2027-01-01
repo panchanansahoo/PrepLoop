@@ -222,6 +222,11 @@ async function executeGroqCompletion(options = {}, estimatedTokens = 400) {
     }
   }
 
+  const defaultTimeoutSignal = AbortSignal.timeout(30000);
+  const requestSignal = signal && typeof AbortSignal.any === 'function'
+    ? AbortSignal.any([signal, defaultTimeoutSignal])
+    : (signal || defaultTimeoutSignal);
+
   const reqStart = Date.now();
   // Native fetch allows reading actual response headers for rate limit synchronization
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -231,7 +236,7 @@ async function executeGroqCompletion(options = {}, estimatedTokens = 400) {
       'Authorization': `Bearer ${apiKey.trim()}`,
     },
     body: JSON.stringify(params),
-    signal,
+    signal: requestSignal,
   });
 
   // Extract rate-limit headers to calibrate Quota Guard with server ground truth

@@ -35,10 +35,19 @@ export default function BlogPost() {
         return content;
     }, [blog?.content]);
     const sanitizedHtml = useMemo(() => {
-        return DOMPurify.sanitize(articleContent, {
+        const clean = DOMPurify.sanitize(articleContent, {
             USE_PROFILES: { html: true },
-            ADD_ATTR: ['target'],
+            ADD_ATTR: ['target', 'rel'],
         });
+        if (typeof DOMParser === 'undefined') return clean;
+        const doc = new DOMParser().parseFromString(clean, 'text/html');
+        doc.querySelectorAll('a[target="_blank"]').forEach((anchor) => {
+            const relTokens = new Set((anchor.getAttribute('rel') || '').split(/\s+/).filter(Boolean));
+            relTokens.add('noopener');
+            relTokens.add('noreferrer');
+            anchor.setAttribute('rel', Array.from(relTokens).join(' '));
+        });
+        return doc.body.innerHTML;
     }, [articleContent]);
 
     useEffect(() => {

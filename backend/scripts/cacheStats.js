@@ -40,8 +40,8 @@ export async function collectCacheStats() {
     ? advancedCache.getStats()
     : { hits: 0, misses: 0, hitRate: '100%', keys: 0 };
 
-  const apiStatsRaw = typeof getApiCacheStats === 'function' ? getApiCacheStats() : { local: { size: 0 } };
-  const sharedStats = await Promise.resolve(apiStatsRaw.shared).catch(() => ({}));
+  const apiStatsRaw = typeof getApiCacheStats === 'function' ? await getApiCacheStats() : { local: { size: 0 } };
+  const sharedStats = apiStatsRaw?.shared || {};
 
   return {
     timestamp: new Date().toISOString(),

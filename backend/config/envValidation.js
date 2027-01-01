@@ -10,6 +10,7 @@ export const PLACEHOLDER_PATTERNS = [
   /_here$/i,
   /_hier$/i,
   /example\.com$/i,
+  /example\.supabase\.co/i,
   /your_secret_here/i,
   /your_api_key_here/i,
   /your_jwt_secret_here/i,
@@ -99,6 +100,9 @@ const validators = {
   SUPABASE_URL: (value) => {
     if (!value.startsWith('https://')) {
       throw new Error('SUPABASE_URL must start with https://');
+    }
+    if (process.env.NODE_ENV !== 'test' && /example\.supabase\.co/i.test(value)) {
+      throw new Error('SUPABASE_URL must not use placeholder example.supabase.co outside test environment');
     }
   },
   

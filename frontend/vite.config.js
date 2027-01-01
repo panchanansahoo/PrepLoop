@@ -101,7 +101,7 @@ export default defineConfig({
           if (id.includes('prettier')) return 'vendor-prettier';
           if (id.includes('@react-three') || id.includes('/@react-three/')) return 'vendor-react-three';
           if (id.includes('/three/')) return 'vendor-three-core';
-          if (id.includes('reactflow') || id.includes('dagre')) return 'vendor-reactflow';
+          if (id.includes('reactflow')) return 'vendor-reactflow';
           if (id.includes('lucide-react')) return 'vendor-icons';
 
           return undefined;
@@ -134,16 +134,13 @@ export default defineConfig({
       'clsx',
       'tailwind-merge',
       '@mantine/core',
-      '@mantine/hooks',
-      '@react-three/drei',
       '@react-three/fiber',
       'three',
       '@blocknote/core',
       '@blocknote/mantine',
       '@blocknote/react',
       'reactflow',
-      'react-markdown',
-      'react-syntax-highlighter'
+      'react-markdown'
     ],
     exclude: ['@monaco-editor/react']
   },

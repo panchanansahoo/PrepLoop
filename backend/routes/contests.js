@@ -88,7 +88,8 @@ router.get('/contests/weekly', async (_req, res) => {
     const leaderboard = await getWeeklyContestLeaderboard(contest.id);
     return res.json({ contest, leaderboard });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to load weekly contest' });
+    const message = process.env.NODE_ENV === 'production' ? 'Failed to load weekly contest' : (err.message || 'Failed to load weekly contest');
+    return res.status(500).json({ error: message });
   }
 });
 
@@ -112,7 +113,8 @@ router.get('/contests/weekly/:contestId/leaderboard', async (req, res) => {
     const leaderboard = await getWeeklyContestLeaderboard(contestId);
     return res.json({ contestId, leaderboard });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to load contest leaderboard' });
+    const message = process.env.NODE_ENV === 'production' ? 'Failed to load contest leaderboard' : (err.message || 'Failed to load contest leaderboard');
+    return res.status(500).json({ error: message });
   }
 });
 

@@ -167,8 +167,6 @@ function AppContent() {
   const location = useLocation();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [_cmdOpen, setCmdOpen] = useState(false);
-  const [_shortcutsOpen, setShortcutsOpen] = useState(false);
   const { toasts, toast, removeToast } = useToast();
 
   // Make toast globally available for legacy code
@@ -177,23 +175,6 @@ function AppContent() {
       window.toast = toast;
     }
   }, [toast]);
-
-  // Global Ctrl+K / Cmd+K to open command palette
-  useEffect(() => {
-    const handler = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-        e.preventDefault();
-        setCmdOpen(prev => !prev);
-      }
-      // ? key opens shortcuts (only when not typing in an input)
-      if (e.key === '?' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
-        e.preventDefault();
-        setShortcutsOpen(prev => !prev);
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, []);
 
   // Initialize TTS Service Worker
   // useServiceWorkerTTS();
@@ -289,8 +270,6 @@ function AppContent() {
           <Navbar
             hasSidebar={showSidebar}
             onMobileMenuToggle={() => setMobileSidebarOpen(prev => !prev)}
-            onOpenCommandPalette={() => setCmdOpen(true)}
-            onOpenShortcuts={() => setShortcutsOpen(true)}
           />
         )}
 
@@ -451,12 +430,7 @@ function App() {
       <ThemeProvider>
         <AuthProvider>
           <CoinProvider>
-            <Router
-              future={{
-                v7_startTransition: true,
-                v7_relativeSplatPath: true,
-              }}
-            >
+            <Router>
               <ToastProvider>
                 <NetworkStatus />
                 <CookieConsent />

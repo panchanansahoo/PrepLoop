@@ -76,8 +76,8 @@ class RealtimeInterviewService {
 
   initialize(server, { noServer = false } = {}) {
     this.wss = noServer
-      ? new WebSocketServer({ noServer: true })
-      : new WebSocketServer({ server, path: '/ws/interview' });
+      ? new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 })
+      : new WebSocketServer({ server, path: '/ws/interview', maxPayload: 256 * 1024 });
 
     // 30-second ping/pong keepalive to detect and terminate half-open sockets
     if (!this.heartbeatInterval) {

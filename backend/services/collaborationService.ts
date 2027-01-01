@@ -64,10 +64,17 @@ export function safeSend(ws: WebSocket | any, payload: any): boolean {
 }
 
 export class CollaborationService {
+  private static readonly MAX_SESSIONS = 500;
+  private static readonly MAX_TOTAL_CONNECTIONS = 2000;
+  private static readonly MAX_CONNECTIONS_PER_USER = 10;
+  private static readonly MSG_RATE_WINDOW_MS = 10000;
+  private static readonly MSG_RATE_MAX = 120;
+
   sessions: Map<string, CollaborationSession>;
   users: Map<string, CollaborationUser>;
   connections: Map<string, { connectionId: string; userId: string; ws: WebSocket | any }>;
   userConnections: Map<string, Set<string>>;
+  messageRates: Map<string, { count: number; windowStart: number }>;
   wss: WebSocketServer | null;
   heartbeatInterval: any | null;
 
@@ -76,17 +83,41 @@ export class CollaborationService {
     this.users = new Map<string, CollaborationUser>();
     this.connections = new Map<string, { connectionId: string; userId: string; ws: WebSocket | any }>();
     this.userConnections = new Map<string, Set<string>>();
+    this.messageRates = new Map<string, { count: number; windowStart: number }>();
     this.wss = null;
     this.heartbeatInterval = null;
+  }
+
+  private evictOldestIfNeeded<K, V>(map: Map<K, V>, maxEntries: number): void {
+    while (map.size >= maxEntries) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
+    }
+  }
+
+  private checkMessageRate(userId: string): boolean {
+    const now = Date.now();
+    const record = this.messageRates.get(userId);
+    if (!record || now - record.windowStart >= CollaborationService.MSG_RATE_WINDOW_MS) {
+      if (!record) {
+        this.evictOldestIfNeeded(this.messageRates, CollaborationService.MAX_TOTAL_CONNECTIONS);
+      }
+      this.messageRates.set(userId, { count: 1, windowStart: now });
+      return true;
+    }
+    record.count += 1;
+    return record.count <= CollaborationService.MSG_RATE_MAX;
   }
 
   /**
    * Initialize WebSocket server
    */
   initialize(server?: Server, { noServer = false }: { noServer?: boolean } = {}): void {
+    const maxPayload = 256 * 1024;
     this.wss = noServer || !server
-      ? new WebSocketServer({ noServer: true })
-      : new WebSocketServer({ server, path: '/ws/collaborate' });
+      ? new WebSocketServer({ noServer: true, maxPayload })
+      : new WebSocketServer({ server, path: '/ws/collaborate', maxPayload });
 
     // 30-second ping/pong keepalive to detect and terminate half-open sockets
     if (!this.heartbeatInterval) {
@@ -142,6 +173,17 @@ export class CollaborationService {
       return;
     }
 
+    if (this.connections.size >= CollaborationService.MAX_TOTAL_CONNECTIONS) {
+      ws.close(1013, 'Server busy');
+      return;
+    }
+
+    const existingConns = this.userConnections.get(userId);
+    if (existingConns && existingConns.size >= CollaborationService.MAX_CONNECTIONS_PER_USER) {
+      ws.close(1008, 'Too many concurrent connections');
+      return;
+    }
+
     const connectionId = crypto.randomUUID();
     (ws as any).isAlive = true;
     (ws as any).connectionId = connectionId;
@@ -187,6 +229,10 @@ export class CollaborationService {
    * Handle incoming messages
    */
   handleMessage(userId: string, data: Buffer | string): void {
+    if (!this.checkMessageRate(userId)) {
+      logger.warn('WebSocket message rate limit exceeded', { userId });
+      return;
+    }
     try {
       const message = JSON.parse(data.toString());
 
@@ -253,6 +299,7 @@ export class CollaborationService {
    * Create new collaboration session
    */
   createSession(userId: string, data: any = {}): void {
+    this.evictOldestIfNeeded(this.sessions, CollaborationService.MAX_SESSIONS);
     const sessionId = this.generateSessionId();
     const session: CollaborationSession = {
       id: sessionId,
@@ -620,6 +667,7 @@ export class CollaborationService {
 
     this.leaveSession(userId);
     this.users.delete(userId);
+    this.messageRates.delete(userId);
     logger.info('User disconnected', { userId });
   }
 

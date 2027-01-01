@@ -49,8 +49,16 @@ router.post('/logout', async (req, res) => {
     .map((part) => part.trim())
     .find((part) => part.startsWith('preploop_access='))
     ?.slice('preploop_access='.length);
-  const cookieAccessToken = req.cookies?.preploop_access || (rawCookieAccess ? decodeURIComponent(rawCookieAccess) : null);
-  const tokensToRevoke = Array.from(new Set([bearerToken, cookieAccessToken, req.body?.token].filter(Boolean)));
+  let cookieAccessToken = req.cookies?.preploop_access || null;
+  if (!cookieAccessToken && rawCookieAccess) {
+    try {
+      cookieAccessToken = decodeURIComponent(rawCookieAccess);
+    } catch {
+      cookieAccessToken = null;
+    }
+  }
+  const bodyToken = typeof req.body?.token === 'string' && req.body.token.trim() ? req.body.token.trim() : null;
+  const tokensToRevoke = Array.from(new Set([bearerToken, cookieAccessToken, bodyToken].filter(Boolean)));
 
   for (const token of tokensToRevoke) {
     invalidateAccessToken(token);

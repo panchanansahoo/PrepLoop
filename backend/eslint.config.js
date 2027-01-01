@@ -27,7 +27,7 @@ export default [
     },
   },
   {
-    ignores: ["split-temp/"],
+    ignores: ["split-temp/", "coverage/", "dist/"],
   },
   {
     files: ["scripts/**", "tests/**"],

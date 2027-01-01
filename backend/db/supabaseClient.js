@@ -15,7 +15,13 @@ if (process.env.NODE_ENV === 'production' && !supabaseServiceKey) {
   process.exit(1);
 }
 
-const isDummySupabaseUrl = Boolean(supabaseUrl?.includes('example.supabase.co'));
+const isDummySupabaseUrl =
+  process.env.NODE_ENV === 'test' && Boolean(supabaseUrl?.includes('example.supabase.co'));
+
+if (process.env.NODE_ENV !== 'test' && Boolean(supabaseUrl?.includes('example.supabase.co'))) {
+  console.error('❌ Refusing to initialize dummy Supabase client with example.supabase.co outside test environment');
+  process.exit(1);
+}
 
 function createDummyQueryMock() {
   const chain = {

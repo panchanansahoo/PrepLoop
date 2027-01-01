@@ -257,7 +257,7 @@ router.post('/tts-stream', voiceTtsLimiter, optionalAuth, usageQuota('voice_tts'
             text,
             persona,
             gender,
-            async (chunk, meta) => {
+            (chunk, meta) => {
                 if (clientClosed) return;
                 if (!streamHeadersSent) {
                     res.set({

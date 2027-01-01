@@ -375,7 +375,6 @@ export function AuthProvider({ children }) {
           const token = data.session.access_token;
           localStorage.setItem('token', token);
           axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-          setUser(prev => prev ? { ...prev, access_token: token } : prev);
           return true;
         }
 
@@ -393,7 +392,6 @@ export function AuthProvider({ children }) {
           }
           localStorage.setItem('token', token);
           axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-          setUser(prev => prev ? { ...prev, access_token: token } : prev);
           return true;
         } catch {
           logout();

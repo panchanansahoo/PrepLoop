@@ -1,7 +1,10 @@
 import rateLimit from 'express-rate-limit';
+import { createDistributedRateLimitStore } from '../config/rateLimitStore.js';
 
 const isDevOrLocal = (req) => process.env.NODE_ENV === 'development' || req.ip === '::1' || req.ip === '127.0.0.1' || req.ip === '::ffff:127.0.0.1';
 
+const createStore = (name, windowMs) =>
+  createDistributedRateLimitStore({ prefix: `rl:${name}:`, windowMs });
 
 // Critical endpoints rate limiting
 export const feedbackStreamLimiter = rateLimit({
@@ -12,6 +15,7 @@ export const feedbackStreamLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('feedback-stream', 60 * 1000),
 });
 
 export const aiEndpointsLimiter = rateLimit({
@@ -21,6 +25,7 @@ export const aiEndpointsLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('ai', 60 * 1000),
 });
 
 export const paymentEndpointsLimiter = rateLimit({
@@ -30,6 +35,7 @@ export const paymentEndpointsLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('payment', 60 * 1000),
 });
 
 export const jobsEndpointsLimiter = rateLimit({
@@ -39,6 +45,7 @@ export const jobsEndpointsLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('jobs', 60 * 1000),
 });
 
 export const adminEndpointsLimiter = rateLimit({
@@ -48,6 +55,7 @@ export const adminEndpointsLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('admin', 60 * 1000),
 });
 
 export const customInterviewLimiter = rateLimit({
@@ -57,6 +65,7 @@ export const customInterviewLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('custom-interview', 60 * 1000),
 });
 
 export const customInterviewSubmissionLimiter = rateLimit({
@@ -66,6 +75,7 @@ export const customInterviewSubmissionLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('custom-interview-submit', 15 * 60 * 1000),
 });
 
 export const expensiveFeatureLimiter = rateLimit({
@@ -75,6 +85,7 @@ export const expensiveFeatureLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('expensive', 60 * 1000),
 });
 
 export const voiceTtsLimiter = rateLimit({
@@ -85,6 +96,7 @@ export const voiceTtsLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('voice-tts', 60 * 1000),
 });
 
 export const voiceSttLimiter = rateLimit({
@@ -95,6 +107,7 @@ export const voiceSttLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('voice-stt', 60 * 1000),
 });
 
 export const analyticsLimiter = rateLimit({
@@ -104,6 +117,7 @@ export const analyticsLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isDevOrLocal,
+  store: createStore('analytics', 60 * 1000),
 });
 
 export { uploadEndpointsLimiter } from './uploadProtection.js';

@@ -146,18 +146,18 @@ export function invalidateCache(pattern) {
   // L1-only middleware avoids write-only Redis SET/SCAN overhead on anonymous GETs.
 }
 
-export function getCacheStats() {
+export async function getCacheStats() {
+  let shared;
+  try {
+    shared = await cacheManager.getStats();
+  } catch (e) {
+    shared = { error: e.message };
+  }
   return {
     local: {
       size: cache.size,
       keys: Array.from(cache.keys()).slice(0, 50)
     },
-    shared: (async () => {
-      try {
-        return await cacheManager.getStats();
-      } catch (e) {
-        return { error: e.message };
-      }
-    })()
+    shared,
   };
 }

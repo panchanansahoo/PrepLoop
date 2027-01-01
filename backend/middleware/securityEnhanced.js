@@ -160,9 +160,10 @@ export const CODE_AND_INTERVIEW_ROUTE_PREFIXES = [
 ];
 
 export const isCodeOrInterviewRoute = (req, customSkipRoutes = []) => {
-  const target = req.originalUrl || req.url || req.path || '';
+  const rawTarget = req.originalUrl || req.url || req.path || '';
+  const target = rawTarget.split('?')[0];
   const allPrefixes = [...CODE_AND_INTERVIEW_ROUTE_PREFIXES, ...customSkipRoutes];
-  return allPrefixes.some(prefix => target.startsWith(prefix) || target.includes(prefix));
+  return allPrefixes.some(prefix => target === prefix || target.startsWith(`${prefix}/`));
 };
 
 // Check for suspicious patterns in request
@@ -240,6 +241,11 @@ export const enhancedSecurity = (options = {}) => {
       if (requestCount > maxRequests) {
         trackIPActivity(ip, 'rate_limit_exceeded', 'high');
         logger.warn('Rate limit exceeded', { ip, requestId, count: requestCount });
+        if (typeof res.setHeader === 'function') {
+          res.setHeader('Retry-After', '60');
+          res.setHeader('X-RateLimit-Limit', String(maxRequests));
+          res.setHeader('X-RateLimit-Remaining', '0');
+        }
         return res.status(429).json({ 
           error: 'Too many requests',
           message: 'Please slow down and try again later'

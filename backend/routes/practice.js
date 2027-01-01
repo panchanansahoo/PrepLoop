@@ -1875,8 +1875,17 @@ router.post('/execute-batch', authenticateToken, codeExecutionLimiter, async (re
   }
 
   try {
-    const results = await Promise.all(
-      inputs.map(input => executeCode(code, language, input))
+    const MAX_BATCH_CONCURRENCY = 3;
+    const results = new Array(inputs.length);
+    let nextIndex = 0;
+    const workerCount = Math.min(MAX_BATCH_CONCURRENCY, inputs.length);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (nextIndex < inputs.length) {
+          const idx = nextIndex++;
+          results[idx] = await executeCode(code, language, inputs[idx]);
+        }
+      })
     );
     res.json({ success: true, results });
   } catch (error) {

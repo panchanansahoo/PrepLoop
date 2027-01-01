@@ -33,6 +33,10 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
 
       - name: Backend audit (must have 0 critical/high)
         run: |
@@ -100,6 +104,10 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
 
       - name: Lint backend
         run: |
@@ -126,6 +134,12 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            packages/contracts/package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
 
       - name: Install root dependencies
         run: npm ci

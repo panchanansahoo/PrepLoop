@@ -4,8 +4,27 @@ import NodeCache from 'node-cache';
 // Cached index of the working DB schema shape (avoids re-probing on every initializeInterview call)
 export const _knownPayloadIndex = null;
 
+class BoundedMap extends Map {
+  constructor(maxSize = 500) {
+    super();
+    this.maxSize = maxSize;
+  }
+
+  set(key, value) {
+    if (this.has(key)) {
+      this.delete(key);
+    } else if (this.size >= this.maxSize) {
+      const oldestKey = this.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.delete(oldestKey);
+      }
+    }
+    return super.set(key, value);
+  }
+}
+
 // Virtual interview sessions stored in-memory as a fallback when DB schema is incompatible
-export const virtualInterviewSessions = new Map();
+export const virtualInterviewSessions = new BoundedMap(500);
 
 export const isMissingColumnError = (error, columnName) => {
   const message = String(error?.message || '').toLowerCase();

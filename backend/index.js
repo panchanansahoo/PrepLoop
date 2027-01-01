@@ -15,7 +15,7 @@ import realtimeInterviewService from './services/realtimeInterviewService.js';
 import { disableConsoleLogs } from './utils/productionLogger.js';
 import { validateStartupEnv } from './config/startupEnvValidation.js';
 import { validateEnvironment } from './config/envValidation.js';
-import { corsOptions } from './config/cors.js';
+import { corsOptions, isOriginAllowed } from './config/cors.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { sanitizeInput } from './middleware/sanitization.js';
 import {
@@ -349,7 +349,8 @@ async function initializeServer() {
         const spec = await generator.generate();
         res.json(spec);
       } catch (err) {
-        res.status(500).json({ error: 'Failed to generate API docs', message: err.message });
+        const message = process.env.NODE_ENV === 'production' ? 'Internal server error' : err.message;
+        res.status(500).json({ error: 'Failed to generate API docs', message });
       }
     });
 
@@ -540,6 +541,12 @@ async function startApp() {
 
     server.on('upgrade', (request, socket, head) => {
       try {
+        const origin = request.headers.origin;
+        if (origin && !isOriginAllowed(origin)) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nOrigin not allowed');
+          socket.destroy();
+          return;
+        }
         const pathname = new URL(request.url || '', 'http://localhost').pathname;
         if (pathname === '/ws/collaborate') {
           collaborationService.handleUpgrade(request, socket, head);

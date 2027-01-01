@@ -808,6 +808,7 @@ async function elevenLabsTTS(text, persona, gender = 'female') {
 
     const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
         method: 'POST',
+        signal: AbortSignal.timeout(20000),
         headers: {
             'Content-Type': 'application/json',
             'xi-api-key': process.env.ELEVENLABS_API_KEY
@@ -840,6 +841,7 @@ async function openAITTS(text, persona, gender = 'female') {
 
     const response = await fetch('https://api.openai.com/v1/audio/speech', {
         method: 'POST',
+        signal: AbortSignal.timeout(20000),
         headers: {
             'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
             'Content-Type': 'application/json'
