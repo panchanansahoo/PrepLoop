@@ -157,6 +157,18 @@ export function AuthProvider({ children }) {
             setUser(JSON.parse(userData));
             axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
           } catch {}
+        } else if (userData && mounted) {
+          // Cookie-backed web session probe (no access token required in localStorage)
+          try {
+            const response = await apiClient.get('/api/user/profile', { skipAuthRefresh: true, timeout: 4000 });
+            const profileData = response?.user || response?.data?.user;
+            if (profileData && mounted) {
+              setUser(profileData);
+              localStorage.setItem('user', JSON.stringify(stripAuthToken(profileData)));
+            }
+          } catch {
+            // Leave unauthenticated if cookie session is absent or expired
+          }
         }
 
       } catch (error) {

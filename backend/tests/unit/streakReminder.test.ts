@@ -4,7 +4,7 @@ import {
   sendExpoPushNotification,
   sendStreakReminderEmail,
   runStreakReminderJob,
-} from '../../../workers/streakReminder.js';
+} from '../../jobs/streakReminder.js';
 
 describe('Streak Reminder Worker Optimization Suite', () => {
   describe('isStreakAtRisk', () => {

@@ -26,6 +26,7 @@ export async function sendExpoPushNotification({ to, title, body, data = {} }, f
 
   const response = await fetchImpl(EXPO_PUSH_URL, {
     method: 'POST',
+    signal: AbortSignal.timeout(10000),
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
@@ -39,9 +40,9 @@ export async function sendExpoPushNotification({ to, title, body, data = {} }, f
   return response.json();
 }
 
-export async function sendStreakReminderEmail({ transporter, to, streak, name = 'there' }) {
+export function sendStreakReminderEmail({ transporter, to, streak, name = 'there' }) {
   if (!transporter || !to) {
-    return { skipped: true, reason: 'missing_mailer_or_recipient' };
+    return Promise.resolve({ skipped: true, reason: 'missing_mailer_or_recipient' });
   }
 
   return transporter.sendMail({

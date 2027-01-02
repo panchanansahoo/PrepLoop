@@ -24,7 +24,7 @@ describe('Milestone 4 — Frontend Remediation & Regression Tests', () => {
       expect(appSource).toContain('path="/hr/dashboard" element={<HRRoute><HRDashboard /></HRRoute>}');
       expect(appSource).not.toContain('path="/hr/dashboard" element={<PrivateRoute><HRDashboard /></PrivateRoute>}');
       expect(appSource).toContain('function HRRoute({ children })');
-      expect(appSource).toContain("localStorage.getItem('hr_token')");
+      expect(appSource).toContain('/api/hr/me');
       expect(appSource).toContain("localStorage.getItem('hr_user')");
       expect(appSource).toContain('to="/hr/login"');
     });

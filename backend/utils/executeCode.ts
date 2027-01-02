@@ -879,6 +879,68 @@ finally:
  */
 const ALLOWED_LANGUAGES = new Set(['python', 'javascript', 'c', 'cpp', 'java', 'typescript', 'go', 'rust', 'sql']);
 
+export async function executeViaRemoteSandbox(
+    runnerBaseUrl: string,
+    payload: { code: string; language: string; input?: string; timeoutMs?: number; signal?: AbortSignal | null },
+): Promise<ExecuteCodeResult> {
+    const startTime = Date.now();
+    const token = process.env.SANDBOX_RUNNER_TOKEN || '';
+    const httpTimeoutMs = clampTimeout((payload.timeoutMs || DEFAULT_EXEC_TIMEOUT_MS) + 5000, 10000);
+    const timeoutSignal = AbortSignal.timeout(httpTimeoutMs);
+    const requestSignal = payload.signal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([payload.signal, timeoutSignal])
+        : (payload.signal || timeoutSignal);
+
+    try {
+        const res = await fetch(`${runnerBaseUrl}/execute`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({
+                code: payload.code,
+                language: payload.language,
+                input: payload.input || '',
+                timeoutMs: payload.timeoutMs || DEFAULT_EXEC_TIMEOUT_MS,
+            }),
+            signal: requestSignal,
+        });
+
+        const data = (await res.json().catch(() => ({}))) as Partial<ExecuteCodeResult> & { error?: string };
+        const elapsed = Date.now() - startTime;
+        if (!res.ok) {
+            return {
+                success: false,
+                output: '',
+                error: data.error || `Sandbox runner returned HTTP ${res.status}`,
+                executionTime: elapsed,
+                compileTime: 0,
+                runTime: elapsed,
+            };
+        }
+
+        return {
+            success: Boolean(data.success),
+            output: typeof data.output === 'string' ? data.output : '',
+            ...(data.error ? { error: String(data.error) } : {}),
+            executionTime: Number(data.executionTime) || elapsed,
+            compileTime: Number(data.compileTime) || 0,
+            runTime: Number(data.runTime) || elapsed,
+        };
+    } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+            success: false,
+            output: '',
+            error: `Remote sandbox runner failed: ${message}`,
+            executionTime: Date.now() - startTime,
+            compileTime: 0,
+            runTime: 0,
+        };
+    }
+}
+
 export async function executeCode(
     code: unknown,
     language: unknown,
@@ -957,6 +1019,34 @@ export async function executeCode(
     // SQL / SQLite execution: hydrate schema DDL/DML and execute query
     if (normalizedLanguage === 'sql') {
         return executeSqlite(code, input, opts);
+    }
+
+    // Remote Docker / gVisor sandbox runner (recommended for production)
+    const remoteRunnerUrl = (process.env.SANDBOX_RUNNER_URL || '').trim().replace(/\/+$/, '');
+    if (remoteRunnerUrl) {
+        return executeViaRemoteSandbox(remoteRunnerUrl, {
+            code,
+            language: requestedLanguage,
+            input: inputStr,
+            timeoutMs: execTimeout + (normalizedLanguage === 'javascript' ? 0 : compileTimeout),
+            signal,
+        });
+    }
+
+    // Fail closed in production for languages without Node --permission sandboxing
+    if (
+        process.env.NODE_ENV === 'production' &&
+        normalizedLanguage !== 'javascript' &&
+        process.env.ALLOW_UNSAFE_LOCAL_EXECUTION !== 'true'
+    ) {
+        return {
+            success: false,
+            output: '',
+            error: `Code execution for "${language}" requires SANDBOX_RUNNER_URL to be configured in production.`,
+            executionTime: 0,
+            compileTime: 0,
+            runTime: 0,
+        };
     }
 
     // JavaScript / TypeScript: execute in sandboxed child process via Node.js

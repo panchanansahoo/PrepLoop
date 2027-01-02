@@ -32,7 +32,7 @@ vi.mock('../../db/supabaseClient.js', () => {
 
 import { createLogger, getLogLevelForEnv } from '../../utils/structuredLogger.js';
 import { getInterviewPlayback, saveTranscriptTurns } from '../../services/transcriptPlaybackService.ts';
-import { isStreakAtRisk, runStreakReminderJob } from '../../../workers/streakReminder.js';
+import { isStreakAtRisk, runStreakReminderJob } from '../../jobs/streakReminder.js';
 import {
   buildDeterministicFollowUps,
   getCompanyIntelligence,

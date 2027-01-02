@@ -54,6 +54,22 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  sandbox-runner:
+    profiles: [sandbox]
+    build:
+      context: ./sandbox-runner
+      dockerfile: Dockerfile
+    container_name: preploop-sandbox-runner
+    restart: unless-stopped
+    environment:
+      - PORT=8200
+      - SANDBOX_RUNNER_TOKEN=${SANDBOX_RUNNER_TOKEN:-local-dev-sandbox-token-change-me}
+      - SANDBOX_RUNTIME=${SANDBOX_RUNTIME:-runc}
+      - MAX_CONCURRENT_JOBS=4
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [preploop-network]
+
   prep-agent:
     profiles: [prep]
     image: ${PREP_AGENT_IMAGE:-preploop-capstone:1.0.0}

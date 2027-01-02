@@ -45,8 +45,9 @@ export default function HRLogin() {
         return;
       }
 
-      // Store HR token separately
-      localStorage.setItem('hr_token', data.token);
+      // Session rides the HttpOnly preploop_access cookie set by the backend;
+      // keep only non-sensitive user metadata for UI display.
+      localStorage.removeItem('hr_token');
       localStorage.setItem('hr_user', JSON.stringify(data.user));
       navigate('/hr/dashboard');
     } catch {

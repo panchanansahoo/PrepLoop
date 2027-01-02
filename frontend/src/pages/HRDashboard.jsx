@@ -30,13 +30,9 @@ export default function HRDashboard() {
     salary: '', description: '', requirements: '', applyUrl: '',
   });
 
-  const getHeaders = () => {
-    const token = localStorage.getItem('hr_token');
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
+  const getHeaders = () => ({
+    'Content-Type': 'application/json',
+  });
 
   useEffect(() => {
     const user = localStorage.getItem('hr_user');
@@ -178,7 +174,12 @@ export default function HRDashboard() {
     } catch { alert('Failed to delete'); }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await authFetch(buildHrApiUrl('/hr/logout'), { method: 'POST' });
+    } catch {
+      // Clear local metadata even if network request fails
+    }
     localStorage.removeItem('hr_token');
     localStorage.removeItem('hr_user');
     navigate('/hr/login');

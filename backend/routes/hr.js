@@ -2,7 +2,19 @@ import express from 'express';
 import pool from '../config/db.js';
 import { hrAuthService } from '../services/hrAuthService.js';
 import { hrAuth, requireHRRole } from '../middleware/hrAuth.js';
+import { getAccessToken } from '../middleware/auth.ts';
 import { hrLoginLimiter, hrRegisterLimiter } from '../middleware/rateLimiter.js';
+import { SESSION_COOKIE_OPTIONS } from './auth/helpers.js';
+
+const HR_COOKIE_OPTIONS = {
+  ...SESSION_COOKIE_OPTIONS,
+  maxAge: 24 * 60 * 60 * 1000,
+};
+
+const setHRCookie = (res, token) => {
+  if (!token) return;
+  res.cookie('preploop_access', token, HR_COOKIE_OPTIONS);
+};
 
 // Retain authenticateToken and requireHR identifiers for security contract compliance
 const authenticateToken = hrAuth;
@@ -32,6 +44,7 @@ router.post('/register', hrRegisterLimiter, async (req, res) => {
       });
     }
 
+    setHRCookie(res, result.token);
     res.status(201).json({
       message: 'HR account created successfully',
       token: result.token,
@@ -52,6 +65,7 @@ router.post('/login', hrLoginLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     const result = await hrAuthService.login(email, password);
+    setHRCookie(res, result?.token);
     res.json(result);
   } catch (error) {
     const status = error.statusCode || (error.code === 'UNAUTHORIZED' ? 401 : 500);
@@ -61,6 +75,25 @@ router.post('/login', hrLoginLimiter, async (req, res) => {
     console.error('HR login error:', error);
     res.status(500).json({ error: 'Failed to login' });
   }
+});
+
+// HR: Verify current cookie/Bearer session
+router.get('/me', authenticateToken, requireHR, (req, res) => {
+  res.json({ user: req.hrUser || req.user });
+});
+
+// HR: Logout (revoke token and clear HttpOnly cookie)
+router.post('/logout', (req, res) => {
+  const token = getAccessToken(req);
+  if (token) {
+    try {
+      hrAuthService.revokeToken(token);
+    } catch {
+      // Non-fatal if token is already expired or invalid
+    }
+  }
+  res.clearCookie('preploop_access', SESSION_COOKIE_OPTIONS);
+  res.json({ success: true });
 });
 
 // HR: Create interview slot

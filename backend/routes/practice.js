@@ -1,27 +1,16 @@
 import express from 'express';
-import fs from 'fs';
-import vm from 'vm';
-import os from 'os';
-import path from 'path';
 import { supabaseAdmin } from '../db/supabaseClient.js';
 import crypto from 'crypto';
-import { authenticateToken, optionalAuth } from '../middleware/auth.ts';
-import {
-  all425Problems,
-  getAllPatterns,
-  getAllCompanies,
-  getStatistics,
-} from '../data/allProblems.js';
-import { SQL_PROBLEMS, getSQLProblemById } from '@preploop/contracts/sql-problems';
+import { authenticateToken } from '../middleware/auth.ts';
+import { all425Problems } from '../data/allProblems.js';
 import { CodeRunRequestSchema, CodeSubmissionRequestSchema } from '@preploop/contracts/submission';
-import { getSchemaById } from '../data/sqlSchemas.js';
+import { registerPracticeCatalogRoutes } from './practice/catalog.js';
+import { registerPracticeSnippetRoutes } from './practice/snippets.js';
+import { registerPracticeLintRoutes } from './practice/lint.js';
 import {
   executeCode,
   buildTestWrapper,
   parseTestResults,
-  execFileAsync,
-  detectDangerousCode,
-  SANDBOX_ENV,
 } from '../utils/executeCode.js';
 import { applyCoinTransaction } from '../utils/coinTransactions.js';
 import { generateMissingTestCases } from '../services/aiService.js';
@@ -29,9 +18,11 @@ import { createLogger } from '../utils/structuredLogger.js';
 import { codeExecutionLimiter } from '../middleware/rateLimiter.js';
 
 const router = express.Router();
+registerPracticeCatalogRoutes(router);
+registerPracticeSnippetRoutes(router);
+registerPracticeLintRoutes(router);
 const logger = createLogger('practice-routes');
 const PROBLEM_SOLVE_COIN_REWARD = 5;
-const MAX_LINT_CODE_LENGTH = Number.parseInt(process.env.MAX_LINT_CODE_LENGTH || '100000', 10);
 export const MAX_SUBMIT_CODE_LENGTH = Number.parseInt(process.env.MAX_SUBMIT_CODE_LENGTH || '100000', 10);
 export const MAX_BATCH_INPUTS = Number.parseInt(process.env.MAX_BATCH_INPUTS || '20', 10);
 
@@ -430,146 +421,6 @@ const inputToStdinString = (input) => {
   return JSON.stringify(input);
 };
 
-const normalizeLintLanguage = (value = '') => {
-  const raw = String(value || '')
-    .trim()
-    .toLowerCase();
-  const aliases = {
-    js: 'javascript',
-    node: 'javascript',
-    py: 'python',
-    python3: 'python',
-    cxx: 'cpp',
-    'c++': 'cpp',
-  };
-  return aliases[raw] || raw;
-};
-
-const resolvePythonCommand = async () => {
-  const candidates = ['python3', 'python', 'py'];
-  for (const cmd of candidates) {
-    try {
-      await execFileAsync(cmd, ['--version'], { timeout: 3000, env: SANDBOX_ENV });
-      return cmd;
-    } catch {
-      // try next command
-    }
-  }
-  return null;
-};
-
-const resolveCommand = async (candidates = []) => {
-  for (const cmd of candidates) {
-    try {
-      await execFileAsync(cmd, ['--version'], { timeout: 3000, env: SANDBOX_ENV });
-      return cmd;
-    } catch {
-      // try next command
-    }
-  }
-  return null;
-};
-
-const extractPythonSyntaxError = (stderr = '') => {
-  const output = String(stderr || '');
-  const lineMatch = output.match(/line\s+(\d+)/i);
-  const line = lineMatch?.[1] ? Number(lineMatch[1]) : 1;
-
-  const lines = output
-    .split('\n')
-    .map((lineText) => lineText.trimEnd())
-    .filter(Boolean);
-
-  let col = 1;
-  const caretLine = lines.find((lineText) => lineText.includes('^'));
-  if (caretLine) {
-    col = Math.max(1, caretLine.indexOf('^') + 1);
-  }
-
-  const syntaxLine =
-    lines.find((lineText) => lineText.trim().startsWith('SyntaxError')) || 'Syntax error';
-  return {
-    line: Number.isFinite(line) ? line : 1,
-    col,
-    severity: 'error',
-    message: syntaxLine.trim(),
-  };
-};
-
-const extractCompilerSyntaxErrors = (stderr = '', fallbackMessage = 'Syntax error') => {
-  const output = String(stderr || '')
-    .replace(/\u001b\[[0-9;]*m/g, '') // eslint-disable-line no-control-regex
-    .replace(/\r/g, '');
-  const lines = output.split('\n');
-  const errors = [];
-
-  const colonLineColStyle = /:(\d+):(\d+):\s*(fatal error|error|warning)[:\s]+(.+)$/i;
-  const parenLineColStyle = /\((\d+),(\d+)\):\s*(fatal error|error|warning)[:\s]+(.+)$/i;
-  const lineOnlyStyle = /:(\d+):\s*(fatal error|error|warning)[:\s]+(.+)$/i;
-  const pythonicLineOnlyStyle = /line\s+(\d+).*?(fatal error|error|warning)[:\s]+(.+)$/i;
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const lineText = lines[i] || '';
-
-    const colonLineColMatch = lineText.match(colonLineColStyle);
-    if (colonLineColMatch) {
-      errors.push({
-        line: Number(colonLineColMatch[1]) || 1,
-        col: Number(colonLineColMatch[2]) || 1,
-        severity: colonLineColMatch[3].toLowerCase().includes('warning') ? 'warning' : 'error',
-        message: colonLineColMatch[4].trim(),
-      });
-      continue;
-    }
-
-    const parenLineColMatch = lineText.match(parenLineColStyle);
-    if (parenLineColMatch) {
-      errors.push({
-        line: Number(parenLineColMatch[1]) || 1,
-        col: Number(parenLineColMatch[2]) || 1,
-        severity: parenLineColMatch[3].toLowerCase().includes('warning') ? 'warning' : 'error',
-        message: parenLineColMatch[4].trim(),
-      });
-      continue;
-    }
-
-    const lineOnlyMatch = lineText.match(lineOnlyStyle);
-    if (lineOnlyMatch) {
-      const pointerLine = lines[i + 2] || '';
-      const caretIndex = pointerLine.indexOf('^');
-      errors.push({
-        line: Number(lineOnlyMatch[1]) || 1,
-        col: caretIndex >= 0 ? caretIndex + 1 : 1,
-        severity: lineOnlyMatch[2].toLowerCase().includes('warning') ? 'warning' : 'error',
-        message: lineOnlyMatch[3].trim(),
-      });
-      continue;
-    }
-
-    const pythonicLineOnlyMatch = lineText.match(pythonicLineOnlyStyle);
-    if (pythonicLineOnlyMatch) {
-      errors.push({
-        line: Number(pythonicLineOnlyMatch[1]) || 1,
-        col: 1,
-        severity: pythonicLineOnlyMatch[2].toLowerCase().includes('warning') ? 'warning' : 'error',
-        message: pythonicLineOnlyMatch[3].trim(),
-      });
-      continue;
-    }
-  }
-
-  if (errors.length > 0) return errors.slice(0, 20);
-
-  const firstMeaningfulLine = lines
-    .map((lineText) => lineText.trim())
-    .find(
-      (lineText) =>
-        lineText && !lineText.startsWith('^') && !lineText.includes('compilation terminated')
-    );
-
-  return [{ line: 1, col: 1, severity: 'error', message: firstMeaningfulLine || fallbackMessage }];
-};
-
 const evaluateWithStdinCases = async (code, language, testCases = [], judgeProfile = 'strict') => {
   const testResults = [];
   let testsPassed = 0;
@@ -743,7 +594,7 @@ router.post('/submit', authenticateToken, codeExecutionLimiter, async (req, res)
       return !(isPlaceholderInput || isPlaceholderOutput);
     });
     let hasTestCases = Array.isArray(testCases) && testCases.length > 0;
-    
+
     // Trigger AI generation if no test cases are found
     if (!hasTestCases && problem) {
       try {
@@ -1078,7 +929,7 @@ router.post('/run', authenticateToken, codeExecutionLimiter, async (req, res) =>
     // If problemId provided, fetch test cases and run against them
     if (problemId) {
       const problem = await resolveProblemRecord(problemId);
-      
+
       let testCases = (Array.isArray(customTestCases) && customTestCases.length > 0)
         ? customTestCases
         : (problem && Array.isArray(problem.test_cases) ? problem.test_cases : []);
@@ -1178,42 +1029,6 @@ router.post('/run', authenticateToken, codeExecutionLimiter, async (req, res) =>
   }
 });
 
-router.get('/sql/problems', optionalAuth, (_req, res) => {
-  const problems = SQL_PROBLEMS.map(({ id, title, difficulty, companies, category }) => ({
-    id,
-    title,
-    difficulty,
-    companies,
-    category,
-  }));
-  res.json({ problems });
-});
-
-router.get('/sql/problems/:id', optionalAuth, (req, res) => {
-  const problem = getSQLProblemById(req.params.id);
-  if (!problem) return res.status(404).json({ error: 'SQL problem not found' });
-  const { id, title, description, difficulty, category, topics, hints, examples, schemaId } = problem;
-  const tables = getSchemaById(schemaId)?.tables || [];
-  const schema = tables.map(table => ({
-    tableName: table.name,
-    columns: table.columns.map(({ name, type, primaryKey }) => ({ name, type, isPrimaryKey: primaryKey })),
-  }));
-  return res.json({
-    problem: {
-      id,
-      title,
-      description,
-      difficulty,
-      category,
-      topics: topics || [],
-      hints: hints || [],
-      examples: examples || [],
-      schemaId,
-      schema,
-    },
-  });
-});
-
 router.post('/execute', authenticateToken, codeExecutionLimiter, async (req, res) => {
   const { code, language, input = '', schemaId } = req.body;
 
@@ -1255,398 +1070,6 @@ router.post('/execute', authenticateToken, codeExecutionLimiter, async (req, res
       error: error.message,
       executionTime: 0,
     });
-  }
-});
-
-router.post('/lint', authenticateToken, codeExecutionLimiter, async (req, res) => {
-  const { code, language } = req.body || {};
-
-  if (!language || typeof language !== 'string') {
-    return res.status(400).json({
-      success: false,
-      errors: [{ line: 1, col: 1, severity: 'error', message: 'Language is required' }],
-    });
-  }
-
-  if (typeof code !== 'string') {
-    return res.status(400).json({
-      success: false,
-      errors: [{ line: 1, col: 1, severity: 'error', message: 'Code must be a string' }],
-    });
-  }
-
-  if (code.length > MAX_LINT_CODE_LENGTH) {
-    return res.status(413).json({
-      success: false,
-      errors: [
-        {
-          line: 1,
-          col: 1,
-          severity: 'error',
-          message: `Code is too large for live linting. Limit is ${MAX_LINT_CODE_LENGTH} characters.`,
-        },
-      ],
-    });
-  }
-
-  const normalizedLanguage = normalizeLintLanguage(language);
-
-  try {
-    if (!code.trim()) {
-      return res.json({ success: true, errors: [], checkedWith: 'none' });
-    }
-
-    const dangerousViolation = detectDangerousCode(code, normalizedLanguage);
-    if (dangerousViolation) {
-      return res.status(400).json({
-        success: false,
-        errors: [{ line: 1, col: 1, severity: 'error', message: dangerousViolation }],
-      });
-    }
-
-    if ((normalizedLanguage === 'c' || normalizedLanguage === 'cpp') && (
-      /(?:^|\n)\s*#\s*include\s*"/m.test(code) ||
-      /(?:^|\n)\s*#\s*include\s*<[^>]*[\\/.]{2}[^>]*>/m.test(code)
-    )) {
-      return res.status(400).json({
-        success: false,
-        errors: [{ line: 1, col: 1, severity: 'error', message: 'Local or relative #include paths are not permitted' }],
-      });
-    }
-
-    if (normalizedLanguage === 'javascript') {
-      try {
-        new vm.Script(code);
-        return res.json({ success: true, errors: [], checkedWith: 'js-parser' });
-      } catch (err) {
-        const raw = String(err?.stack || err?.message || 'Syntax error');
-        const lineMatch = raw.match(/<anonymous>:(\d+)(?::(\d+))?/);
-        const line = lineMatch?.[1] ? Math.max(1, Number(lineMatch[1])) : 1;
-        const col = lineMatch?.[2] ? Math.max(1, Number(lineMatch[2])) : 1;
-        return res.json({
-          success: true,
-          checkedWith: 'js-parser',
-          errors: [
-            { line, col, severity: 'error', message: String(err?.message || 'Syntax error') },
-          ],
-        });
-      }
-    }
-
-    if (normalizedLanguage === 'python') {
-      const pythonCmd = await resolvePythonCommand();
-      if (!pythonCmd) {
-        return res.json({
-          success: true,
-          checkedWith: 'python-unavailable',
-          errors: [
-            {
-              line: 1,
-              col: 1,
-              severity: 'warning',
-              message: 'Python runtime not found for server lint checks',
-            },
-          ],
-        });
-      }
-
-      const lintDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'preploop-lint-'));
-      const lintFile = path.join(lintDir, 'lint.py');
-      try {
-        await fs.promises.writeFile(lintFile, code, 'utf-8');
-        await execFileAsync(pythonCmd, ['-m', 'py_compile', lintFile], {
-          timeout: 8000,
-          cwd: lintDir,
-          env: SANDBOX_ENV,
-        });
-        return res.json({ success: true, errors: [], checkedWith: 'python-py-compile' });
-      } catch (lintErr) {
-        const stderr = lintErr?.stderr
-          ? lintErr.stderr.toString()
-          : lintErr?.message || 'Syntax error';
-        return res.json({
-          success: true,
-          checkedWith: 'python-py-compile',
-          errors: [extractPythonSyntaxError(stderr)],
-        });
-      } finally {
-        try {
-          await fs.promises.rm(lintDir, { recursive: true, force: true });
-        } catch (cleanupErr) {
-          logger.debug('Failed to remove syntax lint temp dir', { lintDir, error: cleanupErr?.message });
-        }
-      }
-    }
-
-    if (normalizedLanguage === 'c') {
-      const cCmd = await resolveCommand(['gcc', 'clang', 'C:\\Program Files\\LLVM\\bin\\clang.exe']);
-      if (!cCmd) {
-        return res.json({
-          success: true,
-          checkedWith: 'c-unavailable',
-          errors: [
-            {
-              line: 1,
-              col: 1,
-              severity: 'warning',
-              message: 'C compiler not found for server lint checks',
-            },
-          ],
-        });
-      }
-
-      const lintDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'preploop-lint-'));
-      const lintFile = path.join(lintDir, 'lint.c');
-      try {
-        await fs.promises.writeFile(lintFile, code, 'utf-8');
-        await execFileAsync(cCmd, ['-fsyntax-only', lintFile], {
-          timeout: 8000,
-          cwd: lintDir,
-          env: SANDBOX_ENV,
-        });
-        return res.json({ success: true, errors: [], checkedWith: 'c-compiler' });
-      } catch (lintErr) {
-        const stderr = lintErr?.stderr
-          ? lintErr.stderr.toString()
-          : lintErr?.message || 'C syntax error';
-        return res.json({
-          success: true,
-          checkedWith: 'c-compiler',
-          errors: extractCompilerSyntaxErrors(stderr, 'C syntax error'),
-        });
-      } finally {
-        try {
-          await fs.promises.rm(lintDir, { recursive: true, force: true });
-        } catch (cleanupErr) {
-          logger.debug('Failed to remove syntax lint temp dir', { lintDir, error: cleanupErr?.message });
-        }
-      }
-    }
-
-    if (normalizedLanguage === 'cpp') {
-      const cppCmd = await resolveCommand([
-        'g++',
-        'clang++',
-        'C:\\Program Files\\LLVM\\bin\\clang++.exe',
-      ]);
-      if (!cppCmd) {
-        return res.json({
-          success: true,
-          checkedWith: 'cpp-unavailable',
-          errors: [
-            {
-              line: 1,
-              col: 1,
-              severity: 'warning',
-              message: 'C++ compiler not found for server lint checks',
-            },
-          ],
-        });
-      }
-
-      const lintDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'preploop-lint-'));
-      const lintFile = path.join(lintDir, 'lint.cpp');
-      try {
-        await fs.promises.writeFile(lintFile, code, 'utf-8');
-        await execFileAsync(cppCmd, ['-fsyntax-only', lintFile], {
-          timeout: 8000,
-          cwd: lintDir,
-          env: SANDBOX_ENV,
-        });
-        return res.json({ success: true, errors: [], checkedWith: 'cpp-compiler' });
-      } catch (lintErr) {
-        const stderr = lintErr?.stderr
-          ? lintErr.stderr.toString()
-          : lintErr?.message || 'C++ syntax error';
-        return res.json({
-          success: true,
-          checkedWith: 'cpp-compiler',
-          errors: extractCompilerSyntaxErrors(stderr, 'C++ syntax error'),
-        });
-      } finally {
-        try {
-          await fs.promises.rm(lintDir, { recursive: true, force: true });
-        } catch (cleanupErr) {
-          logger.debug('Failed to remove syntax lint temp dir', { lintDir, error: cleanupErr?.message });
-        }
-      }
-    }
-
-    if (normalizedLanguage === 'java') {
-      const javacCmd = await resolveCommand(['javac']);
-      if (!javacCmd) {
-        return res.json({
-          success: true,
-          checkedWith: 'java-unavailable',
-          errors: [
-            {
-              line: 1,
-              col: 1,
-              severity: 'warning',
-              message: 'Java compiler not found for server lint checks',
-            },
-          ],
-        });
-      }
-
-      const classMatch = code.match(/public\s+class\s+(\w+)/);
-      const className = classMatch?.[1] || 'Main';
-      const lintDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'preploop-lint-'));
-      const generatedClassName = `${className}_${Date.now()}`;
-      const lintFile = path.join(lintDir, `${generatedClassName}.java`);
-
-      // Keep public class name aligned with filename to avoid false mismatch errors.
-      const adjustedCode = classMatch?.[1]
-        ? code.replace(/public\s+class\s+\w+/, `public class ${generatedClassName}`)
-        : code;
-
-      try {
-        await fs.promises.writeFile(lintFile, adjustedCode, 'utf-8');
-        await execFileAsync(javacCmd, [lintFile], {
-          timeout: 10000,
-          cwd: lintDir,
-          env: SANDBOX_ENV,
-        });
-        return res.json({ success: true, errors: [], checkedWith: 'javac' });
-      } catch (lintErr) {
-        const stderr = lintErr?.stderr
-          ? lintErr.stderr.toString()
-          : lintErr?.message || 'Java syntax error';
-        return res.json({
-          success: true,
-          checkedWith: 'javac',
-          errors: extractCompilerSyntaxErrors(stderr, 'Java syntax error'),
-        });
-      } finally {
-        try {
-          await fs.promises.rm(lintDir, { recursive: true, force: true });
-        } catch (cleanupErr) {
-          logger.debug('Failed to remove syntax lint temp dir', { lintDir, error: cleanupErr?.message });
-        }
-      }
-    }
-
-    return res.json({ success: true, checkedWith: 'unsupported', errors: [] });
-  } catch (error) {
-    console.error('Code lint error:', error);
-    return res.status(500).json({
-      success: false,
-      errors: [
-        { line: 1, col: 1, severity: 'error', message: error.message || 'Failed to lint code' },
-      ],
-    });
-  }
-});
-
-router.get('/snippets', authenticateToken, async (req, res) => {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('code_snippets')
-      .select('*')
-      .eq('user_id', req.user.id)
-      .order('created_at', { ascending: false })
-      .limit(20);
-
-    if (error) throw error;
-    res.json({ snippets: data || [] });
-  } catch (error) {
-    console.error('Error fetching snippets:', error);
-    res.status(500).json({ error: 'Failed to fetch snippets' });
-  }
-});
-
-router.post('/snippets', authenticateToken, async (req, res) => {
-  try {
-    const name = String(req.body?.name || '')
-      .trim()
-      .slice(0, 200);
-    const code = String(req.body?.code || '')
-      .trim()
-      .slice(0, 50000);
-    const language = String(req.body?.language || '')
-      .trim()
-      .slice(0, 50);
-    if (!name) return res.status(400).json({ error: 'Snippet name is required' });
-    if (!code) return res.status(400).json({ error: 'Snippet code is required' });
-    if (!language) return res.status(400).json({ error: 'Language is required' });
-    const { data, error } = await supabaseAdmin
-      .from('code_snippets')
-      .insert({ user_id: req.user.id, name, code, language })
-      .select()
-      .single();
-
-    if (error) throw error;
-    res.json({ snippet: data });
-  } catch (error) {
-    console.error('Error saving snippet:', error);
-    res.status(500).json({ error: 'Failed to save snippet' });
-  }
-});
-
-// Get all 425 problems with optional filters
-router.get('/all-problems', optionalAuth, (req, res) => {
-  try {
-    const { pattern, difficulty, company, search } = req.query;
-
-    let filteredProblems = [...all425Problems];
-
-    if (pattern && pattern !== 'all') {
-      filteredProblems = filteredProblems.filter((p) => p.pattern === pattern);
-    }
-
-    if (difficulty && difficulty !== 'all') {
-      filteredProblems = filteredProblems.filter((p) => p.difficulty === difficulty);
-    }
-
-    if (company && company !== 'all') {
-      filteredProblems = filteredProblems.filter((p) => p.companies?.includes(company));
-    }
-
-    if (typeof search === 'string' && search.trim()) {
-      const searchLower = search.trim().toLowerCase();
-      filteredProblems = filteredProblems.filter((p) =>
-        p.title.toLowerCase().includes(searchLower)
-      );
-    }
-
-    res.json({
-      problems: filteredProblems,
-      total: all425Problems.length,
-      filtered: filteredProblems.length,
-    });
-  } catch (error) {
-    console.error('Error fetching all problems:', error);
-    res.status(500).json({ error: 'Failed to fetch problems' });
-  }
-});
-
-router.get('/statistics', optionalAuth, (req, res) => {
-  try {
-    const stats = getStatistics();
-    res.json(stats);
-  } catch (error) {
-    console.error('Error fetching statistics:', error);
-    res.status(500).json({ error: 'Failed to fetch statistics' });
-  }
-});
-
-router.get('/patterns-list', optionalAuth, (req, res) => {
-  try {
-    const patterns = getAllPatterns();
-    res.json({ patterns });
-  } catch (error) {
-    console.error('Error fetching patterns:', error);
-    res.status(500).json({ error: 'Failed to fetch patterns' });
-  }
-});
-
-router.get('/companies-list', optionalAuth, (req, res) => {
-  try {
-    const companies = getAllCompanies();
-    res.json({ companies });
-  } catch (error) {
-    console.error('Error fetching companies:', error);
-    res.status(500).json({ error: 'Failed to fetch companies' });
   }
 });
 
