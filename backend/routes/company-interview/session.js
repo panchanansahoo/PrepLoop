@@ -266,9 +266,12 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
     }
 
     if (singleUseInvite) {
-      const candidateEmail = req.user?.email || req.body?.userEmail || req.body?.candidateEmail;
-      if (candidateEmail && candidateEmail.trim().toLowerCase() !== singleUseInvite.email.toLowerCase()) {
-        return res.status(403).json({ error: `This single-use invite is reserved for ${singleUseInvite.email}` });
+      const authenticatedEmail = req.user?.email;
+      if (!authenticatedEmail) {
+        return res.status(401).json({ error: 'Authentication is required to use this single-use invite' });
+      }
+      if (authenticatedEmail.trim().toLowerCase() !== String(singleUseInvite.email || '').trim().toLowerCase()) {
+        return res.status(403).json({ error: 'This single-use invite is not authorized for your account' });
       }
     }
 
@@ -276,8 +279,11 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
       ? questionSet.allowed_emails
       : (Array.isArray(questionSet.settings?.allowedEmails) ? questionSet.settings.allowedEmails : []);
     if (allowedEmails.length > 0) {
-      const candidateEmail = req.user?.email || req.body?.userEmail;
-      if (!candidateEmail || !verifyInterviewInviteeEmail(candidateEmail, allowedEmails)) {
+      const authenticatedEmail = req.user?.email;
+      if (!authenticatedEmail) {
+        return res.status(401).json({ error: 'Authentication is required to access this private interview' });
+      }
+      if (!verifyInterviewInviteeEmail(authenticatedEmail, allowedEmails)) {
         return res.status(403).json({ error: 'Your email address is not on the authorized invitee list for this interview' });
       }
     }
@@ -307,6 +313,9 @@ router.post('/start', customInterviewLimiter, optionalAuth, async (req, res) => 
         .maybeSingle();
 
       if (existingAttempt && new Date(existingAttempt.expires_at).getTime() > Date.now()) {
+        if (existingAttempt.user_id && existingAttempt.user_id !== req.user?.id) {
+          return res.status(403).json({ error: 'You are not authorized to resume this interview attempt' });
+        }
         const curIdx = existingAttempt.current_question_index || 0;
         const resumedQ = questions[curIdx] || questions[0];
         const resumedQText = typeof resumedQ === 'string' ? resumedQ : (resumedQ?.question || 'Tell me about yourself.');

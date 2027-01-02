@@ -102,8 +102,15 @@ router.get('/:roomCode', authenticateToken, validateRequest({ params: peerRoomPa
       req.user.role === 'admin';
 
     if (!isParticipant) {
-      const { feedback_notes: _feedbackNotes, scores: _scores, ...redactedRoom } = room;
-      return res.json({ success: true, room: redactedRoom });
+      return res.json({
+        success: true,
+        room: {
+          room_code: room.room_code,
+          status: room.status,
+          language: room.language,
+          has_candidate: Boolean(room.candidate_id),
+        },
+      });
     }
 
     return res.json({ success: true, room });
@@ -136,7 +143,16 @@ router.post('/:roomCode/join', authenticateToken, validateRequest({ params: peer
       return res.status(400).json({ error: 'This interview room is closed' });
     }
 
-    // Set candidate if not set
+    const isParticipant =
+      room.interviewer_id === userId ||
+      room.candidate_id === userId ||
+      req.user.role === 'admin';
+
+    if (room.candidate_id && !isParticipant) {
+      return res.status(403).json({ error: 'This peer interview room is already full' });
+    }
+
+    // Atomically claim the candidate slot only when still waiting and unassigned
     let updatedRoom = room;
     if (!room.candidate_id && room.interviewer_id !== userId) {
       const { data, error: updateError } = await supabaseAdmin
@@ -147,12 +163,19 @@ router.post('/:roomCode/join', authenticateToken, validateRequest({ params: peer
           started_at: new Date().toISOString(),
         })
         .eq('id', room.id)
+        .is('candidate_id', null)
+        .eq('status', 'waiting')
         .select()
-        .single();
+        .maybeSingle();
 
-      if (!updateError && data) {
-        updatedRoom = data;
+      if (updateError) {
+        logger.error('Failed to update peer room on join', { error: updateError.message, roomCode });
+        return res.status(500).json({ error: 'Failed to join peer interview room' });
       }
+      if (!data) {
+        return res.status(409).json({ error: 'This peer interview room is no longer available to join' });
+      }
+      updatedRoom = data;
     }
 
     logger.info('User joined peer room', { roomCode, userId });
